@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { brief, BRIEF_FILE, cleanup, cli, parsed, repository, siblings, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, parsed, repository, siblings, SPEC_BRIEF, temp, withEnvironment, write, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -499,5 +499,99 @@ describe('hook git', () => {
   it('answers only claude, codex, copilot, cursor, gemini, devin and git', async () => {
     expect(await cli(['hook'], repo.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: hook takes "claude", "codex", "copilot", "cursor", "gemini", "devin" or "git"\n' });
     for (const word of ['antigravity', 'constructor']) expect((await cli(['hook', word], repo.root)).code, word).toBe(2);
+  });
+});
+
+describe('a tool writingTools names (ADR-0005, amended 2026-12-06)', () => {
+  const WRITE = 'mcp__fs__write_file';
+  const MOVE = 'mcp__fs__move_file';
+  const WRITING_TOOLS = { [WRITE]: ['path'], [MOVE]: ['source', 'destination'] };
+  let tools: Repository;
+
+  beforeAll(() => {
+    tools = repository({ [BRIEF_FILE]: brief({ affected: ['src/auth/**'], protected: ['src/db/**'] }), 'src/db/schema.ts': 'table;\n', 'src/auth/a.ts': 'a;\n' }, { writingTools: WRITING_TOOLS });
+    tools.git('checkout', '-q', '-b', 'brief/001-rotate');
+  });
+
+  const ask = (tool: string, input: Record<string, unknown>, cwd: string | null = tools.root, event = 'PreToolUse'): string =>
+    JSON.stringify({ session_id: 's', hook_event_name: event, tool_name: tool, tool_input: input, ...(cwd === null ? {} : { cwd }) });
+  const decision = (stdout: string): string => (JSON.parse(stdout) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
+  /** What hook claude has said of such a tool since ADR-0012, where it reads no path of it. */
+  const unknown = (tool: string, field = 'path') =>
+    `${JSON.stringify({ systemMessage: `spec-harness: the hook input is not one hook claude checks: its tool ${tool}, which the guard does not know, names a file in ${field}; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked` })}\n`;
+  const SCHEMA = (): string => join(tools.root, 'src', 'db', 'schema.ts');
+
+  it('is a write hook claude decides, by the files the fields it names hold, before the write and after it', async () => {
+    const refused = await claude(ask(WRITE, { path: 'src/db/schema.ts', content: 'x' }), { cwd: tools.root });
+    expect(refused.code).toBe(0);
+    expect(JSON.parse(refused.stdout).hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('brief 001 does not empower this round to change src/db/schema.ts') });
+    expect(decision((await claude(ask(MOVE, { source: 'src/auth/a.ts', destination: [SCHEMA()] }), { cwd: tools.root })).stdout)).toBe('deny');
+    expect(await claude(ask(MOVE, { source: 'src/auth/a.ts', destination: ['src/auth/b.ts'] }), { cwd: tools.root })).toEqual({ code: 0, stdout: '', stderr: '' });
+    const after = await claude(ask(WRITE, { path: 'README.md' }, tools.root, 'PostToolUse'), { cwd: tools.root });
+    expect(JSON.parse(after.stdout).hookSpecificOutput).toMatchObject({ hookEventName: 'PostToolUse', additionalContext: expect.stringContaining("README.md is outside brief 001's scope") });
+  });
+
+  it('says a call that names no file in those fields to the person, as a write that names none, exit 0', async () => {
+    const said = (tool: string, fields: string) =>
+      `${JSON.stringify({ systemMessage: `spec-harness: the hook input names ${tool} and no file it writes, as a string or a list of strings in ${fields}, which writingTools names for it, so nothing it asks about is checked` })}\n`;
+    expect(await claude(ask(WRITE, { content: 'x', file_path: SCHEMA() }), { cwd: tools.root })).toEqual({ code: 0, stdout: said(WRITE, 'path'), stderr: '' });
+    expect(await claude(ask(MOVE, { source: '', destination: [7] }), { cwd: tools.root })).toEqual({ code: 0, stdout: said(MOVE, 'source or destination'), stderr: '' });
+  });
+
+  it('leaves a tool it does not name, and one every object answers to, as it was, and every tool where the configuration does not load', async () => {
+    expect(await claude(ask('mcp__fs__other', { path: SCHEMA() }), { cwd: tools.root })).toEqual({ code: 0, stdout: unknown('mcp__fs__other'), stderr: '' });
+    expect(await claude(ask('constructor', { path: SCHEMA() }), { cwd: tools.root })).toEqual({ code: 0, stdout: unknown('constructor'), stderr: '' });
+    expect(await claude(ask('mcp__fs__other', { content: 'x' }), { cwd: tools.root })).toEqual({ code: 0, stdout: '', stderr: '' });
+    // Nor is it read under an event before or after no tool.
+    expect(await claude(ask(WRITE, { path: SCHEMA() }, tools.root, 'PermissionRequest'), { cwd: tools.root })).toEqual({ code: 0, stdout: unknown(WRITE), stderr: '' });
+    for (const config of ['{ not json', JSON.stringify({ writingTools: { ...WRITING_TOOLS, Edit: ['path'] } })]) {
+      const unloaded = repository({ '.spec-harness.json': config, [BRIEF_FILE]: brief({ affected: ['src/auth/**'], protected: ['src/db/**'] }) }, null);
+      expect(await claude(ask(WRITE, { path: 'src/db/schema.ts' }, unloaded.root), { cwd: unloaded.root }), config).toEqual({ code: 0, stdout: unknown(WRITE), stderr: '' });
+    }
+  });
+
+  it("is looked up in the work tree the line's root, the project Claude Code names, or the question's directory is in, in that order", async () => {
+    const elsewhere = temp();
+    const asked = ask(WRITE, { path: SCHEMA() }, elsewhere);
+    expect(decision((await claude(asked, { cwd: elsewhere, root: tools.root, env: { CLAUDE_PROJECT_DIR: repo.root } })).stdout)).toBe('deny');
+    expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, repo.root), { cwd: elsewhere, env: { CLAUDE_PROJECT_DIR: tools.root } })).stdout)).toBe('deny');
+    expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, join(tools.root, 'src')), { cwd: elsewhere })).stdout)).toBe('deny');
+    // The directory the hook is started in, where the question names none.
+    expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, null), { cwd: tools.root })).stdout)).toBe('deny');
+    expect(await claude(ask(WRITE, { path: SCHEMA() }, repo.root), { cwd: tools.root })).toEqual({ code: 0, stdout: unknown(WRITE), stderr: '' });
+    expect(await claude(asked, { cwd: tools.root, env: { CLAUDE_PROJECT_DIR: repo.root } })).toEqual({ code: 0, stdout: unknown(WRITE), stderr: '' });
+  });
+
+  it('is looked up in the work tree git names, where GIT_DIR and GIT_WORK_TREE send it from the one the files name', async () => {
+    const elsewhere = temp();
+    const env = { GIT_DIR: join(tools.root, '.git'), GIT_WORK_TREE: tools.root };
+    await withEnvironment(env, async () => {
+      for (const cwd of [repo.root, elsewhere]) {
+        expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, cwd), { cwd, env })).stdout), cwd).toBe('deny');
+      }
+    });
+  });
+
+  it('is a write hook codex and hook copilot decide, held where it names no file, and looked up where the line or the question says', async () => {
+    const elsewhere = temp();
+    const copilot = (args: unknown, cwd = tools.root, root?: string) =>
+      cli(['hook', 'copilot', ...(root === undefined ? [] : ['--root', root])], elsewhere, { stdin: JSON.stringify({ cwd, toolName: WRITE, toolArgs: args }), env: {} });
+    const refusal = (stdout: string): string => {
+      const answer = JSON.parse(stdout) as { permissionDecision: string; permissionDecisionReason: string };
+      expect(answer.permissionDecision).toBe('deny');
+      return answer.permissionDecisionReason;
+    };
+    expect(refusal((await copilot(JSON.stringify({ path: 'src/db/schema.ts' }))).stdout)).toContain('brief 001 does not empower this round to change src/db/schema.ts');
+    expect(refusal((await copilot({ path: SCHEMA() }, elsewhere, tools.root)).stdout)).toContain('brief 001 does not empower this round to change src/db/schema.ts');
+    expect(await copilot({ path: 'src/auth/b.ts' })).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(await copilot({ path: SCHEMA() }, elsewhere)).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(refusal((await copilot({ file: SCHEMA() })).stdout)).toBe(
+      `spec-harness: the hook input names ${WRITE} and no file it writes, as a string or a list of strings in path, which writingTools names for it, so this write is held. Next: run spec-harness doctor, and fix what it says.`,
+    );
+    const codex = async (input: Record<string, unknown>, event = 'PreToolUse') => cli(['hook', 'codex'], elsewhere, { stdin: ask(MOVE, input, tools.root, event), env: {} });
+    expect(decision((await codex({ source: 'src/auth/a.ts', destination: 'src/db/x.ts' })).stdout)).toBe('deny');
+    expect(decision((await codex({})).stdout)).toBe('deny');
+    expect(await codex({ source: 'src/db/x.ts' }, 'PostToolUse')).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(await cli(['hook', 'codex'], elsewhere, { stdin: ask('mcp__fs__other', { path: SCHEMA() }), env: {} })).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 });

@@ -2870,6 +2870,44 @@ refuses for a protection it cannot read, and the session's start says so.
 A refusal where there was a pass is a change a run can see; it is a
 security fix, which round 29's D1 lets past the D4 freeze.
 
+*Amended 2026-12-06.* **The tools a configuration names as writing.** An
+MCP server's tool that writes a file, `mcp__fs__write_file`, was read for
+no path by any hook: its arguments are the server's own, and nothing in a
+tool's name or input says which field names a file. Guessing one would
+hold a call that writes nothing, or read a path the call never writes. The
+repository now says it: `writingTools` in `.spec-harness.json` maps a
+tool's exact name to the top-level fields of its input that name the files
+it writes, each a path or a list of paths. The hook reads those paths, and
+decides the call as a write of the agent's own. Where the call names none
+in them, `hook claude` says so to the person and exits 0, as for a
+writing tool of Claude Code's that names none; the other agents' hooks
+hold it, as they hold that.
+
+The configuration is read from the work tree the write would be decided
+in: the line's root, then the project Claude Code names, then the
+question's directory, as the decision itself reads them. Where it does not
+load, nothing of it is read, so such a tool passes as it did before: the
+hook cannot tell that the tool writes at all, and a configuration that
+does not load already holds every write the hook can tell is one. A tool
+the configuration does not name is unchanged, and so is every answer to a
+question about a tool some hook reads already. Those tools, and Claude
+Code's that read, are refused as names: `BUILT_IN_TOOLS` in `config.ts`,
+which a test holds every list of `hooks.ts` inside, so that a field it
+named could never read a path where the agent's own reading reads none, or
+a second where it reads one. A name is the letters, digits, `_`, `.` and
+`-` a tool's name is made of, and anything else in the key is refused, as
+every key that is wrong is.
+
+`init` adds the names to the matcher of the lines it writes for Claude
+Code and of Codex's group, as a pattern anchored at both ends, so that it
+matches each name and no name it is part of. A line that guards already is
+kept as it stands, as `init` keeps every such line, and `doctor` notes
+each named tool no line of the guard is started for, with what adds it; a
+note, never a failure, since the tool's writes still reach the audit and
+the archive. Cursor's, Gemini CLI's and Devin's entries are left as they
+are: each names the agent's own tools, and no reference of theirs says
+how an MCP tool is named there.
+
 ## Consequences
 
 An agent that writes through a shell passes the guard and is caught at the

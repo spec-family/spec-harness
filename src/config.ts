@@ -63,12 +63,65 @@ export interface HarnessConfig {
    * by default, decides it by the brief as any other file (ADR-0005).
    */
   readonly protectHarness: ProtectHarness | null;
+  /**
+   * The tools no hook reads a path from that write a file, each by its exact
+   * name, with the fields of its input that name the files it writes: a
+   * top-level key whose value is a path or a list of paths. An MCP server's
+   * tool, `mcp__fs__write_file`, is the case. Empty by default (ADR-0005,
+   * amended 2026-12-06).
+   */
+  readonly writingTools: Readonly<Record<string, readonly string[]>>;
 }
 
 export type SiblingName = 'spec-brief' | 'spec-graph' | 'spec-guard';
 export const SIBLINGS: readonly SiblingName[] = ['spec-brief', 'spec-graph', 'spec-guard'];
 
 export const CONFIG_FILE = '.spec-harness.json';
+
+/**
+ * Every tool some hook of the harness reads a path from (hooks.ts), by each
+ * agent's name for it, with Codex's `Bash`, whose command `hook codex`
+ * reads a patch from, and Claude Code's tools that name a file they read and
+ * write none: the names `writingTools` may not take. A hook reads each of
+ * them its own way, and a field `writingTools` gave one would read a path
+ * where the tool names none, or a second where it names one already. Kept
+ * here so that the configuration reads it without the hooks' module;
+ * tests/unit/config.test.ts holds every list of that module inside it.
+ */
+export const BUILT_IN_TOOLS: readonly string[] = [
+  // Claude Code's, and Cursor's `Write`.
+  'Edit',
+  'Write',
+  'MultiEdit',
+  'NotebookEdit',
+  // Claude Code's that read.
+  'Read',
+  'Glob',
+  'Grep',
+  'LS',
+  'NotebookRead',
+  // Codex's.
+  'apply_patch',
+  'Bash',
+  // GitHub Copilot's.
+  'create',
+  'edit',
+  'str_replace_editor',
+  // Gemini CLI's.
+  'write_file',
+  'replace',
+  // Devin's, beside its `edit` and `apply_patch`.
+  'write',
+  'notebook_edit',
+];
+
+/**
+ * A tool's name as `writingTools` takes it: the letters, digits and marks
+ * an agent names a tool by, an MCP server's `mcp__<server>__<tool>` among
+ * them, and no character a matcher reads as a pattern but the `.`, which
+ * init escapes (configure.ts).
+ */
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 
 /** spec-brief's configuration files, in the order spec-brief looks for them in a directory. */
 export const SPEC_BRIEF_CONFIGS: readonly string[] = ['.spec-brief.json', 'spec-brief.json'];
@@ -98,6 +151,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   tools: { 'spec-brief': null, 'spec-graph': null, 'spec-guard': null },
   turnReport: false,
   protectHarness: null,
+  writingTools: {},
 };
 
 export class ConfigError extends Error {
@@ -146,6 +200,26 @@ function nonEmpty(value: unknown, where: string): string {
 }
 
 /**
+ * The fields `writingTools` gives the tool `name`, checked: a name of the
+ * form a tool has, none a hook reads already (`BUILT_IN_TOOLS`), and a list
+ * of fields that is not empty, each a name, none twice. Anything else is
+ * refused as every key that is wrong is, so that a tool meant to be guarded
+ * is never one the hook reads nothing of.
+ */
+function toolFields(name: string, fields: unknown, file: string): readonly string[] {
+  if (!TOOL_NAME.test(name)) {
+    throw new ConfigError(`${file}: "writingTools" names ${JSON.stringify(name)}, which is no tool's name: one is 1 to 128 letters, digits, "_", "." and "-"`);
+  }
+  if (BUILT_IN_TOOLS.includes(name)) {
+    throw new ConfigError(`${file}: "writingTools" names ${name}, a tool of an agent's own that the hook reads already or that writes no file: writingTools names the tools no hook reads a path from, such as an MCP server's`);
+  }
+  if (!isStringList(fields) || fields.length === 0 || fields.includes('') || new Set(fields).size !== fields.length) {
+    throw new ConfigError(`${file}: "writingTools.${name}" must be a list of the fields of its input that name the files it writes, each once and none empty, such as ["path"]`);
+  }
+  return fields;
+}
+
+/**
  * A configuration from its file's text. A byte order mark before the JSON
  * is read past, as spec-brief and spec-graph read past it in theirs:
  * Windows editors write one, and refused, it held every write the hook
@@ -164,7 +238,7 @@ export function configFromText(text: string, file = CONFIG_FILE): HarnessConfig 
 /** Validates a parsed configuration and fills in every default. */
 export function parseConfig(raw: unknown, file = CONFIG_FILE): HarnessConfig {
   if (!isObject(raw)) throw new ConfigError(`${file} must hold a JSON object`);
-  checkKeys(raw, ['$schema', 'branches', 'outOfScope', 'base', 'rulings', 'dependencies', 'context', 'assertions', 'probes', 'tools', 'turnReport', 'protectHarness'], file);
+  checkKeys(raw, ['$schema', 'branches', 'outOfScope', 'base', 'rulings', 'dependencies', 'context', 'assertions', 'probes', 'tools', 'turnReport', 'protectHarness', 'writingTools'], file);
 
   let branches = DEFAULT_CONFIG.branches;
   if (raw['branches'] !== undefined) {
@@ -269,5 +343,14 @@ export function parseConfig(raw: unknown, file = CONFIG_FILE): HarnessConfig {
   const protectHarness = raw['protectHarness'] ?? DEFAULT_CONFIG.protectHarness;
   if (protectHarness !== null && protectHarness !== 'ask' && protectHarness !== 'deny') throw new ConfigError(`${file}: "protectHarness" must be "ask", "deny" or null`);
 
-  return { branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness };
+  let writingTools = DEFAULT_CONFIG.writingTools;
+  if (raw['writingTools'] !== undefined) {
+    const value = raw['writingTools'];
+    if (!isObject(value)) throw new ConfigError(`${file}: "writingTools" must be an object, each key a tool's name and its value the fields that name the files the tool writes`);
+    // An entry of its own for each name, `__proto__` among them, which an
+    // assignment would read as what the object inherits from.
+    writingTools = Object.fromEntries(Object.entries(value).map(([name, fields]) => [name, toolFields(name, fields, file)]));
+  }
+
+  return { branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, writingTools };
 }

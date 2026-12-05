@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Decision, Verdict } from '../../src/guard.js';
-import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, CALL_VARIABLES, CALLABLE_TOOLS, callFile, callRecord, claudeResponse, codexResponse, COPILOT_WRITING_TOOLS, copilotResponse, cursorResponse, devinResponse, geminiResponse, gitResponse, heldResponse, isAgent, keptCall, mendResponse, otherAgent, otherAgentLine, parseClaudeHook, parseCodexHook, parseCopilotHook, parseCursorHook, parseDevinHook, parseGeminiHook, patchPaths, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningsKept, warningsOf, WRITING_TOOLS, type HookRequest } from '../../src/hooks.js';
+import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, CALL_VARIABLES, CALLABLE_TOOLS, callFile, callRecord, claudeResponse, codexResponse, configuredPaths, COPILOT_WRITING_TOOLS, copilotResponse, cursorResponse, devinResponse, geminiResponse, gitResponse, heldResponse, isAgent, keptCall, mendResponse, otherAgent, otherAgentLine, parseClaudeHook, parseCodexHook, parseCopilotHook, parseCursorHook, parseDevinHook, parseGeminiHook, patchPaths, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, toolInput, turnResponse, warningsKept, warningsOf, WRITING_TOOLS, writtenBy, type HookRequest } from '../../src/hooks.js';
 
 function hook(fields: Record<string, unknown>): string {
   return JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: '/repo', ...fields });
@@ -603,5 +603,63 @@ describe('the hook as a turn ends', () => {
     expect(said.stdout.split('\n')).toHaveLength(2);
     // No field that would have Claude go on: no decision, no context, no continue.
     expect(JSON.parse(said.stdout)).toEqual({ systemMessage: 'spec-harness: one\n- two' });
+  });
+});
+
+describe('a tool writingTools names (ADR-0005, amended 2026-12-06)', () => {
+  const question = (fields: Record<string, unknown>): string => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'mcp__fs__move', cwd: '/repo', ...fields });
+
+  it('is one the guard knows, so nothing is said of it as of another agent', () => {
+    const raw = question({ tool_input: { path: 'a.ts' } });
+    expect(otherAgent(raw)?.said).toBe('its tool mcp__fs__move, which the guard does not know, names a file in path');
+    expect(otherAgent(raw, true)).toBeNull();
+    // Another agent's question is still one, whatever tool it names.
+    expect(otherAgent(JSON.stringify({ cursor_version: '1', tool_name: 'mcp__fs__move' }), true)?.said).toBe("it carries cursor_version, as Cursor's does");
+  });
+
+  it("is read from its input: Claude Code's tool_input, or Copilot's toolArgs, as an object or as JSON text", () => {
+    expect(toolInput(question({ tool_input: { path: 'src/a.ts' } }))).toEqual({ path: 'src/a.ts' });
+    expect(toolInput(`${String.fromCharCode(0xfeff)}${question({ tool_input: { path: 'src/a.ts' } })}`)).toEqual({ path: 'src/a.ts' });
+    expect(toolInput(question({}))).toBeUndefined();
+    expect(toolInput(JSON.stringify({ toolName: 'mcp__fs__move', toolArgs: { path: 'src/a.ts' } }))).toEqual({ path: 'src/a.ts' });
+    expect(toolInput(JSON.stringify({ toolName: 'mcp__fs__move', toolArgs: '{"path":"src/a.ts"}', tool_input: { path: 'b' } }))).toEqual({ path: 'src/a.ts' });
+    expect(toolInput(JSON.stringify({ toolName: 'mcp__fs__move' }))).toBeUndefined();
+    expect(toolInput(JSON.stringify({ toolName: 'mcp__fs__move', toolArgs: 'not json' }))).toBeNull();
+    for (const raw of ['not json', '[1]', 'null', '"x"']) expect(toolInput(raw), raw).toBeNull();
+  });
+
+  it('names the files its input holds in the fields it is given, each once, in the order of the fields', () => {
+    expect(configuredPaths({ path: 'src/a.ts' }, ['path'])).toEqual(['src/a.ts']);
+    expect(configuredPaths({ destination: 'src/b.ts', source: 'src/a.ts' }, ['source', 'destination'])).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(configuredPaths({ source: 'src/a.ts', destination: 'src/a.ts' }, ['source', 'destination'])).toEqual(['src/a.ts']);
+    expect(configuredPaths({ paths: ['src/a.ts', 'src/b.ts', 'src/a.ts'], path: 'src/b.ts' }, ['paths', 'path'])).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(configuredPaths({ path: 'src/a.ts', other: 'src/c.ts' }, ['path'])).toEqual(['src/a.ts']);
+  });
+
+  it('reads a path where it is a string that is not empty, at the top of the input, and nothing else', () => {
+    expect(configuredPaths({ paths: ['', 1, null, true, 'src/a.ts', ['src/b.ts'], { path: 'src/c.ts' }] }, ['paths'])).toEqual(['src/a.ts']);
+    expect(configuredPaths({ path: '' }, ['path'])).toEqual([]);
+    expect(configuredPaths({ path: 7 }, ['path'])).toEqual([]);
+    expect(configuredPaths({ args: { path: 'src/a.ts' } }, ['path'])).toEqual([]);
+    expect(configuredPaths({}, ['path'])).toEqual([]);
+    for (const input of [null, undefined, 'src/a.ts', ['src/a.ts'], 7]) expect(configuredPaths(input, ['path', '0', 'length']), JSON.stringify(input)).toEqual([]);
+    // What an object read from JSON answers to is no field it holds.
+    expect(configuredPaths(JSON.parse('{}'), ['constructor', 'toString', '__proto__'])).toEqual([]);
+  });
+
+  it('is a write of the files it names beside those the agent read, or a question the hook cannot answer where it names none', () => {
+    const request = parseClaudeHook(question({ session_id: 's', tool_input: { source: 'src/a.ts', destination: 'src/b.ts' } })) as HookRequest;
+    expect(request.paths).toEqual([]);
+    const raw = question({ session_id: 's', tool_input: { source: 'src/a.ts', destination: 'src/b.ts' } });
+    expect(writtenBy(request, raw, ['source', 'destination'])).toEqual({ ...request, paths: ['src/a.ts', 'src/b.ts'] });
+    expect(writtenBy({ ...request, paths: ['src/b.ts', 'src/p.ts'] }, raw, ['source', 'destination'])).toEqual({ ...request, paths: ['src/b.ts', 'src/p.ts', 'src/a.ts'] });
+    expect(writtenBy({ ...request, paths: ['src/p.ts'] }, question({ tool_input: {} }), ['path'])).toEqual({ ...request, paths: ['src/p.ts'] });
+    const none = question({ tool_input: { other: 'src/a.ts' } });
+    expect(writtenBy(request, none, ['path'])).toEqual({ error: 'the hook input names mcp__fs__move and no file it writes, as a string or a list of strings in path, which writingTools names for it' });
+    expect(writtenBy(request, none, ['source', 'destination'])).toEqual({
+      error: 'the hook input names mcp__fs__move and no file it writes, as a string or a list of strings in source or destination, which writingTools names for it',
+    });
+    expect(writtenBy(request, none, ['a', 'b', 'c'])).toEqual({ error: 'the hook input names mcp__fs__move and no file it writes, as a string or a list of strings in a, b or c, which writingTools names for it' });
+    expect(writtenBy(request, 'not json', ['path'])).toEqual({ error: 'the hook input names mcp__fs__move and no file it writes, as a string or a list of strings in path, which writingTools names for it' });
   });
 });

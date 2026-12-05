@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { CONFIG_FILE, ConfigError, configFromText, DEFAULT_CONFIG, DEFAULT_MANIFESTS, parseConfig, SIBLINGS } from '../../src/config.js';
+import { BUILT_IN_TOOLS, CONFIG_FILE, ConfigError, configFromText, DEFAULT_CONFIG, DEFAULT_MANIFESTS, parseConfig, SIBLINGS } from '../../src/config.js';
+import { CALLABLE_TOOLS, COPILOT_WRITING_TOOLS, CURSOR_WRITING_TOOLS, DEVIN_WRITING_TOOLS, GEMINI_WRITING_TOOLS, READING_TOOLS, WRITING_TOOLS } from '../../src/hooks.js';
 
 function refusal(raw: unknown, file?: string): string {
   try {
@@ -116,7 +117,7 @@ describe('every refusal', () => {
 
   it('refuses an unknown key at every level, listing the keys there are', () => {
     expect(refusal({ outofscope: 'warn' })).toBe(
-      '.spec-harness.json: unknown key "outofscope"; the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness',
+      '.spec-harness.json: unknown key "outofscope"; the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, writingTools',
     );
     expect(refusal({ rulings: { signers: 'x' } })).toBe('.spec-harness.json: "rulings": unknown key "signers"; the keys are section, allowedSigners');
     expect(refusal({ dependencies: { manifest: [] } })).toBe('.spec-harness.json: "dependencies": unknown key "manifest"; the keys are manifests');
@@ -193,6 +194,75 @@ describe('the report at the end of a turn', () => {
 
   it('is turned on by true alone', () => {
     for (const value of ['true', 1, 0, 'yes', {}, []]) expect(refusal({ turnReport: value }), JSON.stringify(value)).toBe('.spec-harness.json: "turnReport" must be true or false');
-    expect(refusal({ turnreport: true })).toContain('the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness');
+    expect(refusal({ turnreport: true })).toContain('the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, writingTools');
+  });
+});
+
+describe('the tools writingTools names', () => {
+  const NAMED = '.spec-harness.json: "writingTools" must be an object, each key a tool\'s name and its value the fields that name the files the tool writes';
+  const unnamed = (name: string): string => `.spec-harness.json: "writingTools" names ${JSON.stringify(name)}, which is no tool's name: one is 1 to 128 letters, digits, "_", "." and "-"`;
+  const fieldsOf = (name: string): string =>
+    `.spec-harness.json: "writingTools.${name}" must be a list of the fields of its input that name the files it writes, each once and none empty, such as ["path"]`;
+
+  it('are none unless the configuration names some', () => {
+    expect(DEFAULT_CONFIG.writingTools).toEqual({});
+    expect(parseConfig({}).writingTools).toEqual({});
+    expect(parseConfig({ writingTools: {} }).writingTools).toEqual({});
+  });
+
+  it('are each tool by its exact name, with the fields it names, as written', () => {
+    const tools = { mcp__fs__write_file: ['path'], 'mcp__fs__move_file': ['source', 'destination'], 'mcp.server-1.write': ['file'], [`m${'x'.repeat(127)}`]: ['p'], A: ['to'] };
+    expect(parseConfig({ writingTools: tools }).writingTools).toEqual(tools);
+    expect(parseConfig({ writingTools: tools }, 'x.json').writingTools).toEqual(tools);
+  });
+
+  it('keep a name every object answers to as an entry of its own, which is read as written', () => {
+    const read = configFromText('{ "writingTools": { "__proto__": ["path"], "constructor": ["to"] } }').writingTools;
+    expect(Object.keys(read)).toEqual(['__proto__', 'constructor']);
+    expect(Object.hasOwn(read, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
+    expect(read['__proto__']).toEqual(['path']);
+    expect(read['constructor']).toEqual(['to']);
+  });
+
+  it('are an object, naming the file', () => {
+    for (const value of [null, [], 'x', 1, true, [['mcp__a', ['path']]]]) expect(refusal({ writingTools: value }), JSON.stringify(value)).toBe(NAMED);
+    expect(refusal({ writingTools: [] }, 'x.json')).toBe(NAMED.replace('.spec-harness.json', 'x.json'));
+  });
+
+  it('refuse a name no tool has, naming the file', () => {
+    for (const name of ['', 'a b', '*x', 'x*', 'a/b', 'a|b', 'a,b', '^a', 'a$', 'a+b', 'a(b)', ' a', 'a\n', 'x'.repeat(129)]) {
+      expect(refusal({ writingTools: { [name]: ['path'] } }), JSON.stringify(name)).toBe(unnamed(name));
+    }
+    expect(refusal({ writingTools: { 'a b': ['path'] } }, 'x.json')).toBe(unnamed('a b').replace('.spec-harness.json', 'x.json'));
+  });
+
+  it("refuse each tool some hook reads already, or that writes no file, which is read the agent's own way", () => {
+    for (const name of BUILT_IN_TOOLS) {
+      expect(refusal({ writingTools: { [name]: ['path'] } }), name).toBe(
+        `.spec-harness.json: "writingTools" names ${name}, a tool of an agent's own that the hook reads already or that writes no file: writingTools names the tools no hook reads a path from, such as an MCP server's`,
+      );
+    }
+    expect(refusal({ writingTools: { Edit: ['path'] } }, 'x.json')).toMatch(/^x\.json: "writingTools" names Edit, /);
+    // A name is matched by its case, as each agent matches it.
+    expect(parseConfig({ writingTools: { edit_file: ['path'], EDIT: ['path'], Bash2: ['path'] } }).writingTools).toEqual({ edit_file: ['path'], EDIT: ['path'], Bash2: ['path'] });
+  });
+
+  it('refuse fields that are not a list of distinct names, naming the file and the tool', () => {
+    for (const fields of ['path', [], [''], ['path', ''], ['path', 'path'], [1], ['path', 1], null, {}, { 0: 'path' }, true]) {
+      expect(refusal({ writingTools: { mcp__fs__write: fields } }), JSON.stringify(fields)).toBe(fieldsOf('mcp__fs__write'));
+    }
+    expect(refusal({ writingTools: { mcp__fs__write: [] } }, 'x.json')).toBe(fieldsOf('mcp__fs__write').replace('.spec-harness.json', 'x.json'));
+    // Each tool is read, the first that is wrong said.
+    expect(refusal({ writingTools: { mcp__a: ['path'], mcp__b: 'path', mcp__c: [] } })).toBe(fieldsOf('mcp__b'));
+  });
+
+  it("hold every tool a hook reads a path from, by each agent's name, and Claude Code's that read", () => {
+    const lists = { WRITING_TOOLS, CALLABLE_TOOLS, READING_TOOLS, COPILOT_WRITING_TOOLS, CURSOR_WRITING_TOOLS, GEMINI_WRITING_TOOLS, DEVIN_WRITING_TOOLS, codex: ['apply_patch', 'Bash'] };
+    for (const [list, tools] of Object.entries(lists)) {
+      for (const tool of tools) expect(BUILT_IN_TOOLS, `${list}: ${tool}`).toContain(tool);
+    }
+    // And nothing else: each is one of them.
+    expect([...new Set(Object.values(lists).flat())].sort()).toEqual([...BUILT_IN_TOOLS].sort());
   });
 });

@@ -147,7 +147,7 @@ export function otherAgentLine(agent: OtherAgent): string {
  * Claude Code's tools that name a file they read and write none, which a
  * matcher that lets every tool through starts the hook for.
  */
-const READING_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep', 'LS', 'NotebookRead'];
+export const READING_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep', 'LS', 'NotebookRead'];
 
 /** The fields another agent's tools name a file in, which no tool of Claude Code's does. */
 const OTHER_PATH_FIELDS: readonly string[] = ['filePath', 'TargetFile', 'target_file'];
@@ -158,9 +158,11 @@ const OTHER_PATH_FIELDS: readonly string[] = ['filePath', 'TargetFile', 'target_
  * tool the guard does not know that names a file, or a patch, which is how
  * Codex's `apply_patch` writes one. `null` where it says nothing of one.
  * `hook claude` guards Claude Code's writes alone, so such a write goes
- * ahead unchecked, and the person is told (ADR-0012).
+ * ahead unchecked, and the person is told (ADR-0012). A tool `writingTools`
+ * names, `configured`, is one the guard knows, and its path is read
+ * (ADR-0005, amended 2026-12-06).
  */
-export function otherAgent(raw: string): OtherAgent | null {
+export function otherAgent(raw: string, configured = false): OtherAgent | null {
   let value: unknown = null;
   try {
     value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
@@ -174,7 +176,7 @@ export function otherAgent(raw: string): OtherAgent | null {
   if (event !== undefined) return { said: `its event is ${event[0]}, ${event[1]}'s`, adapter: ADAPTERS[event[1]] ?? null };
   const tool = value['tool_name'];
   const input = value['tool_input'];
-  if (typeof tool !== 'string' || WRITING_TOOLS.includes(tool) || READING_TOOLS.includes(tool) || !isObject(input)) return null;
+  if (typeof tool !== 'string' || configured || WRITING_TOOLS.includes(tool) || READING_TOOLS.includes(tool) || !isObject(input)) return null;
   const named = [...PATH_FIELDS, ...OTHER_PATH_FIELDS].find((name) => typeof input[name] === 'string');
   if (named !== undefined) return { said: `its tool ${tool}, which the guard does not know, names a file in ${named}`, adapter: null };
   const command = input['command'];
@@ -522,6 +524,15 @@ function readQuestion(raw: string, reading: Reading): HookRequest | { readonly e
   return { ...request, paths };
 }
 
+/** Cursor's tool that writes a file, by the name its hook input gives it (parseCursorHook). */
+export const CURSOR_WRITING_TOOLS: readonly string[] = ['Write'];
+
+/** Gemini CLI's tools that write a file (parseGeminiHook). */
+export const GEMINI_WRITING_TOOLS: readonly string[] = ['write_file', 'replace'];
+
+/** Devin's tools that write a file (parseDevinHook). */
+export const DEVIN_WRITING_TOOLS: readonly string[] = ['write', 'edit', 'apply_patch', 'notebook_edit'];
+
 /**
  * Cursor's `preToolUse` (docs.grok.com/build/agents-window/hooks, read
  * 2026-12-05; Cursor is Grok Build since 2026-11-30, its names on disk
@@ -531,7 +542,7 @@ function readQuestion(raw: string, reading: Reading): HookRequest | { readonly e
  * read is read, and a write that names none of them is refused.
  */
 export function parseCursorHook(raw: string): HookRequest | { readonly error: string } {
-  return readQuestion(raw, { before: 'preToolUse', tools: ['Write'], fields: COPILOT_PATH_FIELDS, session: 'conversation_id' });
+  return readQuestion(raw, { before: 'preToolUse', tools: CURSOR_WRITING_TOOLS, fields: COPILOT_PATH_FIELDS, session: 'conversation_id' });
 }
 
 /**
@@ -541,7 +552,7 @@ export function parseCursorHook(raw: string): HookRequest | { readonly error: st
  * directory, `cwd`.
  */
 export function parseGeminiHook(raw: string): HookRequest | { readonly error: string } {
-  return readQuestion(raw, { before: 'BeforeTool', tools: ['write_file', 'replace'], fields: ['file_path'], session: 'session_id' });
+  return readQuestion(raw, { before: 'BeforeTool', tools: GEMINI_WRITING_TOOLS, fields: ['file_path'], session: 'session_id' });
 }
 
 /**
@@ -552,7 +563,69 @@ export function parseGeminiHook(raw: string): HookRequest | { readonly error: st
  * apply_patch's form.
  */
 export function parseDevinHook(raw: string): HookRequest | { readonly error: string } {
-  return readQuestion(raw, { before: 'PreToolUse', tools: ['write', 'edit', 'apply_patch', 'notebook_edit'], fields: [...COPILOT_PATH_FIELDS, 'notebook_path'], session: 'session_id' });
+  return readQuestion(raw, { before: 'PreToolUse', tools: DEVIN_WRITING_TOOLS, fields: [...COPILOT_PATH_FIELDS, 'notebook_path'], session: 'session_id' });
+}
+
+/* ------------------------------------------------- tools writingTools names */
+
+/**
+ * The input of the tool a question asks about: `tool_input`, as Claude
+ * Code, Codex, Cursor, Gemini CLI and Devin send it, or, in the question
+ * that carries `toolName`, GitHub Copilot's `toolArgs`, a JSON string or
+ * an object (parseCopilotHook). `null` where there is none to read.
+ */
+export function toolInput(raw: string): unknown {
+  const read = questionOf(raw);
+  if ('error' in read) return null;
+  const value = read.question;
+  if (!('toolName' in value)) return value['tool_input'];
+  const args = value['toolArgs'];
+  if (typeof args !== 'string') return args;
+  try {
+    return JSON.parse(args);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The files a tool's input names in `fields`, each once, in order: the
+ * value of each, a top-level key of the input, read where it is a path or a
+ * list of paths, a path being a string that is not empty. Nothing nested is
+ * read, nor anything inferred. An object read from JSON inherits no
+ * property that is a string or a list, so a field named `constructor`
+ * reads nothing the input does not hold.
+ */
+export function configuredPaths(input: unknown, fields: readonly string[]): string[] {
+  const paths: string[] = [];
+  if (!isObject(input)) return paths;
+  for (const field of fields) {
+    const value = input[field];
+    for (const path of Array.isArray(value) ? value : [value]) {
+      if (typeof path === 'string' && path !== '' && !paths.includes(path)) paths.push(path);
+    }
+  }
+  return paths;
+}
+
+/** Names as a sentence lists them, the last after "or". */
+function either(names: readonly string[]): string {
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
+}
+
+/**
+ * A question about a tool `writingTools` names, given the fields it names
+ * for the tool (config.ts): the files the tool writes, read from those
+ * fields of its input beside what the agent's own reading found, as a patch
+ * in a Codex tool's command. A tool that names no file in them is a
+ * question the hook cannot answer, as a writing tool of an agent's own that
+ * names none is (ADR-0005, amended 2026-12-06).
+ */
+export function writtenBy(request: HookRequest, raw: string, fields: readonly string[]): HookRequest | { readonly error: string } {
+  const paths = [...request.paths];
+  for (const path of configuredPaths(toolInput(raw), fields)) if (!paths.includes(path)) paths.push(path);
+  if (paths.length === 0) return { error: `the hook input names ${request.tool} and no file it writes, as a string or a list of strings in ${either(fields)}, which writingTools names for it` };
+  return { ...request, paths };
 }
 
 /** What an answer to another agent reads of a decision: its verdict, its message and its next step. */

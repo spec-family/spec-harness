@@ -132,6 +132,50 @@ describe('init', () => {
     expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
   });
 
+  it("writes the tools writingTools names into the matcher of Claude Code's lines and of Codex's group, and doctor notes each that no line is started for (ADR-0005, amended 2026-12-06)", async () => {
+    const repo = installed();
+    installHarness(repo.root);
+    mkdirSync(join(repo.root, '.codex'));
+    const configure = (writingTools: Record<string, string[]>) => write(repo.root, '.spec-harness.json', `${JSON.stringify({ base: 'main', tools: siblings(), writingTools })}\n`);
+    configure({ mcp__fs__write_file: ['path'], 'mcp.files.move': ['source', 'destination'] });
+    const said = (tool: string, mend: string) => `writingTools names ${tool}, which no line of the guard is started for: ${mend}`;
+    type Writers = { writingTools: { tool: string; guarded: boolean; note: string | null }[] };
+    const before = await cli(['doctor', '--format', 'json'], repo.root);
+    expect(parsed<Writers>(before).writingTools).toEqual([
+      { tool: 'mcp__fs__write_file', guarded: false, note: said('mcp__fs__write_file', 'spec-harness init --write adds it') },
+      { tool: 'mcp.files.move', guarded: false, note: said('mcp.files.move', 'spec-harness init --write adds it') },
+    ]);
+    expect((await cli(['doctor'], repo.root)).stdout).toContain(`\n        ${said('mcp.files.move', 'spec-harness init --write adds it')}\n`);
+    await cli(['init', '--write'], repo.root);
+    const wide = '^(?:Edit|Write|MultiEdit|NotebookEdit|mcp__fs__write_file|mcp\\.files\\.move)$';
+    const settings = JSON.parse(readFileSync(join(repo.root, '.claude', 'settings.json'), 'utf8')) as { hooks: Record<string, { matcher?: string }[]> };
+    expect(settings.hooks['PreToolUse']).toEqual([{ matcher: wide, hooks: [GUARD_HOOK] }]);
+    expect(settings.hooks['PostToolUse']).toEqual([{ matcher: wide, hooks: [GUARD_HOOK] }]);
+    expect(JSON.parse(readFileSync(join(repo.root, '.codex', 'hooks.json'), 'utf8'))).toEqual({
+      hooks: { PreToolUse: [{ ...CODEX_GROUP, matcher: '^(?:apply_patch|Bash|Edit|Write|mcp__fs__write_file|mcp\\.files\\.move)$' }] },
+    });
+    const guarded = await cli(['doctor', '--format', 'json'], repo.root);
+    expect(parsed<Writers>(guarded).writingTools).toEqual([
+      { tool: 'mcp__fs__write_file', guarded: true, note: null },
+      { tool: 'mcp.files.move', guarded: true, note: null },
+    ]);
+    expect((await cli(['doctor'], repo.root)).stdout).not.toContain('writingTools names');
+    // A tool named after init: the line that guards is kept as it stands, and doctor says what to add to it, failing nothing.
+    configure({ mcp__fs__write_file: ['path'], 'mcp.files.move': ['source'], mcp__db__dump: ['file'] });
+    expect((await cli(['init', '--write'], repo.root)).stdout).toContain('keep    .claude/settings.json\n');
+    expect((JSON.parse(readFileSync(join(repo.root, '.claude', 'settings.json'), 'utf8')) as typeof settings).hooks['PreToolUse']![0]!.matcher).toBe(wide);
+    const added = await cli(['doctor', '--format', 'json'], repo.root);
+    expect(parsed<Writers>(added).writingTools[2]).toEqual({ tool: 'mcp__db__dump', guarded: false, note: said('mcp__db__dump', 'add it to the matcher of the line in .claude/settings.json, which init keeps as it stands') });
+    expect(added.code).toBe(guarded.code);
+    expect((await cli(['doctor'], repo.root)).stdout).toContain(`\n        ${said('mcp__db__dump', 'add it to the matcher of the line in .claude/settings.json, which init keeps as it stands')}\n`);
+    // And none where the configuration names none: the document's list is empty.
+    configure({});
+    expect(parsed<Writers>(await cli(['doctor', '--format', 'json'], repo.root)).writingTools).toEqual([]);
+    // init asks for none.
+    const io = { stdout: { write: () => true }, stderr: { write: () => true }, cwd: repo.root, env: claudeOf('2.1.190') };
+    expect((await claudeCodeWiring(repo.root, io, undefined, false)).unguarded).toEqual([]);
+  });
+
   it('applies the plan with --write, and a second run changes nothing', async () => {
     const repo = installed();
     const first = await cli(['init', '--write', '--format', 'json'], repo.root);
