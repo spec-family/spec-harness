@@ -45,7 +45,7 @@ describe('options', () => {
       format: 'pretty',
       strict: false,
       ifRound: false,
-      requireMeasured: false,
+      requireMeasured: true,
       help: false,
       version: false,
       write: false,
@@ -167,6 +167,16 @@ describe('options', () => {
     expect(usage(['-h', '-h', 'doctor', '--version'])).toBe(both('-h', '--version'));
     // Whose line it was is kept, as for every line the parser refuses.
     expect(words(['hook', 'claude', '--help', '--version'])).toEqual(['hook', 'claude']);
+  });
+
+  it('requires the round measured unless --allow-unmeasured is given, takes --require-measured as the default, and refuses the two together', () => {
+    expect(parseOptions(['audit']).requireMeasured).toBe(true);
+    expect(parseOptions(['audit', '--require-measured']).requireMeasured).toBe(true);
+    expect(parseOptions(['audit', '--allow-unmeasured']).requireMeasured).toBe(false);
+    const both = '--require-measured is given beside --allow-unmeasured, and one of the two would go unread; give one of them';
+    expect(usage(['audit', '--require-measured', '--allow-unmeasured'])).toBe(both);
+    expect(usage(['audit', '--allow-unmeasured', '--require-measured'])).toBe(both);
+    expect(words(['audit', '--allow-unmeasured', '--require-measured'])).toEqual(['audit']);
   });
 
   it('reads every probe position, and pretty as a format', () => {

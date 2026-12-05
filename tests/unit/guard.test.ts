@@ -146,11 +146,11 @@ describe('the guard', () => {
     for (const path of ['.github/workflows/ci.yml', '.claude/commands/x.md', 'node_modules/left-pad/index.js', 'src/.git-like.ts', '.gitignore']) expect(harnessFile(path), path).toBeNull();
   });
 
-  it('decides a write to such a file by the brief, saying what it is, where protectHarness is not set', () => {
+  it('decides a write to such a file by the brief, saying what it is, where protectHarness is null', () => {
     const warned = check('.claude/settings.json');
     expect(warned).toMatchObject({ verdict: 'warn', reason: 'out-of-scope', message: ".claude/settings.json is outside brief 012's scope, which covers src/auth/**, tests/auth/**" });
     expect(warned.hint).toBe(
-      `it is a file spec-harness's guard runs on or takes its trust from (.claude/settings.json), and a round has no reason to write it: set "protectHarness" to "ask" or "deny" in .spec-harness.json to have the guard hold such a write`,
+      `it is a file spec-harness's guard runs on or takes its trust from (.claude/settings.json), and a round has no reason to write it: "protectHarness" is null in .spec-harness.json, which turns its protection off; leave it out, or set it to "ask" or "deny", to have the guard hold such a write`,
     );
     expect(check('.claude/settings.json', { outOfScope: 'deny' }).hint).toBe(check('README.md', { outOfScope: 'deny' }).hint.replace('README.md', '.claude/settings.json'));
     expect(check('.spec-harness.json', { brief: row({ affectedFiles: ['**'], protectedFiles: [] }) })).toMatchObject({ verdict: 'allow', reason: 'in-scope' });

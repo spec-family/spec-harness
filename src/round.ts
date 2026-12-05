@@ -927,8 +927,9 @@ async function briefAssertions(
 }
 
 /**
- * Where a base read at the merge base was read from, said where
- * `--require-measured` fails the run for it: the round can make that
+ * Where a base read at the merge base was read from, said where a run
+ * that requires the round measured, as runs do but under
+ * `--allow-unmeasured`, fails for it: the round can make that
  * commit its own by beginning the base it names.
  */
 const UNANCHORED = "the work tree's .spec-harness.json and the merge base of HEAD with the base it names";
@@ -942,7 +943,7 @@ export interface AuditResult {
   readonly installScripts: readonly InstallScriptChange[];
 }
 
-export async function runAudit(workspace: Workspace, brief: BriefRow, reader: DocumentReader, baseFlag: string | undefined, requireMeasured = false): Promise<AuditResult> {
+export async function runAudit(workspace: Workspace, brief: BriefRow, reader: DocumentReader, baseFlag: string | undefined, requireMeasured: boolean): Promise<AuditResult> {
   const { audit, tally } = await import('./audit.js');
   const base = await resolveBase(workspace, baseFlag);
   const text = await briefText(workspace, brief);

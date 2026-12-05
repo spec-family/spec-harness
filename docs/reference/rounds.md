@@ -32,10 +32,14 @@ CI checks out a commit on no branch, so on a detached HEAD the branch is the one
 | `GITHUB_REF_NAME`, when `GITHUB_REF_TYPE` is `branch` | a GitHub push |
 | `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` | a GitLab merge request pipeline |
 | `CI_COMMIT_BRANCH` | a GitLab branch pipeline |
+| `SYSTEM_PULLREQUEST_SOURCEBRANCH`, where `TF_BUILD` is set | an Azure Pipelines pull request |
+| `BUILD_SOURCEBRANCH`, a `refs/heads/` ref, where `TF_BUILD` is set | an Azure Pipelines branch build; `refs/pull/N/merge` and a tag name none |
+| `CHANGE_BRANCH`, where `JENKINS_URL` is set | a Jenkins multibranch pull request |
+| `BRANCH_NAME`, where `JENKINS_URL` is set and neither `CHANGE_ID` nor `TAG_NAME` is | a Jenkins branch build; a pull request's `PR-12` and a tag name none |
 
 A branch checked out always wins, and `doctor` says which variable named the branch. Without them, a round's own CI run would name no brief, and `premises` would report the premise the round retires as stale.
 
-Azure Pipelines and Jenkins name the branch in variables of their own, which the harness does not read yet: reading them would change which brief a run names, and could turn a run red. Set `SPEC_BRIEF` from them in the step, as [`audit`'s In CI](audit.md#in-ci) shows.
+Azure Pipelines' and Jenkins's variables are read since 0.27.0, `refs/heads/` taken off ([ADR-0004](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0004-the-active-brief-is-named-not-guessed.md)). `TF_BUILD` set to `false` or `0` is no Azure Pipelines run.
 
 A name that names no brief is not passed over for the next ([ADR-0004](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0004-the-active-brief-is-named-not-guessed.md)):
 

@@ -2164,6 +2164,23 @@ export function describeBase(base: { readonly ref: string; readonly source: Base
 }
 
 /** Whether the allowed-signers file is on the base, where every ruling's signature is checked against it. */
+/**
+ * What doctor says where `.spec-harness.json` does not set
+ * `protectHarness`: the default turned from off to `"deny"` in 0.27.0, and
+ * a round's first write to `.claude/settings.json` is refused for it, so
+ * the line says what it holds and how to be asked instead (ADR-0005,
+ * amended 2026-12-05). `null` where the file sets it.
+ */
+export function protectionNote(set: boolean): string | null {
+  if (set) return null;
+  return `protectHarness is not set, so since 0.27.0 the guard refuses a round's write to a file it runs on or takes its trust from, such as .claude/settings.json and .spec-harness.json, unless a signed ruling allows it: set "protectHarness": "ask" in .spec-harness.json to be asked instead`;
+}
+
+/** Doctor's line for `protectHarness`: what the guard does with a write to a file it runs on, and where that was set. */
+export function describeProtection(value: 'ask' | 'deny' | null, set: boolean): string {
+  return protectionNote(set) ?? (value === null ? 'off: .spec-harness.json sets protectHarness to null, so the brief decides a write to a file the guard runs on' : `${value}, as .spec-harness.json sets protectHarness`);
+}
+
 export function describeSigners(file: string, base: string | null, onBase: boolean): string {
   if (base === null) return `${file}, read from the base, which could not be resolved: no ruling can count`;
   if (onBase) return `${file} is on ${base}`;

@@ -75,17 +75,21 @@ describe('hook claude', () => {
     expect((await claude(hookInput('PostToolUse', 'Write', { file_path: 'src/auth/a.ts' }))).stdout).toBe('');
   });
 
-  it('refuses a write to a file the guard runs on where protectHarness says deny, and warns of it where nothing is set', async () => {
-    const guarded = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { protectHarness: 'deny' });
-    guarded.git('checkout', '-q', '-b', 'brief/001-rotate');
-    for (const path of [join(guarded.root, '.claude', 'settings.json'), join(guarded.root, '.git', 'hooks', 'pre-commit'), '.spec-harness.json']) {
-      const result = await claude(hookInput('PreToolUse', 'Write', { file_path: path }, guarded.root), { cwd: guarded.root });
-      const answer = JSON.parse(result.stdout) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
-      expect(answer.hookSpecificOutput.permissionDecision, path).toBe('deny');
-      expect(answer.hookSpecificOutput.permissionDecisionReason, path).toContain("is a file spec-harness's guard runs on or takes its trust from");
+  it('refuses a write to a file the guard runs on where protectHarness says deny or is not set, and warns of it where it is null', async () => {
+    for (const config of [{ protectHarness: 'deny' }, {}]) {
+      const guarded = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, config);
+      guarded.git('checkout', '-q', '-b', 'brief/001-rotate');
+      for (const path of [join(guarded.root, '.claude', 'settings.json'), join(guarded.root, '.git', 'hooks', 'pre-commit'), '.spec-harness.json']) {
+        const result = await claude(hookInput('PreToolUse', 'Write', { file_path: path }, guarded.root), { cwd: guarded.root });
+        const answer = JSON.parse(result.stdout) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
+        expect(answer.hookSpecificOutput.permissionDecision, path).toBe('deny');
+        expect(answer.hookSpecificOutput.permissionDecisionReason, path).toContain("is a file spec-harness's guard runs on or takes its trust from");
+      }
     }
-    const warned = await claude(hookInput('PostToolUse', 'Write', { file_path: '.claude/settings.local.json' }));
-    expect(JSON.parse(warned.stdout).hookSpecificOutput.additionalContext).toContain('set "protectHarness" to "ask" or "deny" in .spec-harness.json');
+    const open = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { protectHarness: null });
+    open.git('checkout', '-q', '-b', 'brief/001-rotate');
+    const warned = await claude(hookInput('PostToolUse', 'Write', { file_path: '.claude/settings.local.json' }, open.root), { cwd: open.root });
+    expect(JSON.parse(warned.stdout).hookSpecificOutput.additionalContext).toContain('"protectHarness" is null in .spec-harness.json, which turns its protection off');
   });
 
   it("says to the person that another agent's write is not checked, and holds nothing for it (ADR-0012)", async () => {
