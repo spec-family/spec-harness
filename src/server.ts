@@ -482,7 +482,10 @@ function served(open: () => Promise<Workspace>, cwd: string, env: CliIO['env'], 
         if ('text' in where) return where;
         const found = await round(where.workspace, env, args['brief']);
         if ('text' in found) return found;
-        const result = await runAudit(where.workspace, found.brief, reader, base.base);
+        // Measured as the command line measures it by default, and with no
+        // way to ask for less: the agent's own audit is not the agent's to
+        // loosen (ADR-0005, amended 2026-12-05).
+        const result = await runAudit(where.workspace, found.brief, reader, base.base, true);
         const { counts, findings, measured } = result.report;
         // What was measured beside what was found: "nothing found" from an
         // audit that ran no goal is not a round that is done.

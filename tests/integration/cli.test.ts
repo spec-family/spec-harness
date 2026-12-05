@@ -10,6 +10,8 @@ import { HELP, run } from '../../src/cli.js';
 import { mergeClaudeSettings, mergeMcp, reportHooks } from '../../src/configure.js';
 import { BIN, brief, BRIEF_FILE, claudeOf, cleanup, cli, git, installFake, installHarness, installPlugin, parsed, repository, repository as aRepository, ROOT, siblings, SPEC_BRIEF, spawnBin, temp, write, type Repository } from './helpers.js';
 
+const PROTECTION_NOTE = "protectHarness is not set, so since 0.27.0 the guard refuses a round's write to a file it runs on or takes its trust from, such as .claude/settings.json and .spec-harness.json, unless a signed ruling allows it: set \"protectHarness\": \"ask\" in .spec-harness.json to be asked instead";
+
 afterAll(cleanup);
 
 const VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
@@ -514,10 +516,12 @@ describe('the siblings', () => {
       brief: string;
       base: unknown;
       allowedSigners: unknown;
+      protectHarness: unknown;
       plugin: unknown;
       claudeCode: unknown;
       siblings: { tool: string; state: string; version: string | null; minimum: string }[];
     }>(await cli(['doctor', '--format', 'json'], repo.root));
+    expect(json.protectHarness).toEqual({ value: 'deny', configured: false, note: PROTECTION_NOTE });
     expect(json.brief).toBe('001');
     expect(json.base).toEqual({ ref: 'main', source: 'config', mergeBase: repo.git('rev-parse', 'HEAD') });
     expect(json.allowedSigners).toMatchObject({ file: '.github/allowed_signers', onBase: false });
@@ -542,6 +546,21 @@ describe('the siblings', () => {
     const based = await cli(['doctor', '--base', 'HEAD'], bare.root);
     expect(based.stdout).toContain(`\nbase    HEAD (--base), merge base ${bare.git('rev-parse', 'HEAD').slice(0, 12)}\nsigners .github/allowed_signers is on HEAD\n`);
     expect(based.stdout).toContain('\nplugin  spec-brief does not load spec-harness\'s plugin');
+  });
+
+  it('says the guard refuses a write to its own files by default, and what .spec-harness.json set instead', async () => {
+    const unset = await cli(['doctor'], repository({}).root);
+    expect(unset.stdout).toContain(`\nprotect ${PROTECTION_NOTE}\nplugin  `);
+    for (const [value, said] of [
+      ['ask', 'ask, as .spec-harness.json sets protectHarness'],
+      ['deny', 'deny, as .spec-harness.json sets protectHarness'],
+      [null, 'off: .spec-harness.json sets protectHarness to null, so the brief decides a write to a file the guard runs on'],
+    ] as const) {
+      const r = repository({}, { protectHarness: value });
+      const doctor = await cli(['doctor'], r.root);
+      expect(doctor.stdout).toContain(`\nprotect ${said}\nplugin  `);
+      expect(parsed<{ protectHarness: unknown }>(await cli(['doctor', '--format', 'json'], r.root)).protectHarness).toEqual({ value, configured: true, note: null });
+    }
   });
 
   it('says in JSON what it could not read - no base, no signers file, no branch named - and adds no line about a Claude Code nothing wires', async () => {
@@ -1811,7 +1830,7 @@ describe('doctor on the rest of what a ruling and a commit need', () => {
   it('says nothing of the keys when every signer\'s is FIDO2', async () => {
     const repo = repository({ '.github/allowed_signers': `b@example.com sk-ssh-ed25519@openssh.com ${KEY}\n` });
     const result = await cli(['doctor'], repo.root);
-    expect(result.stdout).toContain('\nsigners .github/allowed_signers is on main\nplugin  ');
+    expect(result.stdout).toContain('\nsigners .github/allowed_signers is on main\nprotect ');
   });
 
   it('reports whether git\'s pre-commit hook runs spec-harness, where git runs it from', async () => {

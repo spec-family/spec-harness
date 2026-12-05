@@ -54,11 +54,11 @@ The base and the allowed-signers file vouch for the round, so the round does not
 The third is weaker: where a round begins the branch its work tree names as the base, the merge base is the round's own commit. Pass `--base` in CI, where a fresh checkout records no default branch.
 
 - A signer counts where the allowed-signers file lists it both on the base and at the merge base of HEAD with it. One added on the base while the round ran counts once the round is rebased onto it.
-- `harness-config-changed`, a warning, says where the work tree's file names another base, a branch that names another commit, or another allowed-signers file: `the work tree's .spec-harness.json measures the round from evil, where origin/main has main: the round is measured from main`. The change counts once it is on the base.
+- `harness-config-changed`, an error, says where the work tree's file names another base, a branch that names another commit, or another allowed-signers file: `the work tree's .spec-harness.json measures the round from evil, where origin/main has main: the round is measured from main`. The change counts once it is on the base. A round that has to change the file asks for a ruling on `.spec-harness.json`: where one a person signed, as [Rulings](rulings.md) has it, allows the file, the finding is a note that names it, `...; ruling R-001-1, signed by t@example.com, allows the change`, and fails nothing. A row no one signed, or one signed by a key the base's allowed signers do not list, allows nothing, and the error stands. Under `--allow-unmeasured` it is a warning.
 - A `base` of `"main"` beside a remote whose default branch is `origin/main` names the same commit, and is no change.
 - `doctor` reads the allowed-signers file the same way.
 
-**`--require-measured`** fails the run, exit 1 and `ok: false`, where the round was not measured, or was measured by what it can change: `unmeasured` and `archive/scope-unmeasured` are errors under it, and `harness-config-unanchored`, an error it alone reports, says where the base and the allowed signers were read at the merge base. Without it, nothing of this fails a run but under `--strict`. Round 30 makes it the default, as the next minor after the D4 freeze.
+**The run fails, exit 1 and `ok: false`, where the round was not measured, or was measured by what it can change**, since 0.27.0: `unmeasured`, `archive/scope-unmeasured` and `harness-config-changed` are errors, and `harness-config-unanchored`, an error, says where the base and the allowed signers were read at the merge base, as in a checkout that records no default branch of the remote: pass `--base origin/main`, or record it with `git remote set-head origin --auto`. **`--allow-unmeasured`** makes the first three warnings again and leaves `harness-config-unanchored` out, so that nothing of this fails a run but under `--strict`. `--require-measured`, the default, is still taken and changes nothing; the two together are refused, exit 2, since one of them would go unread. The MCP server's `audit_round` takes neither: it audits as the default does ([ADR-0005](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0005-a-guard-is-a-guardrail.md)).
 
 ## What it measured
 
@@ -109,26 +109,24 @@ A job that runs on every branch audits the round on a brief's branch, and on any
 - A round that is named is audited as it is without the flag.
 - Where nothing names a brief, the line is `no brief is named by --brief, SPEC_BRIEF or the branch, so there is no round to audit, and --if-round passes the run`. Under `pretty` the line, either one, is the output. The other formats print what a run that found nothing prints, and say the line on stderr, where a script or a forge reads none of it: `--format json` has `ok: true`, `brief`, `base` and `measured` `null`, every count 0 and no finding, dependency or install script, and `skipped`, why nothing was audited: `{ "reason": "no-brief-named", "brief": null }`, or `{ "reason": "archived-on-this-branch", "brief": "020" }` on the branch that archived brief 020. A run that audits a round has no `skipped`; `gitlab` an empty report; `sarif` a run with no result, the line as its note; `github` nothing.
 
-On GitHub Actions, as a step of the [README's job](../../README.md#in-ci), which fetches the base with its history. `--base` names the branch the pull request merges into, or the repository's default branch on a push, as the forge has it, and `--require-measured` fails a run that could not measure the round ([What the round is measured by](#what-the-round-is-measured-by)); the branch name goes through `env`, never into the line itself, where a name could run as a command:
+On GitHub Actions, as a step of the [README's job](../../README.md#in-ci), which fetches the base with its history. `--base` names the branch the pull request merges into, or the repository's default branch on a push, as the forge has it, and the audit fails a run that could not measure the round ([What the round is measured by](#what-the-round-is-measured-by)); the branch name goes through `env`, never into the line itself, where a name could run as a command:
 
 ```yaml
       - if: ${{ !cancelled() }}
         env: # the branch the round merges into, as the forge names it, which the round cannot move
           BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
-        run: npx --no-install @spec-family/spec-harness audit --if-round --require-measured --base "$BASE" --format github
+        run: npx --no-install @spec-family/spec-harness audit --if-round --base "$BASE" --format github
 ```
 
-On Azure Pipelines and Jenkins, which the harness reads no branch variable of yet ([Which brief](rounds.md#which-brief)), set `SPEC_BRIEF` from the brief's branch in the step, so that a round's own run names its brief and any other names none. A branch named like `brief/012-rotate` under the default templates, in a bash step on Azure Pipelines:
+On Azure Pipelines and Jenkins the harness reads the branch from their own variables, since 0.27.0 ([Which brief](rounds.md#which-brief)), so the step needs no `SPEC_BRIEF`. On Azure Pipelines, with the whole history checked out and the base named as the pipeline has it:
 
 ```yaml
-  - bash: |
-      branch="${SYSTEM_PULLREQUEST_SOURCEBRANCH:-$BUILD_SOURCEBRANCH}"
-      branch="${branch#refs/heads/}"
-      case "$branch" in brief/*|*/brief/*|brief-*|*/brief-*) export SPEC_BRIEF="$(printf '%s' "${branch##*brief[/-]}" | grep -oE '^[A-Za-z0-9]+')" ;; esac
-      npx --no-install @spec-family/spec-harness audit --if-round --format sarif > spec-harness.sarif
+  - checkout: self
+    fetchDepth: 0 # the base and its history
+  - bash: npx --no-install @spec-family/spec-harness audit --if-round --base "origin/${SYSTEM_PULLREQUEST_TARGETBRANCHNAME:-main}" --format sarif > spec-harness.sarif
 ```
 
-On Jenkins, in a multibranch pipeline, the branch is `CHANGE_BRANCH` for a pull request and `BRANCH_NAME` otherwise, read the same way in an `sh` step. Where `SPEC_BRIEF` is set and the branch name another brief, `SPEC_BRIEF` wins, so set it only from the branch.
+On Jenkins, in a multibranch pipeline, in an `sh` step: `npx --no-install @spec-family/spec-harness audit --if-round --base "origin/${CHANGE_TARGET:-main}"`. A tag build and Jenkins's `PR-12` name no brief. Where `SPEC_BRIEF` is set and the branch names another brief, `SPEC_BRIEF` wins.
 
 In GitLab CI:
 
@@ -140,7 +138,7 @@ spec-harness:
   script:
     - git fetch origin main # the base's branch, read as remotes/origin/main
     - npm ci
-    - npx --no-install @spec-family/spec-harness audit --if-round --require-measured --base remotes/origin/main --format gitlab > gl-spec-harness.json
+    - npx --no-install @spec-family/spec-harness audit --if-round --base remotes/origin/main --format gitlab > gl-spec-harness.json
   artifacts:
     when: always
     reports:
