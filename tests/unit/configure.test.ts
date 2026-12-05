@@ -1531,6 +1531,9 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       `"hook claude" in ${file}: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line, so that hook copilot guards its edits`;
     expect(reported(old)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
     expect(reported(old, '.claude/settings.local.json')[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.local.json') });
+    // One entry of the line without them is one Copilot runs as node alone, whatever the others carry.
+    const half = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [HOOK] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [released] }] } };
+    expect(reported(half)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
     // Copilot reads no settings of the person's home directory.
     expect(reported(old, '~/.claude/settings.json')[0]).toMatchObject({ copilot: null });
     expect(reported({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD] } })[0]).toMatchObject({ copilot: null });

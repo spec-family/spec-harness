@@ -209,6 +209,33 @@ describe('init', () => {
     expect(broken.read('.claude/settings.json')).toBe(before);
   });
 
+  it('gives init\'s entries an earlier release wrote what has GitHub Copilot pass over them, alone or with the rest, and leaves a file the person is to mend (ADR-0012)', async () => {
+    const PASSES = 'bash and powershell "exit 0" on init\'s entries, which GitHub Copilot runs in place of the line, so that it passes over them and hook copilot guards its edits';
+    const { bash: _bash, powershell: _powershell, ...released } = GUARD_HOOK;
+    const matcher = 'Edit|Write|MultiEdit|NotebookEdit';
+    const step = async (repo: Repository): Promise<{ action: string; detail: string } | undefined> =>
+      parsed<{ steps: { file: string; action: string; detail: string }[] }>(await cli(['init', '--write', '--format', 'json'], repo.root)).steps.find((found) => found.file === '.claude/settings.json');
+    // Every entry init writes is there, without the keys: they are all it adds, and said alone.
+    const whole = installed();
+    whole.write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [released] }], PostToolUse: [{ matcher, hooks: [released] }], SessionStart: [{ hooks: [released] }] } }));
+    expect(await step(whole)).toEqual({ file: '.claude/settings.json', action: 'update', detail: PASSES });
+    expect(JSON.parse(whole.read('.claude/settings.json'))).toEqual({ hooks: { PreToolUse: [{ matcher, hooks: [GUARD_HOOK] }], PostToolUse: [{ matcher, hooks: [GUARD_HOOK] }], SessionStart: [{ hooks: [GUARD_HOOK] }] } });
+    expect(await step(whole)).toEqual({ file: '.claude/settings.json', action: 'keep', detail: 'the guard hooks are installed' });
+    // A file that guards no write, its entry after a write without the keys: the guard is written, and that entry given them too.
+    const after = installed();
+    after.write('.claude/settings.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher, hooks: [released] }] } }));
+    expect((await step(after))?.action).toBe('update');
+    const { hooks } = JSON.parse(after.read('.claude/settings.json')) as { hooks: Record<string, { hooks: unknown[] }[]> };
+    expect(['PreToolUse', 'PostToolUse'].map((event) => hooks[event]?.[0]?.hooks)).toEqual([[GUARD_HOOK], [GUARD_HOOK]]);
+    // A line that turns the guard off is the person's to mend: init's own entries beside it are left without the keys.
+    const off = { ...released, args: [...(GUARD_HOOK['args'] as string[]), '--nope'] };
+    const broken = installed();
+    broken.write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ hooks: [off, released] }], PostToolUse: [{ hooks: [off, released] }] } }));
+    const before = broken.read('.claude/settings.json');
+    expect((await step(broken))?.action).toBe('advise');
+    expect(broken.read('.claude/settings.json')).toBe(before);
+  });
+
   it('merges into settings that exist, keeping the person\'s own hooks and servers', async () => {
     const lint = { matcher: 'Write', hooks: [{ type: 'command', command: 'npm run lint' }] };
     const repo = repository({
