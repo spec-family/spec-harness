@@ -14,7 +14,7 @@ An option, an argument or a value that is given and names nothing is refused: ex
   | `probe` | `--brief`, `--base`, `--root`, `--format`, `--id`, `--at` |
   | `premises` | `--brief`, `--root`, `--format`, `--strict` |
   | `escalate` | `--brief`, `--root`, `--format`, `--path`, `--reason`, `--option`, `--recommend`, `--list`, `--show` |
-  | `rule` | `--root`, `--format`, `--allow`, `--deny`, `--note` |
+  | `rule` | `--root`, `--format`, `--allow`, `--deny`, `--note`, `--bind` |
   | `init` | `--root`, `--format`, `--write`, `--git-hook`, `--block-on-failure` |
   | `hook` | `--brief`, `--base`, `--root` |
   | `mcp` | `--root` |

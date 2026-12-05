@@ -253,11 +253,12 @@ export async function ruleCommand(options: Options, io: CliIO): Promise<number> 
   if (id === undefined) throw new UsageError('rule needs the escalation id, such as E-012-1');
   if (options.allow === options.deny) throw new UsageError('rule needs exactly one of --allow or --deny');
   if (options.note === undefined || options.note.trim() === '') throw new UsageError('rule needs --note: what exactly is allowed, or why not');
+  if (options.bind && options.deny) throw new UsageError('rule --bind binds what --allow allows to the files as they stand; --deny allows nothing to bind');
   const workspace = await openWorkspace(options, io);
-  const recorded = await recordRuling(workspace, id, options.allow ? 'allow' : 'deny', options.note, reader);
+  const recorded = await recordRuling(workspace, id, options.allow ? 'allow' : 'deny', options.note, reader, options.bind);
   const command = `git commit -S -m "ruling ${recorded.id}: ${options.allow ? 'allow' : 'deny'}" -- ${recorded.file}`;
   if (options.format === 'json') {
-    io.stdout.write(json('rule', { ruling: recorded.id, file: recorded.file, row: recorded.row, commit: command }));
+    io.stdout.write(json('rule', { ruling: recorded.id, file: recorded.file, row: recorded.row, content: recorded.content, commit: command }));
   } else {
     io.stdout.write(`${recorded.file} now holds ruling ${recorded.id}:\n\n  ${recorded.row}\n\nIt counts once you commit it signed, with a key the base branch's allowed signers list:\n\n  ${command}\n`);
   }
@@ -279,7 +280,7 @@ export async function rulingsCommand(options: Options, io: CliIO): Promise<numbe
       // An allow row that does not verify is among the unverified, with its
       // reason, so the fallback for none is equivalent to its mutants.
       const state = row.decision === 'deny' ? 'refused' : verified !== undefined ? `signed by ${verified.signer}` : `not verified: ${unverified?.reason ?? ''}`;
-      io.stdout.write(`${row.id}  ${row.decision}  ${row.paths.join(', ')}  ${state}\n`);
+      io.stdout.write(`${row.id}  ${row.decision}  ${row.paths.join(', ')}  ${state}${row.content === null ? '' : `  bound to ${row.content.join(', ')}`}\n`);
     }
     printFindings(io, check.problems);
   }

@@ -46,7 +46,7 @@ describe('a clean round', () => {
       goals: { held: 2, failed: 0 },
       premises: { retired: 1, holding: 0 },
       unreadableAssertions: 0,
-      rulings: { verified: 0, unverified: 0 },
+      rulings: { verified: 0, unverified: 0, bound: 0, changed: 0 },
       dependencies: { changed: 0, unread: 0 },
       installScripts: { changed: 0 },
     });
@@ -75,7 +75,7 @@ describe('what the audit measured', () => {
       goals: { held: 1, failed: 0 },
       premises: { retired: 1, holding: 1 },
       unreadableAssertions: 0,
-      rulings: { verified: 2, unverified: 2 },
+      rulings: { verified: 2, unverified: 2, bound: 0, changed: 0 },
       dependencies: { changed: 0, unread: 0 },
       installScripts: { changed: 0 },
     } as const;
@@ -99,6 +99,7 @@ describe('what the audit measured', () => {
       'stale-premise',
       'ruling-unverified',
       'ruling-unreadable',
+      'ruling-content-changed',
       'protection-rooted',
       'ruling-path-rooted',
       'manifest-name-unread',
@@ -137,7 +138,7 @@ describe('what the audit measured', () => {
     expect(report.measured).toMatchObject({
       goals: { held: 1, failed: 1 },
       premises: { retired: 2, holding: 1 },
-      rulings: { verified: 1, unverified: 2 },
+      rulings: { verified: 1, unverified: 2, bound: 0, changed: 0 },
       dependencies: { changed: 3, unread: 1 },
     });
     expect(describeMeasured(report.measured)).toBe(
@@ -637,6 +638,30 @@ describe('a protection or a ruling\'s path a leading slash roots', () => {
       },
     ]);
     expect(report.counts).toEqual({ error: 0, warning: 4, note: 0 });
+  });
+
+  it('warns of each file a verified ruling is bound to that HEAD holds otherwise, and counts the bound and the changed (ADR-0006, amended 2026-12-06)', () => {
+    const a = 'a'.repeat(40);
+    const b = 'b'.repeat(40);
+    const report = audit(
+      input({
+        boundContent: [
+          { id: 'R-012-1', path: 'src/db/schema.ts', ruled: a, now: a },
+          { id: 'R-012-1', path: 'src/db/other.ts', ruled: a, now: b },
+          { id: 'R-012-2', path: 'src/db/gone.ts', ruled: b, now: null },
+          { id: 'R-012-3', path: 'src/db/kept.ts', ruled: b, now: b },
+        ],
+      }),
+    );
+    const hint = (id: string) => `the file changed after ruling ${id} was signed: rule on it again, or restore what was ruled on`;
+    expect(report.findings).toEqual([
+      { rule: 'ruling-content-changed', severity: 'warning', message: `ruling R-012-1 was signed for src/db/other.ts as ${a}, and HEAD holds ${b}`, hint: hint('R-012-1'), file: FILE, subject: 'R-012-1 src/db/other.ts' },
+      { rule: 'ruling-content-changed', severity: 'warning', message: `ruling R-012-2 was signed for src/db/gone.ts as ${b}, and HEAD holds no such file`, hint: hint('R-012-2'), file: FILE, subject: 'R-012-2 src/db/gone.ts' },
+    ]);
+    expect(report.measured.rulings).toEqual({ verified: 0, unverified: 0, bound: 3, changed: 2 });
+    // None given, none bound.
+    expect(audit(input()).measured.rulings).toMatchObject({ bound: 0, changed: 0 });
+    expect(audit(input({ boundContent: [{ id: 'R-1', path: 'a', ruled: a, now: a }, { id: 'R-1', path: 'b', ruled: a, now: b }, { id: 'R-1', path: 'c', ruled: a, now: b }] })).measured.rulings).toMatchObject({ bound: 1, changed: 1 });
   });
 
   it('comes after the rulings, and says nothing of a pattern the repository roots or the guard cannot read', () => {

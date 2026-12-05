@@ -49,6 +49,18 @@ cannot turn a run red. The family's policy is
   `audit` without `--if-round` on a `brief/*` branch now audits that
   brief.
 
+### Added
+
+- **A ruling can be bound to the content the person approved.** `rule <id>
+  --allow --bind` writes a fifth column, `Content`, with the blob git
+  would store for each path (`git hash-object --path`), and the audit
+  reports a bound file HEAD holds otherwise as `ruling-content-changed`, a
+  warning. A Content cell that cannot be read makes its row
+  `ruling-unreadable`. `measured.rulings` in `--format json` gains
+  `bound` and `changed`, and each row of `rulings --format json` gains
+  `content` ([rulings](docs/reference/rulings.md#a-ruling-bound-to-content);
+  ADR-0006, amended 2026-12-06).
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

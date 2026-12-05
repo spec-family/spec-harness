@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { createReader } from '../../src/reader.js';
-import { addRulingRow, nextId, pathsOf, readRulings, renderMemo, renderRow, signersAtBoth, type EscalationRequest, type TableView } from '../../src/rulings.js';
+import { addRulingRow, isPattern, nextId, pathsOf, readRulings, renderMemo, renderRow, signersAtBoth, type EscalationRequest, type TableView } from '../../src/rulings.js';
 
 function table(headers: string[], ...rows: [number, ...string[]][]): TableView {
   return { headers, rows: rows.map(([line, ...cells]) => ({ cells, line })) };
 }
 
 const HEADERS = ['Ruling', 'Paths', 'Decision', 'Note'];
+
+/** Two blob ids of SHA-1, and one of SHA-256. */
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const LONG = 'c'.repeat(64);
 
 describe('the paths a ruling names', () => {
   it('reads backtick-quoted globs, ignoring the text around them', () => {
@@ -30,8 +35,8 @@ describe('reading a rulings table', () => {
     ]);
     expect(problems).toEqual([]);
     expect(rulings).toEqual([
-      { id: 'R-012-1', paths: ['src/db/schema.ts'], decision: 'allow', note: 'Add rotated_at only.', line: 12 },
-      { id: 'R-012-2', paths: ['src/a.ts', 'src/b.ts'], decision: 'deny', note: '', line: 13 },
+      { id: 'R-012-1', paths: ['src/db/schema.ts'], decision: 'allow', note: 'Add rotated_at only.', line: 12, content: null },
+      { id: 'R-012-2', paths: ['src/a.ts', 'src/b.ts'], decision: 'deny', note: '', line: 13, content: null },
     ]);
   });
 
@@ -41,14 +46,14 @@ describe('reading a rulings table', () => {
       table(['Reason', 'Path', 'Decision', 'Ruling'], [9, 'because', '`b.ts`', 'deny', 'R-1-2']),
     ]);
     expect(rulings).toEqual([
-      { id: 'R-1-1', paths: ['a.ts'], decision: 'allow', note: 'why', line: 5 },
-      { id: 'R-1-2', paths: ['b.ts'], decision: 'deny', note: 'because', line: 9 },
+      { id: 'R-1-1', paths: ['a.ts'], decision: 'allow', note: 'why', line: 5, content: null },
+      { id: 'R-1-2', paths: ['b.ts'], decision: 'deny', note: 'because', line: 9, content: null },
     ]);
   });
 
   it('reads a table with no note column, and a row short of cells', () => {
     const { rulings, problems } = readRulings([table(['Ruling', 'Paths', 'Decision'], [3, 'R-1', '`a`', 'allow'], [4, 'R-2', '`b`'])]);
-    expect(rulings).toEqual([{ id: 'R-1', paths: ['a'], decision: 'allow', note: '', line: 3 }]);
+    expect(rulings).toEqual([{ id: 'R-1', paths: ['a'], decision: 'allow', note: '', line: 3, content: null }]);
     expect(problems).toEqual([{ line: 4, message: 'ruling R-2 decides ""; a decision is allow or deny' }]);
   });
 
@@ -92,6 +97,53 @@ describe('reading a rulings table', () => {
       { line: 22, message: 'ruling R-2 decides "maybe"; a decision is allow or deny' },
       { line: 23, message: 'ruling R-3 decides "allowed"; a decision is allow or deny' },
     ]);
+  });
+
+  it('reads a Content column: a git object id for each path, in their order, or none (ADR-0006, amended 2026-12-06)', () => {
+    const headers = [...HEADERS, 'Content'];
+    const { rulings, problems } = readRulings([
+      table(headers, [3, 'R-1', '`a.ts`, `b.ts`', 'allow', 'n', '`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`'], [4, 'R-2', '`c.ts`', 'allow', 'n', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'], [5, 'R-3', '`d.ts`', 'allow', 'n', ' '], [6, 'R-4', '`e.ts`', 'allow', 'n']),
+    ]);
+    expect(problems).toEqual([]);
+    expect(rulings.map((r) => [r.id, r.content])).toEqual([
+      ['R-1', [A, B]],
+      ['R-2', [LONG]],
+      ['R-3', null],
+      ['R-4', null],
+    ]);
+    // Found by name, in any column and any case.
+    expect(readRulings([table(['**content**', ...HEADERS], [2, A, 'R-5', '`f.ts`', 'allow', 'n'])]).rulings[0]?.content).toEqual([A]);
+  });
+
+  it('reports a Content cell it cannot read, and reads no ruling from its row', () => {
+    const headers = [...HEADERS, 'Content'];
+    const { rulings, problems } = readRulings([
+      table(
+        headers,
+        [3, 'R-1', '`src/*.ts`', 'allow', 'n', A],
+        [4, 'R-2', '`a.ts`, `b.ts`', 'allow', 'n', A],
+        [5, 'R-3', '`a.ts`', 'allow', 'n', `${A}, ${B}`],
+        [6, 'R-4', '`a.ts`', 'allow', 'n', A.toUpperCase()],
+        [7, 'R-5', '`a.ts`', 'allow', 'n', A.slice(1)],
+        [8, 'R-6', '`a.ts`', 'allow', 'n', `${A}0`],
+        [9, 'R-7', '`a.ts`', 'allow', 'n', 'g'.repeat(40)],
+      ),
+    ]);
+    expect(rulings).toEqual([]);
+    expect(problems).toEqual([
+      { line: 3, message: 'ruling R-1 binds content to src/*.ts, a pattern; content is bound to files alone' },
+      { line: 4, message: 'ruling R-2 holds 1 object ids in Content for 2 in Paths; it holds one for each path, in their order' },
+      { line: 5, message: 'ruling R-3 holds 2 object ids in Content for 1 in Paths; it holds one for each path, in their order' },
+      { line: 6, message: `ruling R-4 holds "${A.toUpperCase()}" in Content, which is no git object id` },
+      { line: 7, message: `ruling R-5 holds "${A.slice(1)}" in Content, which is no git object id` },
+      { line: 8, message: `ruling R-6 holds "${A}0" in Content, which is no git object id` },
+      { line: 9, message: `ruling R-7 holds "${'g'.repeat(40)}" in Content, which is no git object id` },
+    ]);
+  });
+
+  it('reads a path as a pattern where it holds a character a glob reads', () => {
+    for (const path of ['a/*.ts', 'a?.ts', '[ab].ts', 'a].ts', '{a,b}.ts', 'a}.ts', '@(a).ts', 'a).ts', '!a.ts']) expect(isPattern(path), path).toBe(true);
+    for (const path of ['src/db/schema.ts', 'a b.ts', '.github/x-y_z.yml', 'a+b.ts', 'a@b.ts']) expect(isPattern(path), path).toBe(false);
   });
 
   it('keeps the first of two rows with one id, across tables, and reports the second', () => {
@@ -195,11 +247,16 @@ describe('the row a ruling writes', () => {
     expect(renderRow('R-1', ['a'], 'deny', 'x\r\ny')).toBe('| R-1 | `a` | deny | x y |');
   });
 
+  it('writes the blobs a bound ruling is bound to, quoted, in a fifth cell', () => {
+    expect(renderRow('R-1', ['a', 'b'], 'allow', 'n', [A, B])).toBe(`| R-1 | \`a\`, \`b\` | allow | n | \`${A}\`, \`${B}\` |`);
+    expect(renderRow('R-1', ['a'], 'allow', 'n', null)).toBe('| R-1 | `a` | allow | n |');
+  });
+
   it('writes a row the reader reads back as the same ruling', () => {
     const reader = createReader();
     const text = `# B\n\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n${renderRow('R-1-1', ['src/a|b.ts', 'c.ts'], 'allow', 'x | y')}\n`;
     const { rulings } = readRulings(reader.sectionTables(text, 'Rulings').tables);
-    expect(rulings).toEqual([{ id: 'R-1-1', paths: ['src/a\\|b.ts', 'c.ts'], decision: 'allow', note: 'x \\| y', line: 7 }]);
+    expect(rulings).toEqual([{ id: 'R-1-1', paths: ['src/a\\|b.ts', 'c.ts'], decision: 'allow', note: 'x \\| y', line: 7, content: null }]);
   });
 });
 
@@ -273,6 +330,30 @@ describe('adding a ruling to a brief', () => {
     const bare = '# 012\n\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n| R-012-1 | `a` | allow | x |';
     expect(add(bare)).toBe(`${bare}\n${row}`);
     expect(add('# 012')).toBe(`# 012\n\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n${row}`);
+  });
+
+  it('writes a bound row under a Content column, adding it to a table that has none, and the reader reads it back', () => {
+    const bound = `| R-012-2 | \`src/b.ts\` | allow | ok | \`${A}\` |`;
+    const addBound = (text: string): string => addRulingRow(text, 'Rulings', bound, reader.sectionTables(text, 'Rulings'), true);
+    const old = ['## Rulings', '', '| Ruling | Paths | Decision | Note |', '| --- | --- | --- | --- |', '| R-012-1 | `a` | allow | x |', '', 'Prose.', ''].join('\n');
+    const widened = addBound(old);
+    expect(widened.split('\n')).toEqual(['## Rulings', '', '| Ruling | Paths | Decision | Note | Content |', '| --- | --- | --- | --- | --- |', '| R-012-1 | `a` | allow | x |', bound, '', 'Prose.', '']);
+    expect(readRulings(reader.sectionTables(widened, 'Rulings').tables).rulings.map((r) => [r.id, r.content])).toEqual([
+      ['R-012-1', null],
+      ['R-012-2', [A]],
+    ]);
+    // A table that has the column is not given a second; one whose lines end without a pipe gets one before the cell.
+    expect(addBound(widened)).toBe(widened.replace(`${bound}\n`, `${bound}\n${bound}\n`));
+    const bare = ['## Rulings', '', 'Ruling | Paths | Decision | Note', '--- | --- | --- | ---', 'R-012-1 | `a` | allow | x', ''].join('\n');
+    expect(addBound(bare).split('\n').slice(2, 6)).toEqual(['Ruling | Paths | Decision | Note | Content', '--- | --- | --- | --- | ---', 'R-012-1 | `a` | allow | x', bound]);
+    // The header is the first line of the table, past a row that holds the word.
+    const worded = ['## Rulings', '', '| Ruling | Paths | Decision | Note |', '| --- | --- | --- | --- |', '| R-012-1 | `a` | allow | content |', ''].join('\n');
+    expect(addBound(worded).split('\n')[2]).toBe('| Ruling | Paths | Decision | Note | Content |');
+    // A new table, and a new section, have the column from the start.
+    expect(addBound('## Rulings\n\nNone.\n').split('\n').slice(2, 5)).toEqual(['| Ruling | Paths | Decision | Note | Content |', '| --- | --- | --- | --- | --- |', bound]);
+    expect(addBound('# 012\n')).toBe(`# 012\n\n## Rulings\n\n| Ruling | Paths | Decision | Note | Content |\n| --- | --- | --- | --- | --- |\n${bound}\n`);
+    // An unbound row leaves a table without the column as it is.
+    expect(add(old)).toBe(old.replace('| x |\n', `| x |\n${row}\n`));
   });
 
   it('writes under the configured section, found as spec-brief finds sections', () => {
