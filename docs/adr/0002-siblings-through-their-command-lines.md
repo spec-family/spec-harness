@@ -962,6 +962,18 @@ nothing else of it is read. `--format json` has the sentence in the row's
 `detail`; no field is added. An exit code that can change for a tree that
 passed is a minor release (spec-core's ADR-0009).
 
+*Amended 2026-12-05.* **`doctor` fails for a short timeout before a write.**
+A `PreToolUse` entry whose `timeout` is below the budget is a guard that
+lets through a write it would have refused, whenever a run needs more than
+the entry gives: Claude Code cancels the hook, and a cancelled hook blocks
+no tool call. That is what `doctor` exits 1 for elsewhere, a line that
+turns the guard off, so from 0.27.0, after the D4 freeze that kept it a
+note, such an entry fails `doctor` in the same words. Under
+`PostToolUse`, `SessionStart` and `Stop` a run cut short loses a message
+and refuses nothing, and it stays a note. The line in `--format json`
+gains `cutShort`, whether one of its entries under `PreToolUse` is short;
+a `timeout` that is no number is still not read.
+
 *Amended 2026-12-06.* **The JSON envelope is the family's: `toolVersion`
 for `version`, and `schemaVersion` 2.** Every document `--format json`
 writes began `tool`, `version`, `schemaVersion`, `command`, with the
