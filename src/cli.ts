@@ -24,11 +24,11 @@ import type { ClaudeCodeWiring } from './configure.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { dotsOutside, gitDirectories, isDirectory, isFile, keepCall, loadConfig, localSpelling, mainWorkTree, outsideEvery, reachedBy, readText, StateError, takeCall, writesOnly } from './fs.js';
+import { dotsOutside, gitDirectories, isDirectory, isFile, keepCall, loadConfig, localSpelling, mainWorkTree, outsideEvery, reachedBy, readJsonObject, readText, StateError, takeCall, writesOnly } from './fs.js';
 import { changedPaths, GitError, show, signingConfig, stagedChanges, withBudget } from './git.js';
 import type { DocumentReader } from './document.js';
 import type { Decision } from './guard.js';
-import { afterResponse, callFile, callRecord, claudeResponse, codexResponse, copilotResponse, gitResponse, heldResponse, HOOK_BUDGET_MS, keptCall, mendResponse, NONE, otherAgent, parseClaudeHook, parseCodexHook, parseCopilotHook, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningResponse, warningsKept, warningsOf, type Agent, type CallRecord, type HookRequest, type HookResponse } from './hooks.js';
+import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, callFile, callRecord, claudeResponse, gitResponse, heldResponse, HOOK_BUDGET_MS, keptCall, mendResponse, NONE, isAgent, otherAgent, otherAgentLine, parseClaudeHook, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningResponse, warningsKept, warningsOf, type Agent, type CallRecord, type HookRequest, type HookResponse } from './hooks.js';
 import type { Base } from './round.js';
 import type { BriefRow } from './types.js';
 import { declaredVersion, SiblingError } from './siblings.js';
@@ -72,6 +72,8 @@ Commands:
                       hook (stdin). At session start it says what would hold every
                       write; at a turn's end, with "turnReport" on, what the work tree
                       holds that the brief protects or that is outside its scope.
+  hook codex|copilot|cursor|gemini|devin
+                      Answer that agent's hook before a write (stdin), in its own words.
   hook git            Answer git's pre-commit hook for the staged files.
   escalate            Ask a person to rule: --path <file> (repeatable) --reason <why>
                       [--option "<label>: <cost>"]... [--recommend <text>].
@@ -287,7 +289,7 @@ async function writeAsked(io: CliIO): Promise<HookRequest | number> {
   // language of its own, and is told that its write is not checked, where
   // it went ahead with no word (ADR-0012).
   const agent = otherAgent(question);
-  if (agent !== null) return answer(io, warningResponse(`the hook input is not one hook claude checks: ${agent}; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked`));
+  if (agent !== null) return answer(io, warningResponse(otherAgentLine(agent)));
   const request = parseClaudeHook(question);
   // A hook that cannot read its question refuses nothing it cannot see, and
   // says so where the person reads it.
@@ -505,7 +507,7 @@ function cannotCheck(io: CliIO, error: unknown): number {
  */
 function hookCommand(options: Options, io: CliIO): Promise<number> {
   const kind = options.positionals[0];
-  if (kind === 'codex' || kind === 'copilot') return withBudget(HOOK_BUDGET_MS, () => answerAgent(kind, options, io));
+  if (isAgent(kind)) return withBudget(HOOK_BUDGET_MS, () => answerAgent(kind, options, io));
   return kind === 'claude' ? withBudget(HOOK_BUDGET_MS, () => answerHook(options, io)) : answerHook(options, io);
 }
 
@@ -533,7 +535,7 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
   } catch (error) {
     return answer(io, heldResponse(agent, `the hook input could not be read: ${(error as Error).message}, so this write is held`));
   }
-  const asked = agent === 'codex' ? parseCodexHook(question) : parseCopilotHook(question);
+  const asked = AGENT_QUESTIONS[agent](question);
   if ('error' in asked) return answer(io, heldResponse(agent, `${asked.error}, so this write is held`));
   if (asked.event !== 'PreToolUse' || asked.paths.length === 0) return EXIT_OK;
   // A share on this machine is read as the drive it names, as for hook claude.
@@ -564,7 +566,7 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
       if ('problem' in decided) return answer(io, heldResponse(agent, heldHookLine(decided.problem).wrong, asHint(decided.mend ?? (decided.closed === null ? MEND : CLOSED))));
       decisions.push(...decided.decisions);
     }
-    return answer(io, agent === 'codex' ? codexResponse(decisions) : copilotResponse(decisions));
+    return answer(io, AGENT_RESPONSES[agent](decisions));
   } catch (error) {
     return answer(io, heldResponse(agent, `cannot check this write: ${(error as Error).message}`));
   }
@@ -682,7 +684,7 @@ async function answerHook(options: Options, io: CliIO): Promise<number> {
     io.stderr.write(response.text);
     return response.exitCode;
   }
-  throw new UsageError('hook takes "claude", "codex", "copilot" or "git"');
+  throw new UsageError('hook takes "claude", "codex", "copilot", "cursor", "gemini", "devin" or "git"');
 }
 
 /* ------------------------------------------------------------------ doctor */
@@ -763,7 +765,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // What doctor alone runs of them, loaded before anything is asked: the
   // five things below are asked at once, and none waits on a module.
   const [configure, round, setup, signing] = await Promise.all([import('./configure.js'), import('./round.js'), import('./setup.js'), import('./signers.js')]);
-  const { describeBase, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, signingKeyOf, earlierTool, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
+  const { describeBase, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
   const { closedRound, describeClosedRound, diagnoseBrief, specBriefPlugin } = round;
   const { gitHook } = setup;
   const { notFido2, readAllowedSigners } = signing;
@@ -860,6 +862,19 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const unstartable = describePluginScripts(wiring);
   const ahead = describePluginAhead(wiring.pluginVersions, harnessRelease(workspace.root));
   const wiringNotes = [describePresence(wiring), wiring.hooksOff === null ? null : describeHooksOff(wiring.hooksOff, switchedOff), installs, unstartable, ahead].filter((note): note is string => note !== null);
+  // Cursor's, Gemini CLI's and Devin's directories, where the repository
+  // keeps one: whether its hooks file runs the guard, said as a note where
+  // it does not, failing nothing, as of the Claude line (ADR-0012, amended
+  // 2026-12-05).
+  const agents = await Promise.all(
+    AGENT_HOOKS.filter((agent) => isDirectory(join(workspace.root, agent.directory))).map(async (agent) => ({
+      agent: agent.agent,
+      file: agent.file,
+      guarded: agentGuarded(await readJsonObject(join(workspace.root, ...agent.file.split('/'))), agent),
+      hooks: agent,
+    })),
+  );
+  const agentNotes = agents.filter((row) => !row.guarded).map((row) => describeAgentUnguarded(row.hooks));
   // How the hook runs the harness is a note: one that goes through npx guards
   // as well as one that does not, and fails nothing, --strict or not.
   const { hook, note: hookNote } = answerOf(hookAsked);
@@ -896,6 +911,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
               : { state: release.state, version: 'version' in release ? release.version : null, minimum: CLAUDE_CODE_MINIMUM, detail: describeClaudeRelease(release) },
         },
         gitHook: { state: hook.state, file: 'file' in hook ? hook.file : null, detail: describeGitHook(hook), note: hookNote },
+        agents: agents.map(({ agent, file, guarded, hooks }) => ({ agent, file, guarded, note: guarded ? null : describeAgentUnguarded(hooks) })),
         siblings: rows,
       }),
     );
@@ -919,6 +935,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         ...more(atEnd === null ? [] : [atEnd]),
         `git     ${describeGitHook(hook)}`,
         ...more(hookNote === null ? [] : [hookNote]),
+        ...agentNotes.map((note) => `agents  ${note}`),
         '',
         '',
       ].join('\n'),
