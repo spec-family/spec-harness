@@ -250,8 +250,8 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
     line: problem.line,
   }));
   const allows = rows.filter((row) => row.decision === 'allow');
-  // Nothing below verifies a row that allows nothing, so this saves a git
-  // show and is equivalent to its mutants.
+  // Nothing below verifies a row that allows nothing: where none allows,
+  // git is asked nothing of the base and no copy of the signers is kept.
   if (allows.length === 0) return { rows, verified: [], unverified: [], problems: findings };
   if (base.kind === 'unresolved') {
     return { rows, verified: [], unverified: allows.map((row) => ({ id: row.id, reason: `no base to read the allowed signers from: ${base.reason}` })), problems: findings };
@@ -269,8 +269,8 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
     return { rows, verified: [], unverified: allows.map((row) => ({ id: row.id, reason })), problems: findings };
   }
   const signers = signersAtBoth(atTip, atStart);
-  // Only verify-commit below reads this copy, so where it is kept is
-  // equivalent to its mutants. It is named by the whole digest, read as hex
+  // Only verify-commit below reads this copy, kept under git's directory
+  // with the harness's other state. It is named by the whole digest, read as hex
   // from its bytes: a digest asked for in no encoding, which a mutant of
   // `digest('hex')` asked for, named the file by bytes a path refuses when
   // one of them is NUL, so a sweep counted that mutant killed in some runs
@@ -342,9 +342,9 @@ export async function checkPaths(
   // Rulings cost the reader of a brief, and a blame and a signature check
   // each, so they are read only when a write reaches a protected file. Read
   // anyway, they decide the same, since a ruling allows only a protected
-  // path: what a mutant that always reads them changes is what is loaded
-  // for a write no brief protects (loads.test.ts). With no brief nothing is
-  // protected, so the null check is there for the type.
+  // path: what reading them changes is that the brief and the reader are
+  // read for a write no brief protects. With no brief nothing is protected,
+  // so the null check is there for the type.
   if (brief === null || !first.some((decision) => decision.reason === 'protected')) return first;
   const text = await briefText(workspace, brief);
   const documents = typeof reader === 'function' ? await reader() : reader;
@@ -527,16 +527,17 @@ export function pluginFile(root: string): (path: string) => boolean {
   const installed = join(root, 'node_modules', '@spec-family', 'spec-harness');
   const candidates: string[] = [fileURLToPath(new URL('../dist/plugin.js', import.meta.url))];
   try {
-    // A manifest with no exports, or none for the plugin, throws in `join`
-    // or on the missing key inside this block, which the catch reads as no
-    // installed copy: `exports?.` and `target !== null` are equivalent to
-    // their mutants here. So is the encoding: a Buffer parses as its text.
-    // Only a file is read: what stands there and is none is no installed
-    // copy, as a manifest with no exports is (ADR-0002).
+    // A manifest with no exports throws on the key, and one with none for
+    // the plugin in `join`, which takes no `null`: the catch reads either as
+    // no installed copy. Written so, neither leaves a test a mutant can turn
+    // without changing what the catch reads, where an optional chain and a
+    // test of `null` did, and the bytes are read as text by `String`, where
+    // an encoding named one more. Only a file is read: what stands there and
+    // is none is no installed copy, as a manifest with no exports is
+    // (ADR-0002).
     const file = join(installed, 'package.json');
-    const manifest: { exports?: Record<string, unknown> } = isFile(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-    const target = exportedFile(manifest.exports?.['./spec-brief-plugin']);
-    if (target !== null) candidates.push(join(installed, target));
+    const manifest: { exports: Record<string, unknown> } = isFile(file) ? JSON.parse(String(readFileSync(file))) : {};
+    candidates.push(join(installed, exportedFile(manifest.exports['./spec-brief-plugin'])!));
   } catch {
     // Not installed at the root, or its manifest cannot be read: this copy's file is the one to compare.
   }
@@ -956,6 +957,11 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
   ]);
   const unmeasured =
     base.kind === 'unresolved' ? base.reason : base.mergeBase === base.head ? `${base.ref} and HEAD are the same commit: there is nothing to measure` : null;
+  // The outcomes and the assertions spec-guard could not read, under one
+  // test: a run it could not make has neither. Two tests of the same thing
+  // left the second, whose list the audit reads as empty when absent, a
+  // mutant no test could tell.
+  const [outcomes, unreadable] = 'unavailable' in assertions ? [assertions, []] : [assertions.outcomes, assertions.unreadable];
   const report = audit({
     brief,
     unmeasured,
@@ -963,10 +969,8 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
     requireMeasured: requireMeasured ? { unanchored: base.anchor === 'merge-base' ? UNANCHORED : null } : undefined,
     dependencies,
     archive,
-    assertions: 'unavailable' in assertions ? assertions : assertions.outcomes,
-    // The audit reads no list as an empty one, and a run spec-guard could not
-    // make has none, so a mutant of this test reads the same.
-    unreadableAssertions: 'unavailable' in assertions ? [] : assertions.unreadable,
+    assertions: outcomes,
+    unreadableAssertions: unreadable,
     premiseSections: workspace.config.assertions.premises,
     unverifiedRulings: rulings.unverified,
     verifiedRulings: rulings.verified,
@@ -998,8 +1002,9 @@ export async function listEscalations(workspace: Workspace): Promise<EscalationR
     // What is no file is no request, and is passed over as one that cannot be read is.
     if (!isFile(join(directory, name))) continue;
     try {
-      // A Buffer parses as its text, so the encoding is equivalent to its mutant.
-      const request: EscalationRequest = JSON.parse(await readFile(join(directory, name), 'utf8'));
+      // Read as text by `String`, where an encoding named it in a word a
+      // mutant could empty and JSON.parse read the Buffer as text all the same.
+      const request: EscalationRequest = JSON.parse(String(await readFile(join(directory, name))));
       out.push(request);
     } catch {
       // A request that cannot be read is skipped; listing it would list nothing true.
@@ -1049,8 +1054,9 @@ export async function recordRuling(
   const id = nextId('R', request.brief, taken);
   const row = renderRow(id, request.paths, decision, note);
   await writeAtomic(path, addRulingRow(text, workspace.config.rulings.section, row, where));
-  // Listed a moment ago; forced, a request another process retired in
-  // between is not an error, so the option is equivalent to its mutants.
+  // Forced: the request is found by the id it holds, and a file of that
+  // name may not be there, as where it was kept under another name or
+  // another process retired it in between.
   await rm(join(await escalationDirectory(workspace), `${request.id}.json`), { force: true });
   return { id, file: request.briefFile, row };
 }
