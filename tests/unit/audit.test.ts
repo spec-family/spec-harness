@@ -351,7 +351,7 @@ describe('what could not be measured is a finding, never a silence', () => {
 describe('what the round is measured by (ADR-0006)', () => {
   const at = 'origin/main';
 
-  it('warns of each key the work tree configures otherwise, on the configuration file, by the key', () => {
+  it('warns of each key the work tree configures otherwise, on the configuration file, by the key, under --allow-unmeasured', () => {
     const report = audit(
       input({
         configChanges: [
@@ -365,7 +365,7 @@ describe('what the round is measured by (ADR-0006)', () => {
         rule: 'harness-config-changed',
         severity: 'warning',
         message: "the work tree's .spec-harness.json measures the round from evil, where origin/main has main: the round is measured from main",
-        hint: 'a change to "base" counts once it is on the base: merge it there first, or take it out of the round',
+        hint: 'a change to "base" counts once it is on the base: merge it there first, take it out of the round, or ask for a ruling on .spec-harness.json',
         file: '.spec-harness.json',
         subject: 'base',
       },
@@ -373,7 +373,7 @@ describe('what the round is measured by (ADR-0006)', () => {
         rule: 'harness-config-changed',
         severity: 'warning',
         message: "the work tree's .spec-harness.json reads the allowed signers from signers, where origin/main has .github/allowed_signers: rulings are verified against .github/allowed_signers",
-        hint: 'a change to "rulings.allowedSigners" counts once it is on the base: merge it there first, or take it out of the round',
+        hint: 'a change to "rulings.allowedSigners" counts once it is on the base: merge it there first, take it out of the round, or ask for a ruling on .spec-harness.json',
         file: '.spec-harness.json',
         subject: 'rulings.allowedSigners',
       },
@@ -381,7 +381,31 @@ describe('what the round is measured by (ADR-0006)', () => {
     expect(report.counts).toEqual({ error: 0, warning: 2, note: 0 });
   });
 
-  it('fails what was not measured where --require-measured asks, and nothing else', () => {
+  it('fails a change of what measures the round where the run requires it measured, but where a signed ruling allows the configuration file', () => {
+    const changes = [{ key: 'base' as const, workTree: 'evil', measured: 'main', at }];
+    const required = audit(input({ configChanges: changes, requireMeasured: { unanchored: null } }));
+    expect(required.findings.map((f) => [f.rule, f.severity])).toEqual([['harness-config-changed', 'error']]);
+    expect(required.counts).toEqual({ error: 1, warning: 0, note: 0 });
+    const ruling = { id: 'R-012-1', paths: ['.spec-harness.json'], signer: 't@example.com' };
+    for (const requireMeasured of [{ unanchored: null }, undefined]) {
+      const ruled = audit(input({ configChanges: changes, requireMeasured, verifiedRulings: [ruling] }));
+      expect(ruled.findings).toEqual([
+        {
+          rule: 'harness-config-changed',
+          severity: 'note',
+          message: "the work tree's .spec-harness.json measures the round from evil, where origin/main has main: the round is measured from main; ruling R-012-1, signed by t@example.com, allows the change",
+          hint: 'nothing to do: a change to "base" counts once it is on the base',
+          file: '.spec-harness.json',
+          subject: 'base',
+        },
+      ]);
+    }
+    // A ruling on another file allows nothing of this one.
+    const elsewhere = audit(input({ configChanges: changes, requireMeasured: { unanchored: null }, verifiedRulings: [{ ...ruling, paths: ['src/db/schema.ts'] }] }));
+    expect(elsewhere.findings.map((f) => f.severity)).toEqual(['error']);
+  });
+
+  it('fails what was not measured, and a change of what measures it, where the run requires the round measured, and nothing else', () => {
     const unmeasured = 'main and HEAD are the same commit: there is nothing to measure';
     const scope = { rule: 'scope-unmeasured', severity: 'warning' as const, message: 'affectedFiles went unchecked', hint: 'h', file: FILE, line: 3 };
     const other = { rule: 'out-of-scope', severity: 'warning' as const, message: 'm', hint: 'h', file: FILE, line: 4 };
@@ -389,8 +413,8 @@ describe('what the round is measured by (ADR-0006)', () => {
     const severities = (report: ReturnType<typeof audit>): string[] => report.findings.map((f) => `${f.rule} ${f.severity}`);
     expect(severities(audit(given))).toEqual(['unmeasured warning', 'harness-config-changed warning', 'archive/scope-unmeasured warning', 'archive/out-of-scope warning']);
     const required = audit({ ...given, requireMeasured: { unanchored: null } });
-    expect(severities(required)).toEqual(['unmeasured error', 'harness-config-changed warning', 'archive/scope-unmeasured error', 'archive/out-of-scope warning']);
-    expect(required.counts).toEqual({ error: 2, warning: 2, note: 0 });
+    expect(severities(required)).toEqual(['unmeasured error', 'harness-config-changed error', 'archive/scope-unmeasured error', 'archive/out-of-scope warning']);
+    expect(required.counts).toEqual({ error: 3, warning: 1, note: 0 });
     expect(required.measured.changes).toBe('unmeasured');
   });
 

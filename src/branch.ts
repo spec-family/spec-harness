@@ -74,25 +74,56 @@ export function idFromBranch(template: string, name: string): string | null {
   return null;
 }
 
+/** A ref that names a branch, which Azure Pipelines names a branch by. */
+const HEADS = 'refs/heads/';
+
+/** Whether this is an Azure Pipelines job: `TF_BUILD`, which it sets to `True`, set to anything but `false` or `0`, as doctor reads it (configure.ts, onCiRunner). */
+function onAzure(env: Readonly<Record<string, string | undefined>>): boolean {
+  const value = (env['TF_BUILD'] ?? '').trim().toLowerCase();
+  return value !== '' && value !== 'false' && value !== '0';
+}
+
 /**
  * The branch a CI run is building, as the forge names it, for a checkout on
  * no branch: CI checks out a commit, and without the branch a round's own
  * run would name no brief. In order: a GitHub pull request's head branch; the
  * branch a GitHub push built; a GitLab merge request's source branch; the
- * branch a GitLab pipeline built. Each is set only where it names a branch -
- * GitHub's `GITHUB_REF_NAME` names a tag too, so only when `GITHUB_REF_TYPE`
- * says `branch` - and an empty one is not set. `null` outside CI.
+ * branch a GitLab pipeline built; on Azure Pipelines, a pull request's source
+ * branch, then the branch a run built; on Jenkins, a multibranch pull
+ * request's source branch, then the branch a run built. Each is read only
+ * where it names a branch - GitHub's `GITHUB_REF_NAME` names a tag too, so
+ * only when `GITHUB_REF_TYPE` says `branch`; Azure's `BUILD_SOURCEBRANCH`
+ * names a tag or a pull request's merge ref too, so only a `refs/heads/`
+ * one; Jenkins' `BRANCH_NAME` names a pull request (`PR-12`) or a tag too,
+ * so only where `CHANGE_ID` and `TAG_NAME` are not set - and Azure's and
+ * Jenkins' only on their runners, as `TF_BUILD` and `JENKINS_URL` say one
+ * (ADR-0004, amended 2026-12-05): `BRANCH_NAME` is a name anything can
+ * set. An empty one is not set. `null` outside CI.
  */
 export function ciBranch(env: Readonly<Record<string, string | undefined>>): { readonly branch: string; readonly source: string } | null {
   const named = (name: string): { branch: string; source: string } | null => {
     const value = env[name]?.trim() ?? '';
     return value === '' ? null : { branch: value, source: name };
   };
+  const set = (name: string): boolean => (env[name]?.trim() ?? '') !== '';
+  // Azure Repos names a pull request's source as a ref, a GitHub one by its
+  // name alone; a run's branch is always a ref.
+  const head = (name: string, prefixed: boolean): { branch: string; source: string } | null => {
+    const found = named(name);
+    if (found === null) return null;
+    // `refs/heads/` and nothing after it names no branch.
+    if (found.branch.startsWith(HEADS)) return found.branch.length > HEADS.length ? { ...found, branch: found.branch.slice(HEADS.length) } : null;
+    return prefixed ? null : found;
+  };
+  const azure = onAzure(env);
+  const jenkins = set('JENKINS_URL');
   return (
     named('GITHUB_HEAD_REF') ??
     (env['GITHUB_REF_TYPE'] === 'branch' ? named('GITHUB_REF_NAME') : null) ??
     named('CI_MERGE_REQUEST_SOURCE_BRANCH_NAME') ??
-    named('CI_COMMIT_BRANCH')
+    named('CI_COMMIT_BRANCH') ??
+    (azure ? (head('SYSTEM_PULLREQUEST_SOURCEBRANCH', false) ?? head('BUILD_SOURCEBRANCH', true)) : null) ??
+    (jenkins ? (named('CHANGE_BRANCH') ?? (set('CHANGE_ID') || set('TAG_NAME') ? null : named('BRANCH_NAME'))) : null)
   );
 }
 

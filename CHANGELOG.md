@@ -20,6 +20,42 @@ cannot turn a run red. The family's policy is
   and `doctor` reports it outdated, exit 1, where 0.26.0 ran it with a
   note under its line. The note is gone (ADR-0011, amended 2026-12-05).
   Upgrading: `npm install --save-dev @spec-family/spec-brief@latest`.
+- **The guard refuses a round's write to a file it runs on or takes its
+  trust from by default**, such as `.claude/settings.json`,
+  `.spec-harness.json` and `.git/hooks/pre-commit`, unless a signed
+  ruling allows it: `protectHarness` not set is `"deny"`, where it was the
+  brief's scope and a warning. `null` turns the protection off. `doctor`
+  says which on a `protect` line, and its JSON has `protectHarness`
+  (ADR-0005, amended 2026-12-05). Upgrading: to be asked instead, set
+  `"protectHarness": "ask"` in `.spec-harness.json`.
+- **`audit` fails a round it could not measure, or measured by what the
+  round can change**, as `--require-measured` did: `unmeasured`,
+  `archive/scope-unmeasured` and `harness-config-changed` are errors, and
+  `harness-config-unanchored` is reported where the base was read at the
+  merge base, as in a checkout that records no default branch of the
+  remote. A ruling a person signed on `.spec-harness.json` turns
+  `harness-config-changed` into a note. `--require-measured` is still
+  taken and does nothing; beside `--allow-unmeasured` it is refused,
+  exit 2. The MCP server's `audit_round` takes no opt-out (ADR-0005 and
+  ADR-0006, amended 2026-12-05). Upgrading: pass `--base origin/main`, or
+  run `git remote set-head origin --auto`, so the base is read from the
+  remote; `--allow-unmeasured` brings back the warnings.
+- **On Azure Pipelines and Jenkins the branch names the brief**:
+  `SYSTEM_PULLREQUEST_SOURCEBRANCH` and `BUILD_SOURCEBRANCH` where
+  `TF_BUILD` is set, `CHANGE_BRANCH` and `BRANCH_NAME` where `JENKINS_URL`
+  is, on a detached HEAD, so a round's own run there audits its brief
+  where it named none (ADR-0004, amended 2026-12-05). Upgrading: a step
+  that set `SPEC_BRIEF` from those variables can drop it; one that runs
+  `audit` without `--if-round` on a `brief/*` branch now audits that
+  brief.
+
+- **`doctor` exits 1 for a `PreToolUse` entry whose `timeout` is below
+  the 45 seconds a run of the hook is given**, where it was a note:
+  Claude Code cancels the hook at that timeout and lets the write go
+  ahead, so the guard is off for any write that needs longer. Under any
+  other event it stays a note. `claudeCode.lines[]` in `--format json`
+  gains `cutShort` (ADR-0002, amended 2026-12-05). Upgrading: give the
+  entry `"timeout": 60`, as `init` writes it, or no `timeout`.
 
 ## 0.26.0
 

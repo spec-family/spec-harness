@@ -14,6 +14,7 @@ import {
   BRIEF_FILE,
   cleanup,
   cli,
+  cloned,
   commitSigned,
   hasSshKeygen,
   installHarness,
@@ -496,6 +497,27 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     );
   });
 
+  it('lets a round change .spec-harness.json where a person signed a ruling on it, and no one else did (ADR-0005)', async () => {
+    const agent = signingKey(temp(), 'agent@example.com');
+    const changed = async (sign: (repo: Repository) => void): Promise<{ code: number; findings: Finding[] }> => {
+      const other = cloned(round({ '.github/allowed_signers': signers }));
+      other.write('.spec-harness.json', `${JSON.stringify({ base: 'main', tools: siblings(), rulings: { allowedSigners: 'signers' } }, null, 2)}\n`);
+      await cli(['escalate', '--path', '.spec-harness.json', '--reason', 'The signers move.'], other.root);
+      await cli(['rule', 'E-001-1', '--allow', '--note', 'They do.'], other.root);
+      sign(other);
+      const audit = await cli(['audit', '--format', 'json'], other.root);
+      return { code: audit.code, findings: parsed<{ findings: Finding[] }>(audit).findings.filter((f) => f.rule === 'harness-config-changed') };
+    };
+    const said = "the work tree's .spec-harness.json reads the allowed signers from signers, where origin/main has .github/allowed_signers: rulings are verified against .github/allowed_signers";
+    expect(await changed((repo) => commitSigned(repo, key, 'ruling R-001-1: allow'))).toEqual({
+      code: 0,
+      findings: [expect.objectContaining({ severity: 'note', message: `${said}; ruling R-001-1, signed by t@example.com, allows the change` })],
+    });
+    for (const sign of [(repo: Repository) => repo.commit('ruling R-001-1, unsigned'), (repo: Repository) => commitSigned(repo, agent.key, 'ruling R-001-1, signed by the agent')]) {
+      expect(await changed(sign)).toEqual({ code: 1, findings: [expect.objectContaining({ severity: 'error', message: said })] });
+    }
+  });
+
   it('counts a signer the base lists only where the merge base listed it too', async () => {
     const keys = temp();
     const first = signingKey(keys, 'first@example.com');
@@ -595,7 +617,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
   });
 
   it('says why the archive refuses a file a signed ruling allows, until spec-brief loads the plugin, which waives it', async () => {
-    const other = round({ '.github/allowed_signers': signers });
+    const other = cloned(round({ '.github/allowed_signers': signers }));
     installHarness(other.root);
     await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
     await cli(['rule', 'E-001-1', '--allow', '--note', 'One column.'], other.root);

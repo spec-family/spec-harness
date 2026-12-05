@@ -120,8 +120,9 @@ Options:
   --strict            Warnings fail the run. For guard, audit, premises and doctor.
   --if-round          Where nothing names a brief, say there is no round and exit 0,
                       not 2. For audit.
-  --require-measured  Fail where the round could not be measured, or its base and allowed
-                      signers were read from what the round can change. For audit.
+  --allow-unmeasured  Pass where the round could not be measured, or was measured by what
+                      it can change, as warnings; audit fails for them by default.
+                      --require-measured, the default, is still taken. For audit.
   --block-on-failure  onFailure "block" on init's entries but the one as a turn ends. For init.
   --no-color          Taken by every command, as every tool of the family takes it;
                       spec-harness prints no colour.
@@ -763,7 +764,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // What doctor alone runs of them, loaded before anything is asked: the
   // five things below are asked at once, and none waits on a module.
   const [configure, round, setup, signing] = await Promise.all([import('./configure.js'), import('./round.js'), import('./setup.js'), import('./signers.js')]);
-  const { describeBase, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, signingKeyOf, earlierTool, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
+  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, signingKeyOf, earlierTool, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
   const { closedRound, describeClosedRound, diagnoseBrief, specBriefPlugin } = round;
   const { gitHook } = setup;
   const { notFido2, readAllowedSigners } = signing;
@@ -884,6 +885,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
           notFido2: plain.map(({ line, principals, keyType }) => ({ line, principals, keyType })),
           problems: read.problems,
         },
+        protectHarness: { value: workspace.config.protectHarness, configured: workspace.config.protectHarnessSet, note: protectionNote(workspace.config.protectHarnessSet) },
         plugin: { state: plugin.kind, file: 'file' in plugin ? plugin.file : null, detail: describePlugin(plugin) },
         claudeCode: {
           state: claude,
@@ -910,6 +912,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         `base    ${describeBase(base)}`,
         `signers ${signers}`,
         ...more(signerNotes),
+        `protect ${describeProtection(workspace.config.protectHarness, workspace.config.protectHarnessSet)}`,
         `plugin  ${describePlugin(plugin)}`,
         `claude  ${describeClaudeCode(wiring)}`,
         ...more(wiringNotes),
@@ -952,6 +955,9 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const blank = [options.brief, options.base].some((value) => value !== undefined && isBlank(value));
   const usable = rows.some((row) => row.state === 'found');
   const off = wiring.lines.some((line) => line.state === 'off' || line.state === 'held');
+  // A PreToolUse entry whose timeout is below the hook's budget lets a write
+  // the guard would have refused go ahead (ADR-0005, amended 2026-12-05).
+  const cut = wiring.lines.some((line) => line.cutShort);
   const missing = wiring.presence?.state === 'absent' && wiring.hooks.length === 0;
   const notInstalled = unstartable !== null;
   const tooOld = release?.state === 'outdated';
@@ -962,7 +968,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const untold =
     options.strict &&
     (release?.state === 'unknown' || wiring.lines.some((line) => line.state === 'unknown') || wiring.presence?.state === 'unknown' || (hook.state === 'unreadable' && hook.runs) || hook.state === 'unknown');
-  return outdated || !usable || blank || gone.length > 0 || claude === 'both' || off || unworkable || named.holds || switchedOff || missing || notInstalled || tooOld || stopped || untold ? EXIT_FAILED : EXIT_OK;
+  return outdated || !usable || blank || gone.length > 0 || claude === 'both' || off || cut || unworkable || named.holds || switchedOff || missing || notInstalled || tooOld || stopped || untold ? EXIT_FAILED : EXIT_OK;
 }
 
 /* ---------------------------------------------------------------- dispatch */

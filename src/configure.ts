@@ -901,6 +901,11 @@ export interface HookReport {
   readonly note: string | null;
   /** What is said of an entry whose `timeout` is below what a run of the hook is given, or `null`. */
   readonly timeout: string | null;
+  /**
+   * Whether such an entry is under PreToolUse, where Claude Code's cancel
+   * lets a write the hook would have held go ahead: doctor fails for it.
+   */
+  readonly cutShort: boolean;
 }
 
 /**
@@ -935,17 +940,23 @@ function describeOnFailure(where: string, blocks: boolean): string | null {
  * reference (Timeouts, read 2026-10-24) has a command hook cancelled at its
  * entry's `timeout`, and a PreToolUse hook it cancels blocks no tool call:
  * a run that needs its budget, which holds the write at the end of it, is
- * cut short there, and the write goes ahead. A note, which fails nothing:
- * the timeout is the person's. One that is no number is not read.
+ * cut short there, and the write goes ahead. Under PreToolUse that is a
+ * write the guard would have refused, and doctor fails for it
+ * (`cutShort`); under any other event a run cut short loses a message,
+ * not a refusal, and it is a note. One that is no number is not read.
  */
-function describeTimeout(where: string, entries: readonly HarnessEntry[]): string | null {
+function describeTimeout(where: string, entries: readonly HarnessEntry[]): { readonly timeout: string | null; readonly cutShort: boolean } {
   const short = entries.flatMap((entry) => {
     const seconds = entry.hook['timeout'];
-    // One second is said as a sentence says it, and every other count as seconds.
-    return typeof seconds === 'number' && seconds * 1000 < HOOK_BUDGET_MS ? [`${seconds} ${seconds === 1 ? 'second' : 'seconds'} under ${entry.event}`] : [];
+    return typeof seconds === 'number' && seconds * 1000 < HOOK_BUDGET_MS ? [{ seconds, event: entry.event }] : [];
   });
-  if (short.length === 0) return null;
-  return `${where} gives the hook ${named(short)}, less than the ${HOOK_BUDGET_MS / 1000} a run of it is given, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout`;
+  if (short.length === 0) return { timeout: null, cutShort: false };
+  // One second is said as a sentence says it, and every other count as seconds.
+  const said = short.map(({ seconds, event }) => `${seconds} ${seconds === 1 ? 'second' : 'seconds'} under ${event}`);
+  return {
+    timeout: `${where} gives the hook ${named(said)}, less than the ${HOOK_BUDGET_MS / 1000} a run of it is given, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout`,
+    cutShort: short.some(({ event }) => event === 'PreToolUse'),
+  };
 }
 
 /**
@@ -1157,14 +1168,14 @@ export function reportHooks(
         // someone meant a matcher, is a guard set up that checks nothing;
         // one that stood to be started for none leaves no write unchecked
         // that it was ever asked about.
-        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null } satisfies Partial<HookReport>;
+        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false } satisfies Partial<HookReport>;
         const said = `${where}: ${describeArrayMatcher(file, array)}`;
         if (isStarted(before) || isStarted(after) || mine.some((entry) => Array.isArray(entry.matcher))) {
           return [{ ...unloaded, state: 'off', detail: `${said}, so the guard is off and no write is checked; ${ONE_STRING}` }];
         }
         return [{ ...unloaded, state: 'unstarted', detail: `${said}: the line is not started, and stood to be started for no write as it is, so no guard is switched off` }];
       }
-      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), timeout: describeTimeout(where, mine) } satisfies Partial<HookReport>;
+      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine) } satisfies Partial<HookReport>;
       const note = describeOnFailure(where, hook.blocks);
       // Where the release here reads the field, a line that guards without it is advised it.
       const own = file === PROJECT_SETTINGS && mine.every((entry) => isGuard(entry.hook));
@@ -1977,6 +1988,23 @@ export function describeBase(base: { readonly ref: string; readonly source: Base
 }
 
 /** Whether the allowed-signers file is on the base, where every ruling's signature is checked against it. */
+/**
+ * What doctor says where `.spec-harness.json` does not set
+ * `protectHarness`: the default turned from off to `"deny"` in 0.27.0, and
+ * a round's first write to `.claude/settings.json` is refused for it, so
+ * the line says what it holds and how to be asked instead (ADR-0005,
+ * amended 2026-12-05). `null` where the file sets it.
+ */
+export function protectionNote(set: boolean): string | null {
+  if (set) return null;
+  return `protectHarness is not set, so since 0.27.0 the guard refuses a round's write to a file it runs on or takes its trust from, such as .claude/settings.json and .spec-harness.json, unless a signed ruling allows it: set "protectHarness": "ask" in .spec-harness.json to be asked instead`;
+}
+
+/** Doctor's line for `protectHarness`: what the guard does with a write to a file it runs on, and where that was set. */
+export function describeProtection(value: 'ask' | 'deny' | null, set: boolean): string {
+  return protectionNote(set) ?? (value === null ? 'off: .spec-harness.json sets protectHarness to null, so the brief decides a write to a file the guard runs on' : `${value}, as .spec-harness.json sets protectHarness`);
+}
+
 export function describeSigners(file: string, base: string | null, onBase: boolean): string {
   if (base === null) return `${file}, read from the base, which could not be resolved: no ruling can count`;
   if (onBase) return `${file} is on ${base}`;

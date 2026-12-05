@@ -74,10 +74,12 @@ export interface AuditInput {
   /** What the work tree's configuration says other than the one the round is measured by; none when not given. */
   readonly configChanges?: readonly ConfigChange[] | undefined;
   /**
-   * Given where `--require-measured` is: a run that could not measure the
-   * round fails. `unanchored` names where the base and the allowed signers
-   * were read from where that is a place the round can change, and is
-   * `null` where it is a ref the round cannot move.
+   * Given where the run requires the round measured, as it does unless
+   * `--allow-unmeasured` is given (ADR-0006, amended 2026-12-05): a run
+   * that could not measure the round fails, and so does a change of the
+   * configuration it is measured by. `unanchored` names where the base and
+   * the allowed signers were read from where that is a place the round can
+   * change, and is `null` where it is a ref the round cannot move.
    */
   readonly requireMeasured?: { readonly unanchored: string | null } | undefined;
   readonly dependencies: {
@@ -152,7 +154,7 @@ export interface AuditReport {
 export const RULES: Readonly<Record<string, string>> = {
   unmeasured: "The round's changes could not be measured from a base.",
   'harness-config-changed': "The work tree's .spec-harness.json changes the base or the allowed signers the round is measured by.",
-  'harness-config-unanchored': 'The base and the allowed signers were read from a place the round can change, where --require-measured asks for a ref it cannot.',
+  'harness-config-unanchored': 'The base and the allowed signers were read from a place the round can change, where the run requires a ref it cannot move.',
   'history-shallow': 'The merge base was read in a shallow history, where git can find an older one than the whole history has.',
   'archive-unchecked': "spec-brief's archive could not be asked what it would refuse.",
   'assertions-unchecked': "The brief's assertions could not be run.",
@@ -298,12 +300,23 @@ export function audit(input: AuditInput): AuditReport {
     );
   }
 
+  // A change of the configuration the round is measured by fails a run that
+  // requires the round measured, but where a person ruled on the file: a
+  // signed ruling that allows it says the change is the round's to make, as
+  // it says of a protected file (ADR-0006, amended 2026-12-05).
+  const ruled = rulingFor(input.verifiedRulings, CONFIG_FILE);
   for (const change of input.configChanges ?? []) {
     const said =
       change.key === 'base'
         ? `the work tree's ${CONFIG_FILE} measures the round from ${change.workTree}, where ${change.at} has ${change.measured}: the round is measured from ${change.measured}`
         : `the work tree's ${CONFIG_FILE} reads the allowed signers from ${change.workTree}, where ${change.at} has ${change.measured}: rulings are verified against ${change.measured}`;
-    out.push(finding('harness-config-changed', 'warning', said, `a change to "${change.key}" counts once it is on the base: merge it there first, or take it out of the round`, CONFIG_FILE, undefined, change.key));
+    const counts = `a change to "${change.key}" counts once it is on the base`;
+    if (ruled !== undefined) {
+      out.push(finding('harness-config-changed', 'note', `${said}; ruling ${ruled.id}, signed by ${ruled.signer}, allows the change`, `nothing to do: ${counts}`, CONFIG_FILE, undefined, change.key));
+    } else {
+      const severity: Severity = input.requireMeasured === undefined ? 'warning' : FAILS;
+      out.push(finding('harness-config-changed', severity, said, `${counts}: merge it there first, take it out of the round, or ask for a ruling on ${CONFIG_FILE}`, CONFIG_FILE, undefined, change.key));
+    }
   }
 
   if (input.requireMeasured !== undefined && input.requireMeasured.unanchored !== null) {

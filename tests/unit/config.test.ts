@@ -59,11 +59,12 @@ describe('every key', () => {
     expect(parseConfig({ base: null }).base).toBeNull();
   });
 
-  it('reads protectHarness, null where it is not set, and refuses any other value', () => {
-    expect(DEFAULT_CONFIG.protectHarness).toBeNull();
-    expect(parseConfig({ protectHarness: 'ask' }).protectHarness).toBe('ask');
-    expect(parseConfig({ protectHarness: 'deny' }).protectHarness).toBe('deny');
-    expect(parseConfig({ protectHarness: null }).protectHarness).toBeNull();
+  it('reads protectHarness, deny where it is not set and off where it is set to null, says whether it is set, and refuses any other value', () => {
+    expect(DEFAULT_CONFIG).toMatchObject({ protectHarness: 'deny', protectHarnessSet: false });
+    expect(parseConfig({})).toMatchObject({ protectHarness: 'deny', protectHarnessSet: false });
+    expect(parseConfig({ protectHarness: 'ask' })).toMatchObject({ protectHarness: 'ask', protectHarnessSet: true });
+    expect(parseConfig({ protectHarness: 'deny' })).toMatchObject({ protectHarness: 'deny', protectHarnessSet: true });
+    expect(parseConfig({ protectHarness: null })).toMatchObject({ protectHarness: null, protectHarnessSet: true });
     for (const value of ['warn', true, 'Deny']) expect(refusal({ protectHarness: value }), String(value)).toBe('.spec-harness.json: "protectHarness" must be "ask", "deny" or null');
   });
 
