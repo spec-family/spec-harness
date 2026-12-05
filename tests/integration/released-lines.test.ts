@@ -494,6 +494,7 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
     cover: null,
     note: null,
     timeout: null,
+    cutShort: false,
   };
   const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, '/the/project', () => false);
 

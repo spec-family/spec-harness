@@ -955,6 +955,9 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const blank = [options.brief, options.base].some((value) => value !== undefined && isBlank(value));
   const usable = rows.some((row) => row.state === 'found');
   const off = wiring.lines.some((line) => line.state === 'off' || line.state === 'held');
+  // A PreToolUse entry whose timeout is below the hook's budget lets a write
+  // the guard would have refused go ahead (ADR-0005, amended 2026-12-05).
+  const cut = wiring.lines.some((line) => line.cutShort);
   const missing = wiring.presence?.state === 'absent' && wiring.hooks.length === 0;
   const notInstalled = unstartable !== null;
   const tooOld = release?.state === 'outdated';
@@ -965,7 +968,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const untold =
     options.strict &&
     (release?.state === 'unknown' || wiring.lines.some((line) => line.state === 'unknown') || wiring.presence?.state === 'unknown' || (hook.state === 'unreadable' && hook.runs) || hook.state === 'unknown');
-  return outdated || !usable || blank || gone.length > 0 || claude === 'both' || off || unworkable || named.holds || switchedOff || missing || notInstalled || tooOld || stopped || untold ? EXIT_FAILED : EXIT_OK;
+  return outdated || !usable || blank || gone.length > 0 || claude === 'both' || off || cut || unworkable || named.holds || switchedOff || missing || notInstalled || tooOld || stopped || untold ? EXIT_FAILED : EXIT_OK;
 }
 
 /* ---------------------------------------------------------------- dispatch */

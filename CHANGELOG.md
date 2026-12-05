@@ -49,6 +49,14 @@ cannot turn a run red. The family's policy is
   `audit` without `--if-round` on a `brief/*` branch now audits that
   brief.
 
+- **`doctor` exits 1 for a `PreToolUse` entry whose `timeout` is below
+  the 45 seconds a run of the hook is given**, where it was a note:
+  Claude Code cancels the hook at that timeout and lets the write go
+  ahead, so the guard is off for any write that needs longer. Under any
+  other event it stays a note. `claudeCode.lines[]` in `--format json`
+  gains `cutShort` (ADR-0002, amended 2026-12-05). Upgrading: give the
+  entry `"timeout": 60`, as `init` writes it, or no `timeout`.
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an
