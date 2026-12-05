@@ -183,13 +183,19 @@ describe('the plugin', () => {
 
   it('runs exactly the hooks init installs, before and after every writing tool, and as every session starts', () => {
     const hooks = json('hooks/hooks.json') as { hooks: Record<string, { matcher?: string; hooks: Record<string, unknown>[] }[]> };
-    expect(hooks).toEqual(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false));
+    // The plugin's entries are init's without what has GitHub Copilot pass
+    // over them, bash and powershell: Copilot reads no Claude Code plugin
+    // (ADR-0012, amended 2026-12-05).
+    const forCopilot = (key: string, value: unknown): unknown => (key === 'bash' || key === 'powershell' ? undefined : value);
+    const installed: unknown = JSON.parse(JSON.stringify(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false), forCopilot));
+    expect(JSON.stringify(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false))).toContain('"bash":"exit 0","powershell":"exit 0"');
+    expect(hooks).toEqual(installed);
     expect(Object.keys(hooks.hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart']);
     for (const [event, groups] of Object.entries(hooks.hooks)) {
       expect(groups, event).toHaveLength(1);
       // Left out, the matcher of SessionStart is every way a session starts.
       expect(groups[0]?.matcher, event).toBe(event === 'SessionStart' ? undefined : 'Edit|Write|MultiEdit|NotebookEdit');
-      expect(groups[0]?.hooks, event).toEqual([GUARD_HOOK]);
+      expect(groups[0]?.hooks, event).toEqual([JSON.parse(JSON.stringify(GUARD_HOOK, forCopilot))]);
     }
   });
 
