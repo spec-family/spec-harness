@@ -20,9 +20,11 @@
 import type { SiblingName } from './config.js';
 
 export const MINIMUM_VERSIONS: Readonly<Record<SiblingName, string>> = {
-  // The plugin `waive` hook, from 0.2.0, through which spec-brief's archive
-  // accepts a protected file that a signed ruling allows.
-  'spec-brief': '0.12.0',
+  // A list that says which briefs it could not read whole, from 0.15.0
+  // (PROBLEMS_SINCE): an earlier one lists a field it could not parse as
+  // empty, and the guard read a brief whose protectedFiles it could not read
+  // as one that protects nothing.
+  'spec-brief': '0.15.0',
   // An archived brief read as a record, as init configures it, from 0.9.0,
   // where an older release reads it as retired and what depends on it as a
   // stale premise.
@@ -129,14 +131,11 @@ export function checkClaudeCode(answer: ClaudeCodeAnswer): ClaudeCodeCheck {
  */
 export const PROBLEMS_SINCE = '0.15.0';
 
-/** Whether a spec-brief of `version` says which briefs it could not read whole; a version that cannot be read is said not to. */
-export function reportsUnread(version: string): boolean {
-  const parsed = parseVersion(version);
-  return parsed !== null && meets(parsed, parseVersion(PROBLEMS_SINCE)!);
-}
-
-/** What is said of a spec-brief that does not say which briefs it could not read whole, by its version where it is known. */
-export function unreportedSaid(version: string | null): string {
-  const which = version === null ? 'the spec-brief installed here' : `spec-brief ${version}`;
-  return `${which} does not say which briefs it cannot read whole, so a brief whose protectedFiles it cannot read is guarded as one that protects nothing: spec-brief ${PROBLEMS_SINCE} or later says so, and the guard then holds that brief's writes`;
+/**
+ * What is said of a spec-brief whose list does not say which briefs it
+ * could not read whole: one `tools` names, whose version is not checked,
+ * since an installed one before the minimum is not run.
+ */
+export function unreportedSaid(): string {
+  return `the spec-brief installed here does not say which briefs it cannot read whole, so a brief whose protectedFiles it cannot read is guarded as one that protects nothing: spec-brief ${PROBLEMS_SINCE} or later says so, and the guard then holds that brief's writes`;
 }

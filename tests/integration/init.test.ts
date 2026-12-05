@@ -325,7 +325,7 @@ describe('init', () => {
       {
         file: '.spec-brief.json',
         action: 'advise',
-        detail: 'spec-brief 0.1.0 is installed here; spec-harness needs 0.12.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
+        detail: 'spec-brief 0.1.0 is installed here; spec-harness needs 0.15.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
       },
       {
         file: '.spec-graph.json',

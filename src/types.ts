@@ -37,8 +37,9 @@ export interface BriefRow {
   readonly waitingOn: readonly string[];
   /**
    * What spec-brief could not read of the brief, as its list says: empty
-   * where it read the whole, and absent from a spec-brief that does not say,
-   * before 0.15.0 (versions.ts, PROBLEMS_SINCE).
+   * where it read the whole, and absent from a spec-brief that does not say:
+   * one `tools` names, whose version is not checked (versions.ts,
+   * PROBLEMS_SINCE).
    */
   readonly problems?: readonly BriefProblem[] | undefined;
 }

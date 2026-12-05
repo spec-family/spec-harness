@@ -70,7 +70,7 @@ Never `npx spec-harness`, and not `npx --no-install spec-harness` either: npm st
 
 ## Requirements
 
-- **spec-brief 0.12.0 or later**, required: the brief is the contract, and spec-brief is its reader.
+- **spec-brief 0.15.0 or later**, required: the brief is the contract, and spec-brief is its reader.
 - **spec-guard 0.30.0 and spec-graph 0.21.0 or later**, used when they are installed. Their absence is reported, never assumed clean.
 - **Claude Code 2.1.139 or later** runs the guard hooks and the Claude Code plugin's server; an older one runs every write unguarded, so `doctor` checks the one on `PATH`.
 - **git 2.31 or later**, and **Node 22 or later**.

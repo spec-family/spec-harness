@@ -9,13 +9,11 @@
  * Claude Code's line hands it, with the question Claude Code asks.
  */
 
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { reportsUnread, unreportedSaid } from '../../src/versions.js';
-import { brief, BRIEF_FILE, cleanup, cli, install, installFake, parsed, repository, ROOT, temp, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, install, installFake, parsed, repository, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -36,12 +34,6 @@ async function start(repo: Repository, options: { readonly line?: readonly strin
   return cli(['hook', 'claude', ...(options.line ?? [])], cwd, { stdin: question(cwd, options.source), env: { CLAUDE_PROJECT_DIR: cwd, ...options.env } });
 }
 
-/**
- * What a session start says where all is well and a brief is named: nothing,
- * under a spec-brief that says which briefs it could not read whole; under
- * the one the suite installs before it does, that it does not (ADR-0005).
- */
-const INSTALLED = (JSON.parse(readFileSync(join(ROOT, 'node_modules', '@spec-family', 'spec-brief', 'package.json'), 'utf8')) as { version: string }).version;
 
 /** What is said for `line`: the same to the person and to Claude, exit 0. */
 function said(line: string) {
@@ -49,7 +41,12 @@ function said(line: string) {
   return { code: 0, stderr: '', stdout: `${JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } })}\n` };
 }
 
-const NAMED_WELL = reportsUnread(INSTALLED) ? { code: 0, stdout: '', stderr: '' } : said(unreportedSaid(null));
+/**
+ * What a session start says where all is well and a brief is named:
+ * nothing, under a spec-brief that says which briefs it could not read
+ * whole, as every release from the minimum on does (ADR-0005).
+ */
+const NAMED_WELL = { code: 0, stdout: '', stderr: '' };
 
 const HELD = 'so every write of this session is held until it is mended';
 /** The writes a session's problem does not hold: one outside every work tree goes ahead, as the report at a turn's end says (ADR-0005). */
@@ -128,7 +125,7 @@ describe('the hook as a session starts', () => {
     expect(await start(project('main', false))).toEqual({ code: 0, stdout: '', stderr: '' });
     const old = project('brief/001-rotate', false);
     installFake(old.root, 'spec-brief', JSON.stringify({ version: '0.1.0' }));
-    expect(await start(old)).toEqual(said(`spec-brief 0.1.0 is installed here; spec-harness needs 0.12.0 or later: npm install --save-dev @spec-family/spec-brief@latest, ${HELD}, ${OUTSIDE}; spec-harness doctor says more`));
+    expect(await start(old)).toEqual(said(`spec-brief 0.1.0 is installed here; spec-harness needs 0.15.0 or later: npm install --save-dev @spec-family/spec-brief@latest, ${HELD}, ${OUTSIDE}; spec-harness doctor says more`));
   });
 
   it("says what is wrong with the hook's own line, in the words it says it with before a write, and exits 0", async () => {

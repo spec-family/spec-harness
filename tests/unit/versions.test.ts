@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SIBLINGS } from '../../src/config.js';
-import { checkClaudeCode, checkVersion, CLAUDE_CODE_MINIMUM, meets, MINIMUM_VERSIONS, parseVersion, PROBLEMS_SINCE, reportsUnread, unreportedSaid, type Version } from '../../src/versions.js';
+import { checkClaudeCode, checkVersion, CLAUDE_CODE_MINIMUM, meets, MINIMUM_VERSIONS, parseVersion, PROBLEMS_SINCE, unreportedSaid, type Version } from '../../src/versions.js';
 
 const version = (text: string): Version => {
   const parsed = parseVersion(text);
@@ -82,16 +82,16 @@ describe('meeting a minimum', () => {
 
 describe('an installed sibling', () => {
   it('runs at its minimum or later', () => {
-    expect(checkVersion('spec-brief', '0.12.0')).toEqual({ ok: true, version: '0.12.0' });
+    expect(checkVersion('spec-brief', '0.15.0')).toEqual({ ok: true, version: '0.15.0' });
     expect(checkVersion('spec-guard', '0.30.4')).toEqual({ ok: true, version: '0.30.4' });
     expect(checkVersion('spec-graph', '1.0.0')).toEqual({ ok: true, version: '1.0.0' });
   });
 
   it('below its minimum is refused, naming the minimum and how to reach it', () => {
-    expect(checkVersion('spec-brief', '0.11.0')).toEqual({
+    expect(checkVersion('spec-brief', '0.14.9')).toEqual({
       ok: false,
-      version: '0.11.0',
-      reason: 'spec-brief 0.11.0 is installed here; spec-harness needs 0.12.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
+      version: '0.14.9',
+      reason: 'spec-brief 0.14.9 is installed here; spec-harness needs 0.15.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
     });
     expect(checkVersion('spec-guard', '0.30.0-rc.1')).toEqual({
       ok: false,
@@ -125,14 +125,12 @@ describe('an installed sibling', () => {
 });
 
 describe('a spec-brief that says which briefs it could not read whole', () => {
-  it('is 0.15.0 or later, a version that cannot be read is said not to be, and one before it is said by its version', () => {
+  it('is 0.15.0 or later, the minimum, and one whose list does not say is said to be the one installed', () => {
     expect(PROBLEMS_SINCE).toBe('0.15.0');
-    for (const version of ['0.15.0', '0.15.1', '0.16.0', '1.0.0']) expect(reportsUnread(version), version).toBe(true);
-    for (const version of ['0.14.9', '0.13.1', '0.15.0-rc.1', 'latest', '']) expect(reportsUnread(version), version).toBe(false);
-    expect(unreportedSaid('0.14.0')).toBe(
-      "spec-brief 0.14.0 does not say which briefs it cannot read whole, so a brief whose protectedFiles it cannot read is guarded as one that protects nothing: spec-brief 0.15.0 or later says so, and the guard then holds that brief's writes",
+    expect(MINIMUM_VERSIONS['spec-brief']).toBe(PROBLEMS_SINCE);
+    expect(unreportedSaid()).toBe(
+      "the spec-brief installed here does not say which briefs it cannot read whole, so a brief whose protectedFiles it cannot read is guarded as one that protects nothing: spec-brief 0.15.0 or later says so, and the guard then holds that brief's writes",
     );
-    expect(unreportedSaid(null)).toMatch(/^the spec-brief installed here does not say which briefs it cannot read whole, /);
   });
 });
 

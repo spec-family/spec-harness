@@ -766,7 +766,7 @@ describe('finding the siblings', () => {
       installFake(root, 'spec-brief', manifest);
       const sibling = locate('spec-brief', root, DEFAULT_CONFIG);
       expect(sibling.kind, String(manifest)).toBe('outdated');
-      expect(sibling.kind === 'outdated' ? sibling.reason : '', String(manifest)).toContain('spec-harness needs 0.12.0 or later');
+      expect(sibling.kind === 'outdated' ? sibling.reason : '', String(manifest)).toContain('spec-harness needs 0.15.0 or later');
     }
   });
 
@@ -786,7 +786,7 @@ describe('finding the siblings', () => {
     expect(await siblings.json('spec-guard', ['query'])).toEqual({
       absent: 'spec-guard 0.29.0 is installed here; spec-harness needs 0.30.0 or later: npm install --save-dev @spec-family/spec-guard@latest',
     });
-    await expect(siblings.briefs()).rejects.toThrow('spec-brief 0.1.0 is installed here; spec-harness needs 0.12.0 or later');
+    await expect(siblings.briefs()).rejects.toThrow('spec-brief 0.1.0 is installed here; spec-harness needs 0.15.0 or later');
   });
 
   it('runs "node" as this Node, and passes the exit code through', async () => {
