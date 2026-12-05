@@ -15,7 +15,7 @@
 import base from './stryker.config.mjs';
 
 export const PURE_RANGES = {
-  'src/workspace.ts:112-211': 'parseOptions',
+  'src/workspace.ts:112-217': 'parseOptions',
 };
 
 export default {

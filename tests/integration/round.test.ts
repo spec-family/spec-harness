@@ -82,6 +82,15 @@ describe.skipIf(!hasSshKeygen())('a round from init to the archive (needs ssh-ke
     expect(archive.plan.refused).toBe(false);
     expect(archive.plan.blocking).toEqual([]);
     expect(archive.plan.warnings.map((w) => w.rule)).toContain('waived');
+    // Without the remote's default branch recorded, the audit fails a
+    // round whose base it read from what the round can change, and says
+    // how to record it.
+    const unanchored = await cli(['audit', '--format', 'json'], repo.root);
+    expect(unanchored.code).toBe(1);
+    expect(parsed<{ findings: Finding[] }>(unanchored).findings.filter((f) => f.severity === 'error').map((f) => [f.rule, f.hint])).toEqual([
+      ['harness-config-unanchored', "pass --base naming the branch rounds merge into as the forge has it, such as --base origin/main, or record the remote's default branch: git remote set-head origin --auto"],
+    ]);
+    repo.git('remote', 'set-head', 'origin', '--auto');
     const audit = await cli(['audit', '--format', 'json'], repo.root);
     const findings = parsed<{ findings: Finding[] }>(audit).findings;
     expect(findings.filter((f) => f.severity !== 'note')).toEqual([]);

@@ -394,6 +394,20 @@ or the argument names fails as before, since no branch archived it.
 Without the flag nothing changes, and the hook holds every write on the
 branch as before.
 
+*Amended 2026-12-05.* **Azure Pipelines and Jenkins name the branch too.**
+Under the D4 freeze the harness read no variable of theirs, since one read
+would change which brief a run names; the step set `SPEC_BRIEF` from them
+instead. Round 30 reads them, on a detached HEAD only and after GitHub's
+and GitLab's, each where its runner says it is that runner: where
+`TF_BUILD` is set and not `false` or `0`,
+`SYSTEM_PULLREQUEST_SOURCEBRANCH`, then `BUILD_SOURCEBRANCH` where it is
+a `refs/heads/` ref, `refs/heads/` taken off; where `JENKINS_URL` is set,
+`CHANGE_BRANCH`, then `BRANCH_NAME` where neither `CHANGE_ID` nor
+`TAG_NAME` is. What is left out names a commit and not a branch:
+`refs/pull/N/merge` and a tag on Azure Pipelines, a tag and a pull
+request's `PR-12` on Jenkins. A name that names no brief there is refused
+as any other is.
+
 ## Consequences
 
 No file records the active brief, so no file can record it wrongly, and two
