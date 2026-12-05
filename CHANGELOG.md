@@ -9,6 +9,18 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
+## Unreleased
+
+### Breaking
+
+- **The minimum spec-brief is 0.15.0**, the first whose list says which
+  briefs it could not read whole, so the guard holds the writes of a brief
+  whose `protectedFiles` it cannot read instead of reading it as one that
+  protects nothing. An older spec-brief is not run: every write is held,
+  and `doctor` reports it outdated, exit 1, where 0.26.0 ran it with a
+  note under its line. The note is gone (ADR-0011, amended 2026-12-05).
+  Upgrading: `npm install --save-dev @spec-family/spec-brief@latest`.
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

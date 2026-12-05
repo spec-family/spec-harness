@@ -236,6 +236,18 @@ with `@descent-vtt` siblings alone has none this release looks for, and
 `test (minimum siblings)` job installs what the lockfile does until a later
 one is published.
 
+*Amended 2026-12-05.* **spec-brief's minimum is 0.15.0**, the first
+release whose `list --format json` says, in each row's `problems`, what it
+could not read of a brief (spec-brief#89). An earlier one lists a field it
+cannot parse as empty, so a brief whose `protectedFiles` it cannot read
+was guarded as one that protects nothing, and 0.26.0 could only say so in
+`doctor` and at a session's start. Announced in 0.26.0's notes, a minor
+ahead: a repository on an older spec-brief has every write held until it
+upgrades, as for any sibling below its minimum. The note on an older
+release is gone with it; a spec-brief named under `tools`, whose version
+is not checked, and whose list has no `problems`, is still said at a
+session's start.
+
 *Amended 2026-11-08.* **The plugin's version is written once, in its
 manifest.** `pack` held both plugin manifests to the package's version:
 `.claude-plugin/plugin.json` and the plugin's entry in

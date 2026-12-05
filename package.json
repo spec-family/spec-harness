@@ -62,7 +62,7 @@
     "prepublishOnly": "node -e \"if (process.env.GITHUB_ACTIONS !== 'true') { console.error('npm publish is refused outside GitHub Actions: a release is a v* tag, staged by CI with provenance.'); process.exit(1) }\" && npm run clean && npm run build"
   },
   "peerDependencies": {
-    "@spec-family/spec-brief": ">=0.12.0",
+    "@spec-family/spec-brief": ">=0.15.0",
     "@spec-family/spec-graph": ">=0.21.0",
     "@spec-family/spec-guard": ">=0.30.0"
   },

@@ -16,7 +16,7 @@ The same holds for the siblings: `@spec-family/spec-brief`, `@spec-family/spec-g
 
 ## Requirements
 
-- **spec-brief 0.12.0 or later**, required: the brief is the contract, spec-brief is its reader, and 0.12.0 is its first release as `@spec-family/spec-brief`, the only name a sibling is found under. Its archive asks this package's spec-brief plugin about signed rulings, as every release from 0.2.0 on has.
+- **spec-brief 0.15.0 or later**, required: the brief is the contract, spec-brief is its reader, and 0.15.0 is its first release whose list says which briefs it could not read whole, without which the guard reads a brief whose `protectedFiles` it cannot parse as one that protects nothing. Its archive asks this package's spec-brief plugin about signed rulings, as every release from 0.2.0 on has.
 - **spec-guard 0.30.0 and spec-graph 0.21.0 or later**, used when they are installed: their first releases under the same scope. Their absence is reported, never assumed clean.
 - **Claude Code 2.1.139 or later** runs the guard hooks and the Claude Code plugin's server: the hooks pass the project's path in a hook's `args`, which Claude Code reads from that release on, and the plugin's server names `${CLAUDE_PROJECT_DIR}`, which a Claude Code plugin may from the same release ([ADR-0012](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0012-one-way-into-claude-code.md)). An older Claude Code runs every write unguarded, so `doctor` checks the one on `PATH`.
 - **git 2.31 or later**: spec-harness asks git where its shared directory and its hooks are with `rev-parse --path-format`, which that release added (2021).

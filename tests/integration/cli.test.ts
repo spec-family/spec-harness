@@ -524,7 +524,7 @@ describe('the siblings', () => {
     expect(json.plugin).toMatchObject({ state: 'unconfigured', file: null });
     expect(json.claudeCode).toMatchObject({ state: 'none', plugin: null, hooks: [], server: false });
     expect(json.siblings.map((s) => [s.tool, s.state, s.version, s.minimum])).toEqual([
-      ['spec-brief', 'found', null, '0.12.0'],
+      ['spec-brief', 'found', null, '0.15.0'],
       ['spec-graph', 'absent', null, '0.21.0'],
       ['spec-guard', 'found', null, '0.30.0'],
     ]);
@@ -600,13 +600,14 @@ describe('the siblings', () => {
     );
   });
 
-  it('notes once, under its own line, a spec-brief that runs and cannot say which briefs it could not read whole, and none that can, is outdated or is named', async () => {
+  it('runs no spec-brief before the first that says which briefs it could not read whole, and says nothing under the line of one that does', async () => {
     const said = (stdout: string): number => stdout.split('does not say which briefs it cannot read whole').length - 1;
     const old = repository({}, null);
     installFake(old.root, 'spec-brief', JSON.stringify({ version: '0.14.2' }));
-    const before = (await cli(['doctor'], old.root)).stdout;
-    expect(said(before)).toBe(1);
-    expect(before).toMatch(/\nfound {5}spec-brief {2}[^\n]*\(0\.14\.2\)\n {22}note: spec-brief 0\.14\.2 does not say /);
+    const before = await cli(['doctor'], old.root);
+    expect(before.code).toBe(1);
+    expect(said(before.stdout)).toBe(0);
+    expect(before.stdout).toContain('outdated  spec-brief  spec-brief 0.14.2 is installed here; spec-harness needs 0.15.0 or later: npm install --save-dev @spec-family/spec-brief@latest\n');
     const current = repository({}, null);
     installFake(current.root, 'spec-brief', JSON.stringify({ version: '0.15.0' }));
     const now = (await cli(['doctor'], current.root)).stdout;
@@ -622,17 +623,17 @@ describe('the siblings', () => {
 
   it('reports a sibling older than this release runs as a problem, naming the minimum', async () => {
     const repo = repository({}, null);
-    const bin = installFake(repo.root, 'spec-brief', JSON.stringify({ version: '0.12.1' }));
+    const bin = installFake(repo.root, 'spec-brief', JSON.stringify({ version: '0.15.1' }));
     installFake(repo.root, 'spec-guard', JSON.stringify({ version: '0.29.0' }));
     const pretty = await cli(['doctor'], repo.root);
     expect(pretty.code).toBe(1);
-    expect(pretty.stdout).toContain(`found     spec-brief  ${process.execPath} ${bin} (0.12.1)\n${' '.repeat(22)}note: spec-brief 0.12.1 does not say which briefs it cannot read whole, so a brief whose protectedFiles it cannot read is guarded as one that protects nothing: spec-brief 0.15.0 or later says so, and the guard then holds that brief's writes\n`);
+    expect(pretty.stdout).toContain(`found     spec-brief  ${process.execPath} ${bin} (0.15.1)\n`);
     expect(pretty.stdout).toContain(
       'outdated  spec-guard  spec-guard 0.29.0 is installed here; spec-harness needs 0.30.0 or later: npm install --save-dev @spec-family/spec-guard@latest',
     );
     const json = parsed<{ siblings: { tool: string; state: string; version: string | null; minimum: string }[] }>(await cli(['doctor', '--format', 'json'], repo.root));
     expect(json.siblings.map((s) => [s.tool, s.state, s.version, s.minimum])).toEqual([
-      ['spec-brief', 'found', '0.12.1', '0.12.0'],
+      ['spec-brief', 'found', '0.15.1', '0.15.0'],
       ['spec-graph', 'absent', null, '0.21.0'],
       ['spec-guard', 'outdated', '0.29.0', '0.30.0'],
     ]);
@@ -645,7 +646,7 @@ describe('the siblings', () => {
     expect(refused.code).toBe(2);
     expect(refused.stdout).toBe('');
     expect(refused.stderr.trimEnd()).toBe(
-      'spec-harness: spec-brief 0.1.0 is installed here; spec-harness needs 0.12.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
+      'spec-harness: spec-brief 0.1.0 is installed here; spec-harness needs 0.15.0 or later: npm install --save-dev @spec-family/spec-brief@latest',
     );
   });
 
