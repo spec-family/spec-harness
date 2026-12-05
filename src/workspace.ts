@@ -83,7 +83,7 @@ export interface Options {
   readonly strict: boolean;
   /** audit: pass where nothing names a brief, where that is exit 2 without it. */
   readonly ifRound: boolean;
-  /** audit: fail where the round could not be measured, or was measured by what it can change. */
+  /** audit: fail where the round could not be measured, or was measured by what it can change; false under --allow-unmeasured. */
   readonly requireMeasured: boolean;
   readonly help: boolean;
   readonly version: boolean;
@@ -120,6 +120,7 @@ export function parseOptions(argv: readonly string[]): Options {
     strict: { type: 'boolean' },
     'if-round': { type: 'boolean' },
     'require-measured': { type: 'boolean' },
+    'allow-unmeasured': { type: 'boolean' },
     'no-color': { type: 'boolean' },
     write: { type: 'boolean' },
     'git-hook': { type: 'boolean' },
@@ -177,6 +178,11 @@ export function parseOptions(argv: readonly string[]): Options {
   if (command !== undefined && command !== 'audit' && command !== 'premises' && format !== 'pretty' && format !== 'json') {
     throw new UnreadableLine(`--format ${format} is for audit and premises; ${command} prints pretty or json`, positionals);
   }
+  // The default since 0.27.0, and the flag that asked for it still taken;
+  // beside the one that turns it off, one of the two would go unread.
+  if (values['require-measured'] === true && values['allow-unmeasured'] === true) {
+    throw new UnreadableLine('--require-measured is given beside --allow-unmeasured, and one of the two would go unread; give one of them', positionals);
+  }
   const at = values.at;
   if (at !== undefined && at !== 'base' && at !== 'head' && at !== 'both') throw new UnreadableLine(`--at must be base, head or both, not "${at}"`, positionals);
   return {
@@ -190,7 +196,7 @@ export function parseOptions(argv: readonly string[]): Options {
     format,
     strict: values.strict === true,
     ifRound: values['if-round'] === true,
-    requireMeasured: values['require-measured'] === true,
+    requireMeasured: values['allow-unmeasured'] !== true,
     help: values.help === true,
     version: values.version === true,
     write: values.write === true,

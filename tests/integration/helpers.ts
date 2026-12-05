@@ -153,6 +153,17 @@ export function repository(files: Readonly<Record<string, string>> = {}, config:
   return repo;
 }
 
+/**
+ * `repo` with main recorded as the remote's default branch, as a clone has
+ * it, so that an audit reads its base and allowed signers from a ref the
+ * round cannot move, as it requires by default (ADR-0005, ADR-0006).
+ */
+export function cloned(repo: Repository): Repository {
+  repo.git('update-ref', 'refs/remotes/origin/main', 'main');
+  repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  return repo;
+}
+
 /** This repository's copy of a sibling, installed into `root` where `locate()` looks for it. */
 export function install(root: string, name: 'spec-brief' | 'spec-guard'): void {
   cpSync(join(ROOT, 'node_modules', '@spec-family', name), join(root, 'node_modules', '@spec-family', name), { recursive: true });

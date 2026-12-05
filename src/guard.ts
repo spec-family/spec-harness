@@ -290,7 +290,7 @@ export function decide(input: GuardInput): Decision {
       verdict === 'deny'
         ? `add it to affectedFiles in ${brief.file} if the round needs it, which is a change the person who approved the brief must see; or ${ESCALATE}`
         : owned !== null
-          ? `it is a file spec-harness's guard runs on or takes its trust from (${owned}), and a round has no reason to write it: set "protectHarness" to "ask" or "deny" in .spec-harness.json to have the guard hold such a write`
+          ? `it is a file spec-harness's guard runs on or takes its trust from (${owned}), and a round has no reason to write it: "protectHarness" is null in .spec-harness.json, which turns its protection off; leave it out, or set it to "ask" or "deny", to have the guard hold such a write`
           : `if the round needs it, say so in ${brief.file} and add it to affectedFiles; the archive reports every file outside the scope that the round commits`,
   };
 }
