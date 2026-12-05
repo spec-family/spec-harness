@@ -20,8 +20,8 @@ export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_ERROR = 2;
 
-/** The version of the JSON documents this tool prints. Bumped when a field changes meaning. */
-export const JSON_SCHEMA_VERSION = 1;
+/** The version of the JSON documents this tool prints, moved when a field is removed, renamed or changes meaning. */
+export const JSON_SCHEMA_VERSION = 2;
 
 export class UsageError extends Error {
   constructor(message: string) {
@@ -393,7 +393,7 @@ export function describeActive(
 }
 
 export function json(command: string, body: Record<string, unknown>): string {
-  return `${JSON.stringify({ tool: 'spec-harness', version: version(), schemaVersion: JSON_SCHEMA_VERSION, command, ...body }, null, 2)}\n`;
+  return `${JSON.stringify({ tool: 'spec-harness', toolVersion: version(), schemaVersion: JSON_SCHEMA_VERSION, command, ...body }, null, 2)}\n`;
 }
 
 /**

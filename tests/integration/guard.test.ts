@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -55,7 +56,11 @@ describe('guard on a brief branch', () => {
   it('answers in JSON with every decision', async () => {
     const result = await cli(['guard', 'src/db/schema.ts', 'README.md', BRIEF_FILE, '--format', 'json'], repo.root);
     const document = parsed<{ tool: string; command: string; schemaVersion: number; decisions: Decision[] }>(result);
-    expect(document).toMatchObject({ tool: 'spec-harness', command: 'guard', schemaVersion: 1 });
+    // The family's envelope (spec-core ADR-0005), in its order: the release as package.json gives it, and no `version`.
+    const release = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+    expect(Object.keys(document).slice(0, 4)).toEqual(['tool', 'toolVersion', 'schemaVersion', 'command']);
+    expect(document).toMatchObject({ tool: 'spec-harness', toolVersion: release, schemaVersion: 2, command: 'guard' });
+    expect(document).not.toHaveProperty('version');
     expect(document.decisions.map((d) => [d.path, d.verdict, d.reason])).toEqual([
       ['src/db/schema.ts', 'deny', 'protected'],
       ['README.md', 'warn', 'out-of-scope'],

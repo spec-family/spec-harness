@@ -962,6 +962,21 @@ nothing else of it is read. `--format json` has the sentence in the row's
 `detail`; no field is added. An exit code that can change for a tree that
 passed is a minor release (spec-core's ADR-0009).
 
+*Amended 2026-12-06.* **The JSON envelope is the family's: `toolVersion`
+for `version`, and `schemaVersion` 2.** Every document `--format json`
+writes began `tool`, `version`, `schemaVersion`, `command`, with the
+release in `version`, where spec-graph had the document's version under
+that name. spec-core's ADR-0005 (amended 2026-11-12) gives the family one
+envelope, `tool`, `toolVersion`, `schemaVersion`, `command`, adding
+`toolVersion` beside `version` in round 29 and removing `version` in
+round 30. Round 29 did not add it here, so both steps are one release:
+`toolVersion` holds the release as `package.json` gives it, `version` is
+gone, and a field removed moves `schemaVersion` from 1 to 2, for every
+command's document, since they share the envelope. Nothing else in them
+changes, and no tool of the family reads the field. SARIF keeps the release
+in `tool.driver.version`, which is SARIF's. A field removed is a minor
+release (spec-core's ADR-0009).
+
 ## Consequences
 
 Each tool is released, pinned and dropped on its own, and the harness adds no

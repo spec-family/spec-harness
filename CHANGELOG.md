@@ -48,6 +48,14 @@ cannot turn a run red. The family's policy is
   that set `SPEC_BRIEF` from those variables can drop it; one that runs
   `audit` without `--if-round` on a `brief/*` branch now audits that
   brief.
+- **Every `--format json` document names the release `toolVersion`, and
+  has no `version`**, the family's envelope (spec-core's ADR-0005, amended
+  2026-11-12): `schemaVersion` is 2. The family added `toolVersion` beside
+  `version` in round 29 and removes `version` in round 30; this tool
+  skipped the round-29 step, so both ship in this release. SARIF still has
+  the release in `tool.driver.version` (ADR-0002, amended 2026-12-06).
+  Upgrading: read `toolVersion` where a script read `version`, and take
+  `schemaVersion` 2.
 
 ## 0.26.0
 
