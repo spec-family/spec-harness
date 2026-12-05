@@ -417,9 +417,25 @@ describe('what the run before a write keeps for the run after it', () => {
       cwd: '/repo',
       line: [null, null, null],
       started: '/repo',
-      env: ['/repo', null, null, null, null, null, null],
+      env: ['/repo', null, null, null, null, null, null, null, null, null, null, null, null, null, null],
     });
-    expect(CALL_VARIABLES).toEqual(['CLAUDE_PROJECT_DIR', 'SPEC_BRIEF', 'GITHUB_HEAD_REF', 'GITHUB_REF_TYPE', 'GITHUB_REF_NAME', 'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME', 'CI_COMMIT_BRANCH']);
+    expect(CALL_VARIABLES).toEqual([
+      'CLAUDE_PROJECT_DIR',
+      'SPEC_BRIEF',
+      'GITHUB_HEAD_REF',
+      'GITHUB_REF_TYPE',
+      'GITHUB_REF_NAME',
+      'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME',
+      'CI_COMMIT_BRANCH',
+      'TF_BUILD',
+      'SYSTEM_PULLREQUEST_SOURCEBRANCH',
+      'BUILD_SOURCEBRANCH',
+      'JENKINS_URL',
+      'CHANGE_BRANCH',
+      'CHANGE_ID',
+      'TAG_NAME',
+      'BRANCH_NAME',
+    ]);
     expect(callRecord(request, { root: '/r', brief: '001', base: 'main' }, '/repo', env, '0.19.0')?.line).toEqual(['/r', '001', 'main']);
     expect(callFile(record)).toBe('abc-123.toolu_01ABC.json');
   });

@@ -14,6 +14,7 @@ The first thing to run when a hook refuses something unexpectedly. It reports:
   - the base, and whether `--base`, `.spec-harness.json` or the remote named it;
   - whether the allowed-signers file is on that base;
   - whether spec-brief loads this package's spec-brief plugin, by name or by a path to its file. One named `"@descent-vtt/spec-harness/spec-brief-plugin"`, as `init` wrote it up to 0.21.0, is said as that: spec-brief loads it from that package while it is installed, and once it is not, its `lint` and `archive` stop at exit 2.
+- **What the guard does with a write to its own files**, `protectHarness` ([`guard`](guard.md)): `deny` or `ask` as `.spec-harness.json` sets it, `off` where it sets `null`, and where it is not set a note that the guard refuses such a write since 0.27.0, and how to be asked instead. A note, never a failure. `--format json` has `protectHarness`: its `value`, whether `.spec-harness.json` sets it as `configured`, and the `note`, `null` where it is set.
 - **The signers' keys**: a note naming each signer in the allowed-signers file whose key is not a FIDO2 key (`sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`).
   - A note, never a failure: [ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md) also accepts a key the agent's account cannot read, and a PIV or PKCS#11 hardware key reads as a plain `ssh-rsa` or `ecdsa` line.
   - A `cert-authority` line is a certificate authority's key, not a person's, and is left out.

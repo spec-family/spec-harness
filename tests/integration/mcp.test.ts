@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { INSTRUCTIONS, prompts, rootsClient, tools, toolsOpeningAgain, type Roots } from '../../src/server.js';
 import { createMcpServer, type JsonObject, type ToolDefinition } from '../../src/vendor/spec-core/jsonrpc/index.js';
 import { openWorkspace, parseOptions, version, type Workspace } from '../../src/workspace.js';
-import { BIN, brief, BRIEF_FILE, cleanup, cli, install, repository, ROOT, siblings, temp, type Repository } from './helpers.js';
+import { BIN, brief, BRIEF_FILE, cleanup, cli, cloned, install, repository, ROOT, siblings, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -253,13 +253,14 @@ describe('the tools', () => {
 
   it('audit_round reports the audit\'s findings, what it measured, and its counts', async () => {
     const outcome = await tool('audit_round').call({});
-    expect(outcome.text).toContain('warning unmeasured: the round\'s changes were not measured: main and HEAD are the same commit');
+    // The server takes no --allow-unmeasured: a round not measured fails (ADR-0005).
+    expect(outcome.text).toContain('error unmeasured: the round\'s changes were not measured: main and HEAD are the same commit');
     expect(outcome.text).toMatch(
       /\n\nmeasured: goals: none declared · premises: none declared · archive: asked · rulings: none · dependencies: not measured\n\n\d+ error\(s\), \d+ warning\(s\), \d+ note\(s\)$/,
     );
-    expect((outcome.structured as { counts: Record<string, number> }).counts.warning).toBeGreaterThanOrEqual(1);
+    expect((outcome.structured as { counts: Record<string, number> }).counts.error).toBeGreaterThanOrEqual(1);
     expect((outcome.structured as { findings: unknown[] }).findings).toContainEqual(
-      expect.objectContaining({ rule: 'unmeasured', severity: 'warning', message: expect.stringContaining('main and HEAD are the same commit') }),
+      expect.objectContaining({ rule: 'unmeasured', severity: 'error', message: expect.stringContaining('main and HEAD are the same commit') }),
     );
     expect((outcome.structured as { measured: unknown }).measured).toMatchObject({ changes: 'unmeasured', archive: 'asked', assertions: 'run', goals: { held: 0, failed: 0 } });
     expect(await tool('audit_round').call({ base: 7 })).toEqual({ text: '"base" must be a string.', isError: true });
@@ -268,7 +269,7 @@ describe('the tools', () => {
   });
 
   it('audit_round says what it measured when it finds nothing, so nothing found is not read as nothing checked', async () => {
-    const clean = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: '## Goals\n\n<!-- @assert-absence target="src" symbol="OldToken" -->\n' }), 'src/a.ts': 'a\n' });
+    const clean = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: '## Goals\n\n<!-- @assert-absence target="src" symbol="OldToken" -->\n' }), 'src/a.ts': 'a\n' }));
     clean.git('checkout', '-q', '-b', 'brief/001-x');
     clean.write('src/b.ts', 'b\n');
     clean.commit('work');
@@ -281,7 +282,7 @@ describe('the tools', () => {
 
   it('audit_round names a package the round allowed to run install scripts, and counts it in what it measured', async () => {
     const before = { name: 'x', dependencies: { sharp: '^0.33.0' } };
-    const allowed = repository({ [BRIEF_FILE]: brief({ affected: ['**'] }), 'package.json': `${JSON.stringify(before)}\n` });
+    const allowed = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['**'] }), 'package.json': `${JSON.stringify(before)}\n` }));
     allowed.git('checkout', '-q', '-b', 'brief/001-x');
     allowed.write('package.json', `${JSON.stringify({ ...before, allowScripts: { 'sharp@0.33.5': true } })}\n`);
     allowed.commit('work');

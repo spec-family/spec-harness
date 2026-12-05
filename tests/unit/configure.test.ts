@@ -1653,6 +1653,8 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [{ ...HOOK, timeout: before }] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [{ ...HOOK, timeout: after }] }] } })[0]!;
     expect(line(5, 60)).toMatchObject({ cutShort: true });
     expect(line(44.5, 60)).toMatchObject({ cutShort: true });
+    // An entry under PreToolUse cut short is one, whatever the line's others are.
+    expect(line(5, 5)).toMatchObject({ cutShort: true });
     // A run cut short after a write loses a message, not a refusal.
     expect(line(60, 5)).toMatchObject({ cutShort: false, timeout: expect.stringContaining('5 seconds under PostToolUse') });
     for (const timeout of [45, 60, undefined, '10', null]) expect(line(timeout, 60), String(timeout)).toMatchObject({ cutShort: false, timeout: null });

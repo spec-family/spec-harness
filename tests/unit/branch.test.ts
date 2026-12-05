@@ -211,4 +211,36 @@ describe('the branch a CI run builds, on a detached head', () => {
     expect(ciBranch({ CI_COMMIT_REF_NAME: 'v1.0.0', CI_COMMIT_TAG: 'v1.0.0' })).toBeNull();
     expect(ciBranch({})).toBeNull();
   });
+
+  it('is, on Azure Pipelines, a pull request\'s source branch, as a ref or by its name, then the branch a run built, after GitHub\'s and GitLab\'s', () => {
+    const azure = { TF_BUILD: 'True', SYSTEM_PULLREQUEST_SOURCEBRANCH: 'refs/heads/brief/5-pr', BUILD_SOURCEBRANCH: 'refs/pull/7/merge' };
+    expect(ciBranch(azure)).toEqual({ branch: 'brief/5-pr', source: 'SYSTEM_PULLREQUEST_SOURCEBRANCH' });
+    expect(ciBranch({ ...azure, SYSTEM_PULLREQUEST_SOURCEBRANCH: ' brief/5-gh ' })).toEqual({ branch: 'brief/5-gh', source: 'SYSTEM_PULLREQUEST_SOURCEBRANCH' });
+    expect(ciBranch({ TF_BUILD: 'True', BUILD_SOURCEBRANCH: 'refs/heads/brief/6-run' })).toEqual({ branch: 'brief/6-run', source: 'BUILD_SOURCEBRANCH' });
+    expect(ciBranch({ ...azure, CI_COMMIT_BRANCH: 'brief/4-pipeline' })).toEqual({ branch: 'brief/4-pipeline', source: 'CI_COMMIT_BRANCH' });
+  });
+
+  it('is never, on Azure Pipelines, a tag, a pull request\'s merge ref, an empty ref, or a name outside its runners', () => {
+    expect(ciBranch({ TF_BUILD: 'True', BUILD_SOURCEBRANCH: 'refs/tags/v1.0.0' })).toBeNull();
+    expect(ciBranch({ TF_BUILD: 'True', BUILD_SOURCEBRANCH: 'refs/pull/7/merge' })).toBeNull();
+    expect(ciBranch({ TF_BUILD: 'True', BUILD_SOURCEBRANCH: 'brief/6-run' })).toBeNull();
+    expect(ciBranch({ TF_BUILD: 'True', SYSTEM_PULLREQUEST_SOURCEBRANCH: 'refs/heads/', BUILD_SOURCEBRANCH: 'refs/heads/' })).toBeNull();
+    for (const off of [undefined, '', 'false', 'False', '0', ' 0 ']) {
+      expect(ciBranch({ TF_BUILD: off, SYSTEM_PULLREQUEST_SOURCEBRANCH: 'refs/heads/brief/5-pr', BUILD_SOURCEBRANCH: 'refs/heads/brief/6-run' }), String(off)).toBeNull();
+    }
+  });
+
+  it('is, on Jenkins, a multibranch pull request\'s source branch, then the branch a run built, after Azure\'s', () => {
+    const jenkins = { JENKINS_URL: 'https://ci.example.com/', CHANGE_ID: '12', CHANGE_BRANCH: 'brief/7-pr', BRANCH_NAME: 'PR-12' };
+    expect(ciBranch(jenkins)).toEqual({ branch: 'brief/7-pr', source: 'CHANGE_BRANCH' });
+    expect(ciBranch({ JENKINS_URL: 'https://ci.example.com/', BRANCH_NAME: 'brief/8-run' })).toEqual({ branch: 'brief/8-run', source: 'BRANCH_NAME' });
+    expect(ciBranch({ ...jenkins, TF_BUILD: 'True', BUILD_SOURCEBRANCH: 'refs/heads/brief/6-run' })).toEqual({ branch: 'brief/6-run', source: 'BUILD_SOURCEBRANCH' });
+  });
+
+  it('is never, on Jenkins, a pull request\'s job name, a tag, or a name outside its runners', () => {
+    expect(ciBranch({ JENKINS_URL: 'https://ci.example.com/', CHANGE_ID: '12', BRANCH_NAME: 'PR-12' })).toBeNull();
+    expect(ciBranch({ JENKINS_URL: 'https://ci.example.com/', TAG_NAME: 'v1.0.0', BRANCH_NAME: 'v1.0.0' })).toBeNull();
+    expect(ciBranch({ BRANCH_NAME: 'brief/8-run', CHANGE_BRANCH: 'brief/7-pr' })).toBeNull();
+    expect(ciBranch({ JENKINS_URL: ' ', BRANCH_NAME: 'brief/8-run' })).toBeNull();
+  });
 });
