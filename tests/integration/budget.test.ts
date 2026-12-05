@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/hooks.js', async (original) => ({ ...(await original<typeof import('../../src/hooks.js')>()), HOOK_BUDGET_MS: 3_000 }));
 
-import { brief, BRIEF_FILE, cleanup, cli, repository, siblings, SPEC_BRIEF, temp, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, installHarness, repository, siblings, SPEC_BRIEF, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -79,8 +79,10 @@ describe("a run of Claude Code's hook, which has one budget", () => {
     expect(await hook(repo, question(repo, 'Stop'))).toEqual({ code: 0, stdout: `${JSON.stringify({ systemMessage: `spec-harness: ${SPENT}, so what the work tree holds is not reported` })}\n`, stderr: '' });
   });
 
-  it("is said by doctor of an entry whose timeout is below it, and of none that gives it as much", async () => {
+  it("is said by doctor of an entry whose timeout is below it, which fails under PreToolUse alone, and of none that gives it as much", async () => {
     const repo = project(0);
+    // The script the line runs, so that the line guards and nothing else fails doctor.
+    installHarness(repo.root);
     const entry = (timeout: number) => ({ matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js', 'hook', 'claude'], timeout }] });
     const settings = (before: number, after: number) => repo.write('.claude/settings.json', `${JSON.stringify({ hooks: { PreToolUse: [entry(before)], PostToolUse: [entry(after)] } }, null, 2)}\n`);
     settings(2, 60);
@@ -89,8 +91,14 @@ describe("a run of Claude Code's hook, which has one budget", () => {
     settings(3, 60);
     const plain = await cli(['doctor'], repo.root);
     expect(plain.stdout).not.toContain('a run of it is given');
-    // A note, which fails nothing.
-    expect(noted.code).toBe(plain.code);
+    expect(plain.code).toBe(0);
+    // Under PreToolUse, a write the guard would refuse goes ahead: doctor fails.
+    expect(noted.code).toBe(1);
+    // After a write, a message is lost: a note, which fails nothing.
+    settings(3, 2);
+    const after = await cli(['doctor'], repo.root);
+    expect(after.stdout).toContain('gives the hook 2 seconds under PostToolUse, less than the 3');
+    expect(after.code).toBe(0);
   });
 
   it("is no budget of git's hook, of guard, or of doctor, which no entry of Claude Code's runs", async () => {
