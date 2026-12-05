@@ -189,8 +189,16 @@ describe('doctor, of the hook as a session starts', () => {
     const repo = repository({ '.claude/settings.json': JSON.stringify({ hooks: TWO }) });
     const step = async (): Promise<{ action: string; detail: string } | undefined> =>
       parsed<{ steps: { file: string; action: string; detail: string }[] }>(await cli(['init', '--write', '--format', 'json'], repo.root)).steps.find((found) => found.file === '.claude/settings.json');
-    expect(await step()).toEqual({ file: '.claude/settings.json', action: 'update', detail: 'beside the guard hooks, a SessionStart hook says, as a session starts, what would hold every write of it' });
-    expect(JSON.parse(repo.read('.claude/settings.json'))).toEqual({ hooks: { ...TWO, SessionStart: [{ hooks: [LINE] }] } });
+    expect(await step()).toEqual({
+      file: '.claude/settings.json',
+      action: 'update',
+      detail:
+        'beside the guard hooks, a SessionStart hook says, as a session starts, what would hold every write of it; bash and powershell "exit 0" on init\x27s entries, which GitHub Copilot runs in place of the line, so that it passes over them and hook copilot guards its edits',
+    });
+    // The two the earlier release wrote are given what has Copilot pass over them, as the new one has it.
+    const now = { ...LINE, bash: 'exit 0', powershell: 'exit 0' };
+    const matcher = 'Edit|Write|MultiEdit|NotebookEdit';
+    expect(JSON.parse(repo.read('.claude/settings.json'))).toEqual({ hooks: { PreToolUse: [{ matcher, hooks: [now] }], PostToolUse: [{ matcher, hooks: [now] }], SessionStart: [{ hooks: [now] }] } });
     expect(await step()).toEqual({ file: '.claude/settings.json', action: 'keep', detail: 'the guard hooks are installed' });
     expect((await cli(['doctor'], repo.root)).stdout).not.toContain(NOTE);
   });

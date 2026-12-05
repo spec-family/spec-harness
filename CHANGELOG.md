@@ -29,6 +29,18 @@ cannot turn a run red. The family's policy is
   gains `cutShort` (ADR-0002, amended 2026-12-05). Upgrading: give the
   entry `"timeout": 60`, as `init` writes it, or no `timeout`.
 
+### Changed
+
+- **GitHub Copilot passes over `init`'s line in `.claude/settings.json`**,
+  which it reads too, and ran as `node` alone, holding every edit: each
+  entry `init` writes there carries `"bash": "exit 0"` and
+  `"powershell": "exit 0"`, which Copilot runs in place of the line, so
+  `hook copilot` from `.github/hooks/spec-harness.json` guards its edits.
+  Claude Code runs the line as before. `init --write` adds the keys to
+  entries an earlier release wrote, and `doctor` notes one without them;
+  `claudeCode.lines[]` in `--format json` gains `copilot` (ADR-0012,
+  amended 2026-12-05).
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

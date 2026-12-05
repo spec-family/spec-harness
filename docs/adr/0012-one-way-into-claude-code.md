@@ -749,6 +749,42 @@ read 2026-11-12.
   write for either agent, so a write outside the scope is not warned of
   there; a live test in either agent, which nothing here can run.
 
+*Amended 2026-12-05.* **Copilot passes over init's line in Claude Code's
+settings.** By Copilot's hooks reference (read 2026-12-05), its CLI reads
+`.claude/settings.json` and `.claude/settings.local.json`, runs an
+entry's `bash` or `powershell` as a shell line, copies `command` to both
+where they are absent, and reads `args` only beside `exec`. So it ran
+init's line as `node` with no script, which exits 1, and held every edit.
+`exec` with `args` would run node directly, with
+`${CLAUDE_PROJECT_DIR}` left as it is in an argument, the script not found
+and every edit held all the same. And under the event names Claude Code
+uses, Copilot sends fields in another shape, and no page says which answer
+it reads there, so a guard run from those keys would be guessed at. Each
+entry init writes there now carries `"bash": "exit 0"` and
+`"powershell": "exit 0"`: Copilot runs them, nothing is answered, and the
+tool runs, guarded by `hook copilot` from Copilot's own file where init
+wrote one. A repository with no `.github/hooks` is unguarded for Copilot,
+where every edit was held.
+
+- Claude Code runs `command` and `args` and drops the two keys. Measured
+  on 2.1.335, `claude -p` in a scratch repository: an entry with them ran
+  under `SessionStart` and `UserPromptSubmit`, and a control entry with
+  `"timeout": "abc"` was reported invalid and ignored, so the schema is
+  checked and the keys pass it. On 2.1.139, the minimum, read and not run
+  (this laptop's permission check refused running the downloaded binary):
+  its command hook's schema is an object that is not strict, `type`,
+  `command`, `args`, `if`, `shell`, `timeout`, `statusMessage`,
+  `once`, `async`, `asyncRewake`, `rewakeMessage`, `rewakeSummary`, so
+  keys outside it are dropped, not refused. The releases between were
+  neither run nor read.
+- An entry is init's whether or not it carries the keys, so lines of 0.26.0
+  and before are read as before. `init --write` adds them to such an entry;
+  one that sets either key is the person's, and left as it is. `doctor`
+  notes an entry of init's without them in either file, and fails nothing.
+- `hook claude` answers as it did, byte for byte; only the entry changes.
+  The plugin's `hooks/hooks.json` is unchanged: Copilot reads no Claude
+  Code plugin.
+
 ## Consequences
 
 - A plugin turned on by managed settings or `--settings` is invisible to
