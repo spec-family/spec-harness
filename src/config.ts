@@ -59,8 +59,9 @@ export interface HarnessConfig {
   readonly turnReport: boolean;
   /**
    * Whether a write to a file the guard runs on or takes its trust from
-   * (guard.ts, HARNESS_FILES) is put to the person or refused; `null`, as
-   * by default, decides it by the brief as any other file (ADR-0005).
+   * (guard.ts, HARNESS_FILES) is put to the person or refused, `"deny"` by
+   * default since 0.27.0; `null`, set so, decides it by the brief as any
+   * other file (ADR-0005, amended 2026-12-05).
    */
   readonly protectHarness: ProtectHarness | null;
   /**
@@ -71,6 +72,8 @@ export interface HarnessConfig {
    * amended 2026-12-06).
    */
   readonly writingTools: Readonly<Record<string, readonly string[]>>;
+  /** Whether `.spec-harness.json` sets `protectHarness`, which doctor says where it does not. */
+  readonly protectHarnessSet: boolean;
 }
 
 export type SiblingName = 'spec-brief' | 'spec-graph' | 'spec-guard';
@@ -150,7 +153,8 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   probes: { runs: 2, timeout: 600 },
   tools: { 'spec-brief': null, 'spec-graph': null, 'spec-guard': null },
   turnReport: false,
-  protectHarness: null,
+  protectHarness: 'deny',
+  protectHarnessSet: false,
   writingTools: {},
 };
 
@@ -340,7 +344,10 @@ export function parseConfig(raw: unknown, file = CONFIG_FILE): HarnessConfig {
   const turnReport = raw['turnReport'] ?? DEFAULT_CONFIG.turnReport;
   if (typeof turnReport !== 'boolean') throw new ConfigError(`${file}: "turnReport" must be true or false`);
 
-  const protectHarness = raw['protectHarness'] ?? DEFAULT_CONFIG.protectHarness;
+  // Set to null, it is off, where left out it is the default: so the key
+  // is read as given, and only a key not there takes the default.
+  const protectHarnessSet = raw['protectHarness'] !== undefined;
+  const protectHarness = protectHarnessSet ? raw['protectHarness'] : DEFAULT_CONFIG.protectHarness;
   if (protectHarness !== null && protectHarness !== 'ask' && protectHarness !== 'deny') throw new ConfigError(`${file}: "protectHarness" must be "ask", "deny" or null`);
 
   let writingTools = DEFAULT_CONFIG.writingTools;
@@ -352,5 +359,5 @@ export function parseConfig(raw: unknown, file = CONFIG_FILE): HarnessConfig {
     writingTools = Object.fromEntries(Object.entries(value).map(([name, fields]) => [name, toolFields(name, fields, file)]));
   }
 
-  return { branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, writingTools };
+  return { branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, protectHarnessSet, writingTools };
 }

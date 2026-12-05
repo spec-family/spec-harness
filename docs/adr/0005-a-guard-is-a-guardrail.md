@@ -2870,6 +2870,25 @@ refuses for a protection it cannot read, and the session's start says so.
 A refusal where there was a pass is a change a run can see; it is a
 security fix, which round 29's D1 lets past the D4 freeze.
 
+*Amended 2026-12-05.* **`"deny"` is the default for the files the guard
+runs on.** Announced in 0.26.0, the next minor after the D4 freeze makes
+it so: with `protectHarness` not set, a round's write to one of them is
+refused, reason `harness-file`, unless a signed ruling allows it. `"ask"`
+puts it to the person; `null` turns the protection off, the brief deciding
+such a write as before, and the hint says that `null` is what turned it
+off. `doctor` says which on a line of its own, and while the key is not
+set, in a note, that the default changed and how to set `"ask"`; its JSON
+has `protectHarness` with the value, whether it was set, and the note.
+
+**The MCP server's `audit_round` audits as the default does, and takes no
+opt-out.** The command line's audit fails a round it could not measure, or
+measured by what the round can change, since the same minor
+([ADR-0006](0006-a-ruling-is-a-signed-commit.md), amended 2026-12-05), and
+takes `--allow-unmeasured` for a job that runs before the base is
+fetched. `audit_round` is the agent's tool: an argument that turned those
+errors into warnings would be one the agent passes to see its own round
+pass. A person who wants the warnings runs the command line.
+
 *Amended 2026-12-06.* **The tools a configuration names as writing.** An
 MCP server's tool that writes a file, `mcp__fs__write_file`, was read for
 no path by any hook: its arguments are the server's own, and nothing in a

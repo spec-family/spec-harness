@@ -5,7 +5,7 @@ import type { Finding } from '../../src/types.js';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { brief, BRIEF_FILE, cleanup, cli, git, guardCannotRead, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, cloned, git, guardCannotRead, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -113,7 +113,7 @@ describe('audit of a round', () => {
 
   it('reports each assertion spec-guard cannot read as a warning, where the audit dropped it and passed', async () => {
     const unreadable = ['## Goals', '', '<!-- @assert-absence target="src" -->', '<!-- @assert-count symbol="Foo" target="src" min="abc" -->', ''].join('\n');
-    const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: unreadable }), 'src/a.ts': 'a\n' });
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: unreadable }), 'src/a.ts': 'a\n' }));
     r.git('checkout', '-q', '-b', 'brief/001-x');
     r.write('src/b.ts', 'b\n');
     r.commit('work');
@@ -137,7 +137,7 @@ describe('audit of a round', () => {
 
   it('counts a ruling row it cannot read among its warnings, first in the report', async () => {
     const rows = '## Rulings\n\n| Ruling | Paths | Decision |\n| --- | --- | --- |\n| R-001-1 | `a` | perhaps |\n';
-    const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: rows }), 'src/a.ts': 'a\n' });
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: rows }), 'src/a.ts': 'a\n' }));
     r.git('checkout', '-q', '-b', 'brief/001-x');
     r.write('src/b.ts', 'b\n');
     r.commit('work');
@@ -147,7 +147,7 @@ describe('audit of a round', () => {
   });
 
   it('says a brief with no assertion declares no goal, and warns about nothing for it', async () => {
-    const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }), 'src/a.ts': 'a\n' });
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }), 'src/a.ts': 'a\n' }));
     r.git('checkout', '-q', '-b', 'brief/001-x');
     r.write('src/b.ts', 'b\n');
     r.commit('work');
@@ -176,16 +176,20 @@ describe('audit of a round', () => {
     ]);
   });
 
-  it('warns that the round was not measured when the base is HEAD, or names no commit', async () => {
-    const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) });
+  it('fails, or warns under --allow-unmeasured, that the round was not measured when the base is HEAD, or names no commit', async () => {
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }));
     const same = parsed<Report>(await cli(['audit', '1', '--format', 'json'], r.root));
-    expect(same.findings[0]).toMatchObject({ rule: 'unmeasured', message: "the round's changes were not measured: main and HEAD are the same commit: there is nothing to measure" });
+    const message = "the round's changes were not measured: main and HEAD are the same commit: there is nothing to measure";
+    expect(same.findings[0]).toMatchObject({ rule: 'unmeasured', severity: 'error', message });
+    expect(same.ok).toBe(false);
+    const allowed = parsed<Report>(await cli(['audit', '1', '--allow-unmeasured', '--format', 'json'], r.root));
+    expect(allowed.findings[0]).toMatchObject({ rule: 'unmeasured', severity: 'warning', message });
     // Warnings alone pass unless --strict.
-    expect(same.ok).toBe(true);
+    expect(allowed.ok).toBe(true);
     expect((await cli(['audit', '1', '--base', 'no-such-branch'], r.root)).stdout.startsWith('audit of brief 001\n\n')).toBe(true);
     const none = parsed<Report>(await cli(['audit', '1', '--base', 'no-such-branch', '--format', 'json'], r.root));
     expect(none.base).toBeNull();
-    expect(none.findings[0]).toMatchObject({ rule: 'unmeasured', message: 'the round\'s changes were not measured: "no-such-branch" names no commit' });
+    expect(none.findings[0]).toMatchObject({ rule: 'unmeasured', severity: 'error', message: 'the round\'s changes were not measured: "no-such-branch" names no commit' });
     // With nothing measured, no dependency is reported, nor a manifest as unread.
     const dependencyRules = ['manifest-unread', 'new-dependency', 'dependency-removed', 'dependency-changed'];
     expect(none.findings.filter((f) => dependencyRules.includes(f.rule))).toEqual([]);
@@ -233,10 +237,13 @@ describe('audit of a round', () => {
     const report = parsed<Report>(await cli(['audit', '--format', 'json'], r.root));
     const at = `the merge base with evil, ${r.git('merge-base', 'main', 'HEAD').slice(0, 12)}`;
     expect(report.base).toMatchObject({ ref: 'main' });
-    expect(report.findings.filter((f) => f.rule === 'harness-config-changed').map((f) => [f.severity, f.message])).toEqual([
-      ['warning', `the work tree's .spec-harness.json measures the round from evil, where ${at} has main: the round is measured from main`],
-      ['warning', `the work tree's .spec-harness.json reads the allowed signers from signers, where ${at} has .github/allowed_signers: rulings are verified against .github/allowed_signers`],
-    ]);
+    const changed = [
+      `the work tree's .spec-harness.json measures the round from evil, where ${at} has main: the round is measured from main`,
+      `the work tree's .spec-harness.json reads the allowed signers from signers, where ${at} has .github/allowed_signers: rulings are verified against .github/allowed_signers`,
+    ];
+    expect(report.findings.filter((f) => f.rule === 'harness-config-changed').map((f) => [f.severity, f.message])).toEqual(changed.map((message) => ['error', message]));
+    const allowed = parsed<Report>(await cli(['audit', '--allow-unmeasured', '--format', 'json'], r.root));
+    expect(allowed.findings.filter((f) => f.rule === 'harness-config-changed').map((f) => [f.severity, f.message])).toEqual(changed.map((message) => ['warning', message]));
     // Measured from evil, the round would have been nothing to measure.
     expect(report.findings.some((f) => f.rule === 'unmeasured')).toBe(false);
   });
@@ -260,22 +267,28 @@ describe('audit of a round', () => {
     ]);
   });
 
-  it('fails a run measured by what the round can change, or not measured, under --require-measured', async () => {
+  it('fails a run measured by what the round can change, or not measured, unless --allow-unmeasured is given', async () => {
     const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }), 'src/a.ts': 'a\n' });
     r.git('checkout', '-q', '-b', 'brief/001-x');
     r.write('src/a.ts', 'b\n');
     r.commit('the round');
-    expect((await cli(['audit', '--format', 'json'], r.root)).code).toBe(0);
-    const unanchored = await cli(['audit', '--require-measured', '--format', 'json'], r.root);
-    expect(unanchored.code).toBe(1);
-    const report = parsed<Report>(unanchored);
-    expect(report.ok).toBe(false);
-    expect(report.findings.filter((f) => f.severity === 'error').map((f) => f.rule)).toEqual(['harness-config-unanchored']);
-    const named = await cli(['audit', '--require-measured', '--base', 'main', '--format', 'json'], r.root);
+    expect((await cli(['audit', '--allow-unmeasured', '--format', 'json'], r.root)).code).toBe(0);
+    // --require-measured, the default since 0.27.0, is still taken.
+    for (const given of [[], ['--require-measured']]) {
+      const unanchored = await cli(['audit', ...given, '--format', 'json'], r.root);
+      expect(unanchored.code).toBe(1);
+      const report = parsed<Report>(unanchored);
+      expect(report.ok).toBe(false);
+      expect(report.findings.filter((f) => f.severity === 'error').map((f) => f.rule)).toEqual(['harness-config-unanchored']);
+    }
+    const named = await cli(['audit', '--base', 'main', '--format', 'json'], r.root);
     expect([named.code, parsed<Report>(named).findings.filter((f) => f.severity === 'error')]).toEqual([0, []]);
-    const nothing = await cli(['audit', '--require-measured', '--base', 'HEAD', '--format', 'json'], r.root);
+    expect((await cli(['audit', '--format', 'json'], cloned(r).root)).code).toBe(0);
+    const nothing = await cli(['audit', '--base', 'HEAD', '--format', 'json'], r.root);
     expect(nothing.code).toBe(1);
     expect(parsed<Report>(nothing).findings.find((f) => f.rule === 'unmeasured')?.severity).toBe('error');
+    const both = await cli(['audit', '--require-measured', '--allow-unmeasured'], r.root);
+    expect(both.code).toBe(2);
   });
 
   it('notes a history cut short, where the merge base was read in it', async () => {
@@ -414,8 +427,8 @@ describe('audit of a round', () => {
 
   it('fails on warnings alone under --strict', async () => {
     const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) });
-    expect((await cli(['audit', '1'], r.root)).code).toBe(0);
-    const strict = await cli(['audit', '1', '--strict', '--format', 'json'], r.root);
+    expect((await cli(['audit', '1', '--allow-unmeasured'], r.root)).code).toBe(0);
+    const strict = await cli(['audit', '1', '--allow-unmeasured', '--strict', '--format', 'json'], r.root);
     expect(strict.code).toBe(1);
     expect(parsed<Report>(strict).ok).toBe(false);
   });
@@ -475,10 +488,10 @@ describe('audit of a round', () => {
 
   it('names a manifest name it cannot read, with spec-core\'s reason, and reads the manifests the other names name', async () => {
     const huge = `${'{a,b}'.repeat(8)}/${'x'.repeat(300)}`;
-    const r = repository(
+    const r = cloned(repository(
       { [BRIEF_FILE]: brief({ affected: ['**'] }), 'Cargo.toml': '[dependencies]\nserde = "1"\n' },
       { dependencies: { manifests: ['[x', huge, 'Cargo.toml'] } },
-    );
+    ));
     r.git('checkout', '-q', '-b', 'brief/1-x');
     r.write('Cargo.toml', '[dependencies]\nserde = "1.1"\n');
     r.commit('work');
@@ -523,10 +536,10 @@ describe('audit of a round', () => {
   });
 
   it('names a manifest name a leading "/" roots, which names no manifest the round changed, as it names one it cannot read', async () => {
-    const r = repository(
+    const r = cloned(repository(
       { [BRIEF_FILE]: brief({ affected: ['**'] }), 'package.json': '{ "dependencies": {} }\n', 'Gemfile': "gem 'rails'\n", 'Cargo.toml': '[dependencies]\n' },
       { dependencies: { manifests: ['/package.json', '{/Gemfile,Cargo.toml}'] } },
-    );
+    ));
     r.git('checkout', '-q', '-b', 'brief/1-x');
     r.write('package.json', '{ "dependencies": { "left-pad": "1" } }\n');
     r.write('Gemfile', "gem 'rails'\ngem 'rack'\n");
@@ -580,7 +593,7 @@ describe('audit of the install scripts a round allowed', () => {
   const scripts = (findings: readonly Finding[]) => findings.filter((f) => f.rule.startsWith('install-script-')).map((f) => [f.severity, f.rule, f.file, f.message]);
 
   function round(after: object, files: Readonly<Record<string, string>> = {}, config: Record<string, unknown> = {}): Repository {
-    const r = repository({ [BRIEF_FILE]: brief({ affected: ['**'] }), 'package.json': manifest(POLICY), ...files }, config);
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['**'] }), 'package.json': manifest(POLICY), ...files }, config));
     r.git('checkout', '-q', '-b', 'brief/1-x');
     r.write('package.json', manifest(after));
     r.commit('the round');

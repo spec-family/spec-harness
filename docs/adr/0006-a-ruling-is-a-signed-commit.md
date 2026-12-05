@@ -195,6 +195,26 @@ fresh CI checkout records no default branch, so the README's CI job passes
   `archive/scope-unmeasured` errors. Opt-in now; the default after the
   freeze, announced a minor ahead.
 
+*Amended 2026-12-05.* **The audit requires a measured round by default.**
+After the D4 freeze, `unmeasured`, `archive/scope-unmeasured` and
+`harness-config-changed` are errors, and `harness-config-unanchored` is
+reported, without a flag. `--allow-unmeasured` makes the first three
+warnings and leaves the fourth out, as `audit` was before; it is for a
+CI job that cannot fetch the base first, and a person passes it, not the
+round. `--require-measured`, the default now, is still taken and does
+nothing, so a CI job that passes it keeps working; given beside
+`--allow-unmeasured` it is refused, exit 2, since one of the two would go
+unread.
+
+- A round that has to change `.spec-harness.json` has a way through: a
+  ruling a person signed that allows `.spec-harness.json`, as a ruling on
+  a protected path or a widened scope does. Where one verifies, each
+  `harness-config-changed` is a note that names the ruling and its
+  signer, and fails nothing; the round is still measured by the anchored
+  configuration, and the change counts once it is on the base. A row no
+  one signed, or one signed by a key the base's allowed signers do not
+  list, verifies as nothing, and the error stands.
+
 ## Consequences
 
 No new format, service or network: git, OpenSSH 8.1 or later (2019), and an

@@ -138,7 +138,10 @@ describe('the run after a write', () => {
   it('is kept nothing for a refused call, nor for a write to what the answer is made from, nor where the question names no call', async () => {
     const repo = project();
     repo.write('briefs/notes.md', '# notes\n');
-    repo.write('.spec-harness.json', '{}\n');
+    // The harness's own files are let through as any other, so that what
+    // keeps nothing for them is that the answer is made from them, not a
+    // refusal under the default protectHarness (ADR-0005).
+    repo.write('.spec-harness.json', '{ "protectHarness": null }\n');
     for (const path of ['src/db/schema.ts', BRIEF_FILE, 'briefs/notes.md', '.spec-harness.json', '.spec-brief.json', 'spec-brief.json']) {
       await hook(repo, 'PreToolUse', path, call());
       expect(kept(repo), path).toEqual([]);
