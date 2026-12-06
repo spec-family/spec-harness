@@ -121,15 +121,20 @@ second factor, never published from a workstation
    git push origin v<x.y.z>
    ```
 
-The release workflow runs CI again and every mutant of the tagged commit,
-and packs nothing until CI has passed and no undetected mutant is missing
-from `mutation-baseline.json`. Then it packs, stages the version on npm with
-provenance and makes the GitHub release. Then a maintainer releases it with a
-second factor: `npm stage list @spec-family/spec-harness`,
+The release workflow waits for main's CI of the tagged commit and runs every
+mutant of it, and packs nothing until that CI has passed and no undetected
+mutant is missing from `mutation-baseline.json`. Where main's run of the
+commit failed on a runner or was cancelled, re-run that run (Actions, CI,
+the run, Re-run jobs) and then the release's `ci` job. A tag pushed before
+main's run of its commit is listed waits ten minutes for it. Then it packs,
+stages the version on npm with provenance and makes the GitHub release.
+Then a maintainer releases it with a second factor:
+`npm stage list @spec-family/spec-harness`,
 `npm stage view <id>`, `npm stage approve <id>`. A prerelease (`0.2.0-rc.1`)
 is staged under the `next` dist-tag. To try the workflow without publishing,
 run it by hand from main (Actions, Release, Run workflow): it does everything
-but the signing, the upload and the GitHub release. That rehearsal can try
+but the signing, the upload and the GitHub release, and reads main's CI of
+main's head, so a rehearsal from another branch fails at `ci`. It can try
 another npm than the one the release pins, without moving the pin: name one
 exact version in its `npm_version` input, as in
 `gh workflow run release.yml --ref main -f npm_version=12.2.0`. A tag stages

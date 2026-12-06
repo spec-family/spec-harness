@@ -89,6 +89,12 @@ cannot turn a run red. The family's policy is
   the comparison with main's report are gone (spec-core's ADR-0010;
   ADR-0010, amended 2026-12-06). Development tooling only: nothing
   spec-harness decides or reports changed. Upgrading: nothing to do.
+- **A release reads main's CI of the commit it stages,** and no longer runs
+  every leg again; a push to main no longer ends the CI run of the push
+  before it. A tag pushed before that run is listed waits ten minutes for
+  it, rather than fail (ADR-0011, amended 2026-12-06). Development tooling
+  only: nothing spec-harness decides or reports changed. Upgrading: nothing
+  to do.
 
 ### Added
 
