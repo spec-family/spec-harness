@@ -304,6 +304,13 @@
   },
   {
    "file": "src/fs.ts",
+   "mutator": "BlockStatement",
+   "original": "{ return null; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
@@ -527,6 +534,13 @@
    "count": 1
   },
   {
+   "file": "src/hooks.ts",
+   "mutator": "EqualityOperator",
+   "original": "decision.verdict === 'allow'",
+   "replacement": "decision.verdict !== 'allow'",
+   "count": 1
+  },
+  {
    "file": "src/host.ts",
    "mutator": "BlockStatement",
    "original": "{ // Windows refuses a file that is no program before any callback, as // spawn UNKNOWN, where Linux reports it to the callback: doctor says // so rather than stop. The sweep runs on Linux, so this line is the // Windows job's to hold. failed(error as Error); }",
@@ -643,6 +657,13 @@
    "mutator": "EqualityOperator",
    "original": "k > j",
    "replacement": "k >= j",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "open < 0",
+   "replacement": "open >= 0",
    "count": 1
   },
   {
@@ -783,6 +804,13 @@
    "mutator": "StringLiteral",
    "original": "`${context.root}/.git`",
    "replacement": "``",
+   "count": 1
+  },
+  {
+   "file": "src/premises.ts",
+   "mutator": "ArrowFunction",
+   "original": "<T extends { readonly spec?: Spec | undefined }>(item: T, file: string): item is T & { readonly spec: Spec } => item.spec?.file.replace(/\\\\/g, '/') === file",
+   "replacement": "() => undefined",
    "count": 1
   },
   {
@@ -944,6 +972,13 @@
    "mutator": "ArrowFunction",
    "original": "(path) => isDirectory(resolve(root, path))",
    "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Read as text by `String`, where an encoding named it in a word a // mutant could empty and JSON.parse read the Buffer as text all the same. const request: EscalationRequest = JSON.parse(String(await readFile(join(directory, name)))); out.push(request); }",
+   "replacement": "{}",
    "count": 1
   },
   {
@@ -1413,6 +1448,13 @@
    "mutator": "ConditionalExpression",
    "original": "stdout === null",
    "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "EqualityOperator",
+   "original": "failure !== null",
+   "replacement": "failure === null",
    "count": 1
   },
   {
