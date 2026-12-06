@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { blobAt } from '../../src/git.js';
 import type { Decision } from '../../src/guard.js';
 import type { EscalationRequest } from '../../src/rulings.js';
 import { tools } from '../../src/server.js';
@@ -547,6 +548,10 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       other.commit('one more change');
       expect(await audited(other)).toMatchObject({ changed: [], rulings: { verified: 0, bound: 0, changed: 0 } });
       expect((await cli(['rulings'], other.root)).stdout).toContain(`  bound to ${blobs[0]}, ${blobs[1]}\n`);
+      // HEAD holds a blob at a file, and none at a directory or a path it does not hold.
+      expect(await blobAt('HEAD', 'src/db/other.ts', other.root)).toBe(blobs[1]);
+      expect(await blobAt('HEAD', 'src/db', other.root)).toBeNull();
+      expect(await blobAt('HEAD', 'src/db/none.ts', other.root)).toBeNull();
     });
 
     it('binds what git would store, through the attributes, so a CRLF checkout of `* text eol=crlf` binds the blob a commit holds', async () => {
