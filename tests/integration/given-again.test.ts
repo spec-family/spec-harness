@@ -375,7 +375,7 @@ describe("spec-brief's answer, kept for a session", () => {
   });
 
   // Windows has no named pipe at a path of the disk.
-  it.skipIf(process.platform === 'win32')('reads no named pipe where a file was listed, and starts spec-brief', { timeout: 60_000 }, async () => {
+  it.skipIf(process.platform === 'win32')('reads no named pipe where a file was listed, and starts spec-brief', async () => {
     const repo = project();
     expect(await before(repo, 'src/db/schema.ts')).toBe('refused');
     rmSync(join(repo.root, '.spec-brief.json'));
@@ -385,7 +385,7 @@ describe("spec-brief's answer, kept for a session", () => {
     expect(starts(repo.root)).toBe(2);
   });
 
-  it.skipIf(process.platform === 'win32')('reads no named pipe where the answer is kept, and starts spec-brief', { timeout: 60_000 }, async () => {
+  it.skipIf(process.platform === 'win32')('reads no named pipe where the answer is kept, and starts spec-brief', async () => {
     const repo = project();
     expect(await before(repo, 'src/db/schema.ts')).toBe('refused');
     const [name] = answers(repo);

@@ -1629,10 +1629,9 @@ runner-minutes a push here.
   waiting on what never comes fails that test, a kill, before the clock
   calls it a Timeout, which the gate now fails where a sweep counted it a
   kill. `npm test` keeps its five minutes, for a Windows workstation's git
-  and siblings. A test that sets its own bound above the clock still waits
-  it out under a mutant; the two named-pipe tests of
-  `tests/integration/given-again.test.ts` take sixty seconds, and are the
-  first place to look if the weekly run records a Timeout of the clock.
+  and siblings. A test that sets its own bound above the clock would wait
+  it out under a mutant, so none does: the two named-pipe tests of
+  `tests/integration/given-again.test.ts` gave up their sixty seconds.
 - **The scripts** are spec-core's `mutation` module, copied to
   `scripts/vendor/spec-core/` at spec-core 103527d with a `VENDOR.json` of
   their own, apart from `src/vendor/spec-core/`; spec-core's workflow is
