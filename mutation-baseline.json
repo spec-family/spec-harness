@@ -1,4 +1,1643 @@
 {
  "schemaVersion": 1,
- "entries": []
+ "entries": [
+  {
+   "file": "src/audit.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/briefs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof version !== 'number'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 3
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "BlockStatement",
+   "original": "{ return run(argv, { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env }); }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "CallExpression",
+   "original": "chunks.push(chunk as Buffer);",
+   "replacement": ";",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "base.kind === 'resolved'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "brief.problems === undefined",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error instanceof ConfigError && error.file !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error.file !== null",
+   "replacement": "true",
+   "count": 2
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error.file === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "found !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "hook.state === 'unreadable'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "io.stdin !== undefined",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "kept === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "LogicalOperator",
+   "original": "error instanceof ConfigError && error.file !== null",
+   "replacement": "error instanceof ConfigError || error.file !== null",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "MethodExpression",
+   "original": "process.argv.slice(2)",
+   "replacement": "process.argv",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "StringLiteral",
+   "original": "'unresolved'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "StringLiteral",
+   "original": "'utf8'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/commands.ts",
+   "mutator": "ConditionalExpression",
+   "original": "report === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/commands.ts",
+   "mutator": "MethodExpression",
+   "original": "file.content.endsWith('\\n')",
+   "replacement": "file.content.startsWith('\\n')",
+   "count": 1
+  },
+  {
+   "file": "src/commands.ts",
+   "mutator": "OptionalChaining",
+   "original": "unverified?.reason",
+   "replacement": "unverified.reason",
+   "count": 1
+  },
+  {
+   "file": "src/commands.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/config.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof value !== 'number'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/config.ts",
+   "mutator": "OptionalChaining",
+   "original": "command[0]?.trim",
+   "replacement": "command[0].trim",
+   "count": 1
+  },
+  {
+   "file": "src/configure.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/configure.ts",
+   "mutator": "ArrowFunction",
+   "original": "() => false",
+   "replacement": "() => undefined",
+   "count": 2
+  },
+  {
+   "file": "src/configure.ts",
+   "mutator": "ConditionalExpression",
+   "original": "entry !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/configure.ts",
+   "mutator": "MethodExpression",
+   "original": "groups.some((group, index) => group !== before[index])",
+   "replacement": "groups.every((group, index) => group !== before[index])",
+   "count": 1
+  },
+  {
+   "file": "src/configure.ts",
+   "mutator": "StringLiteral",
+   "original": "'path'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/context.ts",
+   "mutator": "Regex",
+   "original": "/^spec-guard:\\s*/",
+   "replacement": "/^spec-guard:\\s/",
+   "count": 1
+  },
+  {
+   "file": "src/context.ts",
+   "mutator": "Regex",
+   "original": "/^spec-guard:\\s*/",
+   "replacement": "/spec-guard:\\s*/",
+   "count": 1
+  },
+  {
+   "file": "src/context.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/formats.ts",
+   "mutator": "StringLiteral",
+   "original": "'nul'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ArrowFunction",
+   "original": "(path) => repositoryPath(path, top, cwd) !== null",
+   "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Each caller reads the answer with `!`, so the mutant that answers // nothing here is equivalent. return false; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Falling out of the catch answers undefined, which no answer is read // from either: the mutant without the return is equivalent. return null; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Falling out of the catch answers undefined, which the caller reads as // false: the mutant without the return is equivalent. return false; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Nothing at the path, or nothing the account may look at. Its callers // compare the answer with a real path, which neither `null` nor what an // empty block answers is, so that mutant is equivalent. return null; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 3
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!isFile(file)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "found === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "found.top !== realSpelling(root)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "parent === current",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "paths.some((path) => repositoryPath(path, top, cwd) !== null)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "repositoryPath(path, top, cwd) !== null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "sep === '/'",
+   "replacement": "true",
+   "count": 2
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof value === 'object' && value !== null && !Array.isArray(value)",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "EqualityOperator",
+   "original": "now - (await stat(file)).mtimeMs > ANSWER_LIFE_MS",
+   "replacement": "now - (await stat(file)).mtimeMs >= ANSWER_LIFE_MS",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "MethodExpression",
+   "original": "absolute.slice(root.length)",
+   "replacement": "absolute",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "MethodExpression",
+   "original": "paths.some((path) => repositoryPath(path, top, cwd) !== null)",
+   "replacement": "paths.every(path => repositoryPath(path, top, cwd) !== null)",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "MethodExpression",
+   "original": "target.slice(top.length)",
+   "replacement": "target",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ force: true }",
+   "replacement": "{}",
+   "count": 3
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "Regex",
+   "original": "/[\\\\/]/",
+   "replacement": "/[^\\\\/]/",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "Regex",
+   "original": "/^gitdir: (.+)$/m",
+   "replacement": "/^gitdir: (.+)/m",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "StringLiteral",
+   "original": "'string'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
+   "mutator": "StringLiteral",
+   "original": "'utf8'",
+   "replacement": "\"\"",
+   "count": 4
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "ConditionalExpression",
+   "original": "principal !== undefined",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "ConditionalExpression",
+   "original": "run.code === 0",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof (error as { code?: unknown }).code === 'number'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof (error as { code?: unknown }).code === 'number'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "EqualityOperator",
+   "original": "typeof (error as { code?: unknown }).code === 'number'",
+   "replacement": "typeof (error as { code?: unknown; }).code !== 'number'",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "LogicalOperator",
+   "original": "run.code === 0 && principal !== undefined",
+   "replacement": "run.code === 0 || principal !== undefined",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "MethodExpression",
+   "original": "text.trim()",
+   "replacement": "text",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "Regex",
+   "original": "/^([0-9a-f]{40,64}) /",
+   "replacement": "/([0-9a-f]{40,64}) /",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "StringLiteral",
+   "original": "'number'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "UnaryOperator",
+   "original": "-1",
+   "replacement": "+1",
+   "count": 1
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Read as an empty object, a text that is not JSON holds no record // either: that mutant is equivalent. return null; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "ConditionalExpression",
+   "original": "request.session !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "EqualityOperator",
+   "original": "asked.length > 0",
+   "replacement": "asked.length >= 0",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Windows refuses a file that is no program before any callback, as // spawn UNKNOWN, where Linux reports it to the callback: doctor says // so rather than stop. The sweep runs on Linux, so this line is the // Windows job's to hold. failed(error as Error); }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "CallExpression",
+   "original": "failed(error as Error);",
+   "replacement": ";",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "ConditionalExpression",
+   "original": "directory === ''",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ encoding: 'utf8', windowsHide: true, timeout: 15_000, shell: false }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "StringLiteral",
+   "original": "'--version'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 3
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ArithmeticOperator",
+   "original": "name.length + 1",
+   "replacement": "name.length - 1",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ConditionalExpression",
+   "original": "candidate.kind === 'close'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ConditionalExpression",
+   "original": "inner.kind === 'close'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ConditionalExpression",
+   "original": "inner.kind === 'close'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "close < 0",
+   "replacement": "close <= 0",
+   "count": 3
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "close < xml.length",
+   "replacement": "close <= xml.length",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "end > j",
+   "replacement": "end >= j",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < xml.length",
+   "replacement": "i <= xml.length",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "EqualityOperator",
+   "original": "k > j",
+   "replacement": "k >= j",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "MethodExpression",
+   "original": "body.slice(name.length + 1)",
+   "replacement": "body",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "StringLiteral",
+   "original": "'close'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "ConditionalExpression",
+   "original": "line === ''",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "ConditionalExpression",
+   "original": "name !== undefined",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < line.length",
+   "replacement": "i <= line.length",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < text.length",
+   "replacement": "i <= text.length",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < value.length",
+   "replacement": "i <= value.length",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "EqualityOperator",
+   "original": "j < text.length",
+   "replacement": "j <= text.length",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "MethodExpression",
+   "original": "stripTomlComment(lines[i] as string).trim()",
+   "replacement": "stripTomlComment(lines[i] as string)",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "MethodExpression",
+   "original": "trimmed.startsWith('\"')",
+   "replacement": "trimmed.endsWith('\"')",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "MethodExpression",
+   "original": "trimmed.startsWith(\"'\")",
+   "replacement": "trimmed.endsWith(\"'\")",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "Regex",
+   "original": "/(^|\\s)#.*$/",
+   "replacement": "/(^|\\s)#.*/",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "Regex",
+   "original": "/\\/\\/.*$/",
+   "replacement": "/\\/\\/.*/",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "Regex",
+   "original": "/^require\\s*\\($/",
+   "replacement": "/require\\s*\\($/",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 2
+  },
+  {
+   "file": "src/plugin.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/plugin.ts",
+   "mutator": "StringLiteral",
+   "original": "`${context.root}/.git`",
+   "replacement": "``",
+   "count": 1
+  },
+  {
+   "file": "src/premises.ts",
+   "mutator": "ConditionalExpression",
+   "original": "active.kind !== 'found'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/premises.ts",
+   "mutator": "ConditionalExpression",
+   "original": "own.length === 0 && unread.length === 0",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "ConditionalExpression",
+   "original": "i === 0",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "EqualityOperator",
+   "original": "colon < 0",
+   "replacement": "colon <= 0",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < raw.length",
+   "replacement": "i <= raw.length",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "MethodExpression",
+   "original": "rest.join(' ').trim()",
+   "replacement": "rest.join(' ')",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "MethodExpression",
+   "original": "trimmed.startsWith('\"')",
+   "replacement": "trimmed.endsWith('\"')",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "MethodExpression",
+   "original": "trimmed.startsWith(\"'\")",
+   "replacement": "trimmed.endsWith(\"'\")",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "OptionalChaining",
+   "original": "result.runs[0]?.outcome",
+   "replacement": "result.runs[0].outcome",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "StringLiteral",
+   "original": "' '",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/probe.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "ConditionalExpression",
+   "original": "cache !== null && cache.text === text",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "EqualityOperator",
+   "original": "heading.line > line",
+   "replacement": "heading.line >= line",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "EqualityOperator",
+   "original": "table.line < endLine",
+   "replacement": "table.line <= endLine",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "EqualityOperator",
+   "original": "table.line > heading.endLine",
+   "replacement": "table.line >= heading.endLine",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "MethodExpression",
+   "original": "text .replace(/[*_`]/g, '') .replace(/^\\s*\\d+[.)]?\\s+/, '') .replace(/[:\\s]+$/, '') .trim() .toLowerCase()",
+   "replacement": "text.replace(/[*_`]/g, '').replace(/^\\s*\\d+[.)]?\\s+/, '').replace(/[:\\s]+$/, '').trim().toUpperCase()",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ text, scan: result }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "OptionalChaining",
+   "original": "scanned.lines[block.line - 1]?.content",
+   "replacement": "scanned.lines[block.line - 1].content",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "OptionalChaining",
+   "original": "scanned.lines[line - 1]?.content",
+   "replacement": "scanned.lines[line - 1].content",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "Regex",
+   "original": "/^ */",
+   "replacement": "/ */",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "Regex",
+   "original": "/^\\s*\\d+[.)]?\\s+/",
+   "replacement": "/^\\s*\\d+[.)]?\\s/",
+   "count": 1
+  },
+  {
+   "file": "src/reader.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 2
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ArrowFunction",
+   "original": "(path) => isDirectory(resolve(root, path))",
+   "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // A Buffer parses as its text, so the encoding is equivalent to its mutant. const request: EscalationRequest = JSON.parse(await readFile(join(directory, name), 'utf8')); out.push(request); }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "BooleanLiteral",
+   "original": "false",
+   "replacement": "true",
+   "count": 3
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 2
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!(error instanceof SiblingError)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "'absent' in answer",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "allows.length === 0",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "brief === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "config === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error instanceof SiblingError || error instanceof SiblingOutputError",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "line.state !== 'guards'",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ConditionalExpression",
+   "original": "target !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "EqualityOperator",
+   "original": "text === null",
+   "replacement": "text !== null",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ force: true }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ title: null, status: null }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ unavailable: answer.absent }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "OptionalChaining",
+   "original": "manifest.exports?.['./spec-brief-plugin']",
+   "replacement": "manifest.exports['./spec-brief-plugin']",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "StringLiteral",
+   "original": "'absent'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "StringLiteral",
+   "original": "'either'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "StringLiteral",
+   "original": "'signers'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "StringLiteral",
+   "original": "'unavailable'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/round.ts",
+   "mutator": "StringLiteral",
+   "original": "'utf8'",
+   "replacement": "\"\"",
+   "count": 2
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "lines.length > 0",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "next !== undefined",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "EqualityOperator",
+   "original": "lines.length > 0",
+   "replacement": "lines.length >= 0",
+   "count": 1
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "EqualityOperator",
+   "original": "n > highest",
+   "replacement": "n >= highest",
+   "count": 1
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "MethodExpression",
+   "original": "next.trim()",
+   "replacement": "next",
+   "count": 1
+  },
+  {
+   "file": "src/rulings.ts",
+   "mutator": "OptionalChaining",
+   "original": "lines[lines.length - 1]?.trim",
+   "replacement": "lines[lines.length - 1].trim",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "['/pid', String(child.pid), '/T', '/F']",
+   "replacement": "[]",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ArrowFunction",
+   "original": "(resolve) => setTimeout(resolve, SETTLE_MS)",
+   "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Git refused a worktree its job broke, could not delete all of the // directory, holds nothing of it any more, or cannot be run. The answer // is read with `!` and nowhere else, so the mutant that answers nothing // here is equivalent. return false; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "BlockStatement",
+   "original": "{ // Reached when the group is already gone, and the command's shell with // it, as when the command left something outside the group holding its // output; on Windows when the shell has only just ended, which taskkill // sees before Node does; and there when taskkill cannot be run, where // stopping the shell is what is left. No test takes that last path. // `kill` goes through Node's own hold on the shell, and does nothing // once that is gone. child.kill('SIGKILL'); }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "BlockStatement",
+   "original": "{ rmSync(directory, { recursive: true, force: true }); return null; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 4
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!forgotten",
+   "replacement": "true",
+   "count": 2
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ConditionalExpression",
+   "original": "child.pid === undefined",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ConditionalExpression",
+   "original": "Date.now() > deadline",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ConditionalExpression",
+   "original": "process.platform !== 'win32'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ConditionalExpression",
+   "original": "process.platform === 'win32'",
+   "replacement": "false",
+   "count": 2
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "EqualityOperator",
+   "original": "Date.now() > deadline",
+   "replacement": "Date.now() >= deadline",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ stdio: 'ignore', windowsHide: true, timeout: ANSWER_MS }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "OptionalChaining",
+   "original": "child.stderr?.destroy",
+   "replacement": "child.stderr.destroy",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "OptionalChaining",
+   "original": "child.stderr?.on",
+   "replacement": "child.stderr.on",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "OptionalChaining",
+   "original": "child.stdout?.destroy",
+   "replacement": "child.stdout.destroy",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "OptionalChaining",
+   "original": "child.stdout?.on",
+   "replacement": "child.stdout.on",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'/F'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'/pid'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'/T'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'ignore'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'taskkill'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "StringLiteral",
+   "original": "'win32'",
+   "replacement": "\"\"",
+   "count": 3
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 2
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ArrowFunction",
+   "original": "(): boolean => true",
+   "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!mayBeElsewhere(directory, server.root)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ConditionalExpression",
+   "original": "common === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ConditionalExpression",
+   "original": "io.stdin === undefined",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ConditionalExpression",
+   "original": "realSpelling(found.root) === realSpelling(server.root)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ConditionalExpression",
+   "original": "typeof id === 'string'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "ObjectLiteral",
+   "original": "{ write: (): boolean => true }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "Regex",
+   "original": "/^---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
+   "replacement": "/---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "ArrowFunction",
+   "original": "() => false",
+   "replacement": "() => undefined",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "ConditionalExpression",
+   "original": "config !== 'unreadable'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "ConditionalExpression",
+   "original": "config !== null",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "ConditionalExpression",
+   "original": "config !== null && config !== 'unreadable'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "ConditionalExpression",
+   "original": "config === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "LogicalOperator",
+   "original": "config !== null && config !== 'unreadable'",
+   "replacement": "config !== null || config !== 'unreadable'",
+   "count": 1
+  },
+  {
+   "file": "src/setup.ts",
+   "mutator": "StringLiteral",
+   "original": "'unreadable'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 2
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "BlockStatement",
+   "original": "{ return undefined; }",
+   "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "BooleanLiteral",
+   "original": "true",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "CallExpression",
+   "original": "throw new SiblingError(error.message);",
+   "replacement": ";",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!isFile(file)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error instanceof SiblingOutputError",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "error instanceof SiblingOutputError",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "inputs === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "ConditionalExpression",
+   "original": "stdout === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "MethodExpression",
+   "original": "name.toUpperCase()",
+   "replacement": "name.toLowerCase()",
+   "count": 1
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "StringLiteral",
+   "original": "'utf8'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "ConditionalExpression",
+   "original": "at === -1",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "ConditionalExpression",
+   "original": "text.charAt(i + 1) === '\"'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "EqualityOperator",
+   "original": "at < text.length",
+   "replacement": "at <= text.length",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "EqualityOperator",
+   "original": "i < text.length",
+   "replacement": "i <= text.length",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^\"((?:\\\\\"|[^\"])*)\"/",
+   "replacement": "/\"((?:\\\\\"|[^\"])*)\"/",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^([^ \\t]*)[ \\t]*(.*)$/s",
+   "replacement": "/([^ \\t]*)[ \\t]*(.*)$/s",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^([^ \\t]*)[ \\t]*(.*)$/s",
+   "replacement": "/^([^ \\t]*)[ \\t]*(.*)/s",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^[ \\t]*/",
+   "replacement": "/[ \\t]*/",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^[ \\t]*/",
+   "replacement": "/^[ \\t]/",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^[ \\t\\r\\n]*/",
+   "replacement": "/[ \\t\\r\\n]*/",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "Regex",
+   "original": "/^[^,=\"]*/",
+   "replacement": "/[^,=\"]*/",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "StringLiteral",
+   "original": "''",
+   "replacement": "\"Stryker was here!\"",
+   "count": 1
+  },
+  {
+   "file": "src/signers.ts",
+   "mutator": "UnaryOperator",
+   "original": "-1",
+   "replacement": "+1",
+   "count": 1
+  },
+  {
+   "file": "src/usage.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/usage.ts",
+   "mutator": "ConditionalExpression",
+   "original": "command === undefined",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/versions.ts",
+   "mutator": "Regex",
+   "original": "/\\s+/",
+   "replacement": "/\\s/",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ArrayDeclaration",
+   "original": "[]",
+   "replacement": "[\"Stryker was here\"]",
+   "count": 2
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!mayBeElsewhere(cwd, named.root)",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "common === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "found.root === named.root",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "found.tree === 'unread'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "realSpelling(tree.root) === top",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "ConditionalExpression",
+   "original": "token.kind === 'option'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/workspace.ts",
+   "mutator": "StringLiteral",
+   "original": "'utf8'",
+   "replacement": "\"\"",
+   "count": 1
+  }
+ ]
 }
