@@ -1570,3 +1570,78 @@ step that reads the key to its job's naming it first, and the publication
 to main's full sweep alone, as the workflow's one cache save and its last
 step, with no status function in its condition. The merge's refusals of a
 carried-over file and of a test named twice say where each comes from.
+
+*Amended 2026-12-06.* **The family's mutation gate replaces both sweeps.**
+The core sweep, the full sweep's nine shards, its incremental tier, its
+paths, the comparison with main's report and both `break`s are gone.
+spec-harness runs the gate spec-core's
+[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md)
+records for the five repositories, the model unbound-logic/logic-spec runs
+with the same Stryker. A score is a gate on the whole tree, so a pull
+request that left new survivors passed while the total stayed above the
+line, and every push to main swept the whole tree, about 270
+runner-minutes a push here.
+
+- **A pull request** runs the mutants of the lines it adds or changes, from
+  its merge base with the branch it merges into, against the whole suite,
+  and fails on one that no test detects and no comment explains, and on a
+  Timeout of Stryker's clock. A Timeout of Stryker's hit counter, a mutant
+  that looped, is caught. The `mutation` job in `ci.yml` calls spec-core's
+  workflow for it, so `all green` requires it, with `build` named so that
+  each of its jobs builds `dist/` before Stryker starts: a few integration
+  tests spawn `bin/spec-harness.js`, which runs it, and the old shards
+  built it for the same reason. On a push to main the job is skipped:
+  main's pushes run no mutant.
+- **Every mutant** runs weekly, Monday 06:00 UTC, an hour after spec-guard's,
+  and before each release, from `mutation.yml`, against
+  `mutation-baseline.json`: the undetected mutants known, by file, mutator,
+  text and replacement. One not in it turns the run red, and blocks no pull
+  request. The release packs nothing until that run passes
+  ([ADR-0011](0011-releases-are-staged-by-ci.md), amended 2026-12-06). The
+  baseline starts empty here; the first full run of the change's branch
+  writes the one to commit.
+- **What this amendment ends.** `stryker.core.config.mjs`,
+  `vitest.core.config.ts` and `PURE_RANGES`, and with them the core sweep's
+  claim, the pure modules held to the unit suite alone: a mutant of a line
+  a pull request changes now runs every test that covers it. The rule that
+  a unit test reads no disk and spawns no process stands, for its other
+  reason: under `perTest` coverage one that does is run for every mutant it
+  reaches (`tests/source.test.ts`). `stryker.shard.config.mjs`,
+  `scripts/mutation-shards.mjs` and its table, `scripts/mutation-timeline.mjs`,
+  `scripts/mutation-compare.mjs` and their tests go too: the plan deals the
+  mutants to shards by Stryker's own estimate of each, where the table was
+  levelled by hand on measured minutes (amended again 2026-11-12), and the
+  gate fails the mutant a pull request leaves, where the comparison named
+  it and let it merge. The incremental file of the amendment of 2026-11-13
+  is gone with the sweep it seeded: a pull request runs only its own lines'
+  mutants, from nothing. The `break` was 95 for the full sweep and 97 for
+  the core; the score is reported and holds nothing.
+- **What stays.** `stryker.config.mjs` with its `mutate` list and its clock,
+  `timeoutMS` 20000; the order of a mutant's test files and its record
+  shared through a file (`vitest.mutation.config.ts`), each shard's sandbox
+  now a record of its own; and `scripts/mutation-unmeasured.mjs`, which
+  reads the weekly run's merged report as it read the merge's, and reads
+  `mutate` on disk as the gate's plan does, through the vendored scripts.
+  The order's tests moved from `tests/mutation-shards.test.ts` to
+  `tests/mutation-order.test.ts`.
+- **The mutation suite's test bound** goes from five minutes, `npm test`'s,
+  to fifteen seconds, under the clock's twenty: a mutant that leaves a test
+  waiting on what never comes fails that test, a kill, before the clock
+  calls it a Timeout, which the gate now fails where a sweep counted it a
+  kill. `npm test` keeps its five minutes, for a Windows workstation's git
+  and siblings. A test that sets its own bound above the clock still waits
+  it out under a mutant; the two named-pipe tests of
+  `tests/integration/given-again.test.ts` take sixty seconds, and are the
+  first place to look if the weekly run records a Timeout of the clock.
+- **The scripts** are spec-core's `mutation` module, copied to
+  `scripts/vendor/spec-core/` at spec-core 103527d with a `VENDOR.json` of
+  their own, apart from `src/vendor/spec-core/`; spec-core's workflow is
+  called at the same commit, which `tests/mutation-gate.test.ts` holds, and
+  Dependabot leaves that pin to a re-vendor.
+- **Equivalent mutants** are recorded beside their line, one at a time, by
+  `// mutation-equivalent next-line`, which still runs and fails the run
+  when a test kills it, or by a `// Stryker disable next-line` naming one
+  mutator with its reason, for a mutant that cannot run. spec-harness's own
+  sources have neither today, and `tests/mutation-gate.test.ts` reads every
+  comment of the mutated files with Stryker's parser and its directive
+  expression, as the plan does.

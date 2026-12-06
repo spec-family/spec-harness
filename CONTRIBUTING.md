@@ -12,11 +12,9 @@ npm test          # vitest: the unit suite and the integration suite
 Node 22 or later. There are no runtime dependencies. The working agreements
 and the module layout are in [`CLAUDE.md`](CLAUDE.md); the decisions and what
 they cost are in [`docs/adr/`](docs/adr/README.md). Mutation testing runs in
-GitHub Actions, not on a workstation: the core sweep is a CI job on every
-change, and the full sweep runs for a change to what only it reaches
-(below), incrementally on a pull request and in full on main, weekly and on
-request (Actions, Mutation, Run workflow), in nine parallel shards merged
-into one score.
+GitHub Actions, not on a workstation: a pull request runs the mutants of the
+lines it changes (below), and every mutant runs weekly, before each release
+and on request (Actions, Mutation, Run workflow).
 
 npm 10, 11 and 12 install the same tree from the lockfile and run the same
 suite. `npm ci` leaves the lockfile as it is under each of them; npm 10's
@@ -32,54 +30,48 @@ once a day has passed, with any other of that name
 `src/vendor/spec-core/` is spec-core's, copied by its `scripts/vendor.mjs` and
 verified by hash. It is never edited here.
 
-## A change only the full sweep reaches
+## A pull request and the mutation gate
 
-The core sweep mutates the pure modules, the list in
-`stryker.core.config.mjs`. The command line, `init`, the server, `round.ts`,
-git and the siblings are mutated by the full sweep alone, and a pull request
-that changes one of them, or what the sweep is made of, runs it: ten more
-checks. The files are the paths in `.github/workflows/mutation.yml`. A
-module added to `src/` goes into the core sweep's list or into those paths,
-and `npm test` fails until it is in one. Every push to such a pull request
-runs the sweep again and ends the one before it.
+Every pull request runs the mutants of the lines it adds or changes, on its
+merge into main, from the merge base, against the whole suite: the
+`mutation` job in `ci.yml`, which `all green` requires (spec-core's
+[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[ADR-0010](docs/adr/0010-toolchain-and-verification.md), amended
+2026-12-06). It runs in CI and not on a workstation, and it costs in
+proportion to the change: a plan, one start of Stryker after a build, and
+the shards the mutants need. A pull request that changes no mutated line
+still starts Stryker once, so an update of Stryker or vitest that breaks it
+fails its own pull request. Every push to a pull request runs it again and
+ends the run before it.
 
-On a pull request the sweep is incremental: it starts from the file main's
-last full sweep published, keeps the verdict of every mutant whose code and
-covering tests read as they did there, and runs the rest. So it reads the
-pull request's own mutants, and those its changed tests cover, but not a
-survivor in a module it did not change that its change made reachable:
-main's full sweep after the merge finds that one. A pull request that moves
-Stryker or vitest finds no file published by its toolchain and sweeps every
-mutant (ADR-0010, amended 2026-11-13).
+It fails on a mutant of a changed line that no test detects (Survived or
+NoCoverage) and nothing explains, and on a Timeout of Stryker's clock. A
+Timeout of Stryker's hit counter, a mutant that looped, is caught. The
+job's summary names each mutant that failed it, by file, line, mutator and
+replacement. Answer each one in the pull request:
 
-The check `mutation (incremental)` on a pull request, `mutation (full)` on
-main, ends with a summary, *Undetected mutants new against main*: the
-mutants of the pull request, merged into main, that no
-test detects and that main's newest full sweep did not have. The sweep does
-not fail for them, so the pull request answers for them. Its description
-lists each one the summary names and says what it is:
+- kill it, with a test the pull request adds;
+- or, where no test can tell it from the code, explain it beside its line,
+  one mutant at a time, as
+  ``// mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>``.
+  The mutant still runs, and a test that kills it later fails the run
+  until the comment goes. A `// Stryker disable next-line <Mutator>: <reason>`
+  is only for a mutant that cannot run: one mutator, directly above its line.
 
-- killed, by a test the pull request adds, which the next push shows;
-- equivalent, with the reason in a comment beside the code;
-- or not of this change: a mutant main took after the commit the summary
-  names, or one whose verdict differs between two sweeps of the same code.
+Every mutant runs weekly, Monday 06:00 UTC, and before each release,
+against `mutation-baseline.json`, the record of the undetected mutants
+known when it was written, each by file, mutator, text and replacement. A
+run with one undetected and not in the record is red; the run's
+`mutation-report` artifact has `summary.json`, `survivors.txt` and
+`baseline.next.json`, the record it makes. A pull request kills, explains
+or records each new one; a mutant gone from the record goes from the next.
+To run every mutant of a branch before then, dispatch it there (Actions,
+Mutation, Run workflow): a bump of spec-brief or spec-guard, which the
+integration suite runs, moves verdicts on lines no pull request changed.
 
-A mutant is its file, its mutator, the text it replaces and what replaces
-it, never its line, so one whose own text changed is listed as new. Where
-the summary says *not compared*, main had no report to fetch, and nothing
-is known of new survivors: download the two sweeps' `mutation-full`
-artifacts and compare them with the same script,
-`node scripts/mutation-compare.mjs <main's mutation.json> <this sweep's mutation.json>`.
-
-A change to the integration suite, anything under `tests/integration`, or
-to the vendored spec-core runs the sweep as well, since its verdicts are
-made of both. A dependency's bump alone runs none, and neither does a unit
-test alone; the weekly sweep reads those. Run it on a branch before then
-where a change of that kind is meant to move a verdict
-(`gh workflow run mutation.yml --ref <branch>`): a bump of spec-brief or
-spec-guard, which the integration suite runs, or a change to
-`tests/unit/git.test.ts` or `tests/unit/workspace.test.ts`, whose modules
-the core sweep does not mutate whole.
+A source added under `src/` is mutated without anything being written. A
+file left out of the list fails `tests/mutation-gate.test.ts` unless
+Stryker makes no mutant of it.
 
 ## Sibling minimums
 
@@ -129,7 +121,9 @@ second factor, never published from a workstation
    git push origin v<x.y.z>
    ```
 
-The release workflow runs CI again, packs, stages the version on npm with
+The release workflow runs CI again and every mutant of the tagged commit,
+and packs nothing until CI has passed and no undetected mutant is missing
+from `mutation-baseline.json`. Then it packs, stages the version on npm with
 provenance and makes the GitHub release. Then a maintainer releases it with a
 second factor: `npm stage list @spec-family/spec-harness`,
 `npm stage view <id>`, `npm stage approve <id>`. A prerelease (`0.2.0-rc.1`)

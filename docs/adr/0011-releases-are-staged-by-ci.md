@@ -333,6 +333,17 @@ documents is a personal access token of an organization owner that may read
 the organization's members, kept as a secret of a protected environment,
 and that is the maintainer's decision.
 
+*Amended 2026-12-06: the release runs every mutant.* A job, `sweep`, runs
+every mutant of the tagged commit, through `mutation.yml` and spec-core's
+workflow, and passes when no undetected mutant is missing from
+`mutation-baseline.json` (spec-core's
+[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[ADR-0010](0010-toolchain-and-verification.md), amended 2026-12-06).
+`pack` needs it beside `ci`. A new one is killed, explained beside its line
+or recorded, in a pull request before the tag. The core sweep the release
+ran inside `ci.yml` is gone with the rest of the old sweeps. The job names
+`contents: read` alone: nothing in the run fetches another run's report.
+
 ## Consequences
 
 - A maintainer sets up npmjs.com once: publish the placeholder; in the

@@ -81,6 +81,14 @@ cannot turn a run red. The family's policy is
 - **Lines are numbered in less than half the time.** spec-core's `text`
   finds each line end with the engine's own search, where it read the file
   a character at a time. Every line and column a finding gives is the same.
+- **The mutation gate is the family's.** A pull request runs the mutants
+  of the lines it changes and fails on one no test detects and no comment
+  explains, and on a Timeout of Stryker's clock; every mutant runs weekly
+  and before each release against `mutation-baseline.json`. The core
+  sweep, the full sweep's shards and incremental tier, their `break`s and
+  the comparison with main's report are gone (spec-core's ADR-0010;
+  ADR-0010, amended 2026-12-06). Development tooling only: nothing
+  spec-harness decides or reports changed. Upgrading: nothing to do.
 
 ### Added
 
