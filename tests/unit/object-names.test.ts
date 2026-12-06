@@ -114,7 +114,7 @@ describe('a key of the configuration', () => {
   it('is an unknown key when it is one every object answers to, at the top and in every section', () => {
     for (const key of [...NAMES, PLAIN]) {
       expect(refusal(`{ "${key}": true }`), key).toBe(
-        `.spec-harness.json: unknown key "${key}"; the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness`,
+        `.spec-harness.json: unknown key "${key}"; the keys are $schema, branches, outOfScope, base, rulings, dependencies, context, assertions, probes, tools, turnReport, protectHarness, writingTools`,
       );
       expect(refusal(`{ "tools": { "${key}": ["node", "x.js"] } }`), key).toBe(
         `.spec-harness.json: "tools": unknown key "${key}"; the keys are spec-brief, spec-graph, spec-guard`,
@@ -123,6 +123,15 @@ describe('a key of the configuration', () => {
       expect(refusal(`{ "rulings": { "${key}": "x" } }`), key).toBe(
         `.spec-harness.json: "rulings": unknown key "${key}"; the keys are section, allowedSigners`,
       );
+    }
+  });
+
+  it('is a tool writingTools names as any other is, an entry of its own, and no tool where it names none', () => {
+    for (const name of [...NAMES, PLAIN]) {
+      const named = parseConfig(JSON.parse(`{ "writingTools": { "${name}": ["path"] } }`)).writingTools;
+      expect(Object.entries(named), name).toEqual([[name, ['path']]]);
+      expect(Object.getPrototypeOf(named), name).toBe(Object.prototype);
+      expect(Object.hasOwn(parseConfig(JSON.parse('{ "writingTools": {} }')).writingTools, name), name).toBe(false);
     }
   });
 

@@ -62,6 +62,31 @@ export const PROJECT_DIR_OR_HERE = '${CLAUDE_PROJECT_DIR:-.}';
  * whatever still sends it.
  */
 const HOOK_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
+
+/**
+ * A matcher that starts a hook for each of `names` and for no other tool: a
+ * pattern anchored at both ends, which Claude Code's hooks reference and
+ * Codex's read as a JavaScript regular expression, one that would match
+ * anywhere in a tool's name without the anchors. A name `writingTools`
+ * takes is made of letters, digits, `_`, `.` and `-` (config.ts), and of
+ * them only a `.` means anything else in a pattern; a `-` outside a class
+ * is itself. Written as a pattern even where every name is a word, so that
+ * no release's reading of a hyphen or a comma among names comes into it
+ * ({@link namesReadings}).
+ */
+export function toolsMatcher(names: readonly string[]): string {
+  return `^(?:${names.map((name) => name.replaceAll('.', '\\.')).join('|')})$`;
+}
+
+/**
+ * A matcher of names, `matcher`, with the tools `writingTools` names added
+ * to it, or the matcher as it is where it names none, as every release
+ * wrote it (ADR-0005, amended 2026-12-06).
+ */
+export function withWritingTools(matcher: string, tools: readonly string[]): string {
+  return tools.length === 0 ? matcher : toolsMatcher([...matcher.split('|'), ...tools]);
+}
+
 /** The event Claude Code runs before a tool call, the only one of the two where a hook can refuse the call. */
 const BEFORE = 'PreToolUse';
 /** The event after a call that succeeded, where a hook can only tell the model what it wrote. */
@@ -333,9 +358,9 @@ const PATTERN_BUDGET = 100;
  * cannot be told. The shape of a pattern does not say which will: groups in
  * a row backtrack as nested ones do.
  */
-function patternTools(source: string): readonly string[] | null {
+function patternTools(source: string, tools: readonly string[] = CALLABLE_TOOLS): readonly string[] | null {
   try {
-    const matched: string[] = runInNewContext('tools.filter((tool) => new RegExp(source).test(tool))', { tools: CALLABLE_TOOLS, source }, { timeout: PATTERN_BUDGET });
+    const matched: string[] = runInNewContext('tools.filter((tool) => new RegExp(source).test(tool))', { tools, source }, { timeout: PATTERN_BUDGET });
     return matched;
   } catch {
     return null;
@@ -411,12 +436,18 @@ function answered(event: string, matcher: unknown, hook: Json, pattern: PatternR
  * the run asked its release ({@link matchingUnder}): a line that
  * release starts for no write is no guard, and init's own is written beside
  * it.
+ *
+ * `tools` are those `writingTools` names: the matcher of a group init
+ * writes starts the hook for them as well ({@link withWritingTools}). A line
+ * that guards already is kept as it stands, and `doctor` says what to add
+ * to it ({@link describeUnguarded}).
  */
 export function mergeClaudeSettings(
   current: Json,
   isHook: (words: readonly string[]) => boolean = () => false,
   pattern: PatternReader = patternReader(),
   matching: Matching = TODAY,
+  tools: readonly string[] = [],
 ): Json | null {
   const hooks = isObject(current['hooks']) ? current['hooks'] : {};
   const theirs = harnessEntries(current).some((entry) => !isGuard(entry.hook) && !isReleasedGuard(entry.hook) && isHook(entry.words) && isStarted(toolsOf(entry, pattern, matching)));
@@ -429,7 +460,7 @@ export function mergeClaudeSettings(
     const groups = before.map((group) => upgraded(group, isReleasedGuard));
     const replaced = groups.some((group, index) => group !== before[index]);
     const present = harnessEntries({ hooks: { [event]: groups } }).some((entry) => isGuard(entry.hook) && isStarted(toolsOf(entry, pattern, matching)));
-    if (!present) groups.push({ matcher: HOOK_MATCHER, hooks: [{ ...GUARD_HOOK, args: [...GUARD_ARGS] }] });
+    if (!present) groups.push({ matcher: withWritingTools(HOOK_MATCHER, tools), hooks: [{ ...GUARD_HOOK, args: [...GUARD_ARGS] }] });
     if (replaced || !present) {
       next[event] = groups;
       changed = true;
@@ -663,6 +694,9 @@ export function mergeMcp(current: Json): Json | null {
  */
 const PROJECT_SCRIPT = 'node_modules/@spec-family/spec-harness/bin/spec-harness.js';
 
+/** The tools Codex's group is started before (CODEX_GROUP). */
+const CODEX_MATCHER = 'apply_patch|Bash|Edit|Write';
+
 /**
  * Codex's PreToolUse group, as its hooks reference has an entry
  * (learn.chatgpt.com/docs/hooks, read 2026-11-12): `command` is one string,
@@ -677,7 +711,7 @@ const PROJECT_SCRIPT = 'node_modules/@spec-family/spec-harness/bin/spec-harness.
  * the tool when the hook runs past its timeout.
  */
 export const CODEX_GROUP: Readonly<Json> = Object.freeze({
-  matcher: 'apply_patch|Bash|Edit|Write',
+  matcher: CODEX_MATCHER,
   hooks: [
     {
       type: 'command',
@@ -687,6 +721,16 @@ export const CODEX_GROUP: Readonly<Json> = Object.freeze({
     },
   ],
 });
+
+/**
+ * Codex's group with the tools `writingTools` names added to its matcher,
+ * which Codex's hooks reference (read 2026-12-06) has as "a regex string"
+ * applied to the tool's name ({@link withWritingTools}); {@link CODEX_GROUP}
+ * where it names none.
+ */
+export function codexGroup(tools: readonly string[]): Readonly<Json> {
+  return { ...CODEX_GROUP, matcher: withWritingTools(CODEX_MATCHER, tools) };
+}
 
 /** Whether an entry of Codex's runs `hook codex`, by the words on its command. */
 function runsCodexHook(entry: unknown): boolean {
@@ -698,9 +742,10 @@ function runsCodexHook(entry: unknown): boolean {
  * A project's `.codex/hooks.json` with the guard's group added under
  * PreToolUse; `null` where a group there runs `hook codex` already; and
  * `'unread'` where `hooks` or its `PreToolUse` is in a shape Codex's
- * reference does not give, which init leaves to the person.
+ * reference does not give, which init leaves to the person. The group's
+ * matcher names `tools`, those `writingTools` names, as well.
  */
-export function mergeCodexHooks(current: Json): Json | null | 'unread' {
+export function mergeCodexHooks(current: Json, tools: readonly string[] = []): Json | null | 'unread' {
   const hooks = current['hooks'] ?? {};
   if (!isObject(hooks) || Array.isArray(hooks)) return 'unread';
   const before = hooks['PreToolUse'] ?? [];
@@ -710,7 +755,7 @@ export function mergeCodexHooks(current: Json): Json | null | 'unread' {
     return Array.isArray(entries) && entries.some(runsCodexHook);
   });
   if (runs) return null;
-  return { ...current, hooks: { ...hooks, PreToolUse: [...before, CODEX_GROUP] } };
+  return { ...current, hooks: { ...hooks, PreToolUse: [...before, codexGroup(tools)] } };
 }
 
 /**
@@ -1036,6 +1081,88 @@ function harnessEntries(settings: unknown): HarnessEntry[] {
 /** Whether Claude Code starts a line for a write, by the tools it is waited on for: one whose tools cannot be told is taken as started. */
 export function isStarted(tools: readonly string[] | null): boolean {
   return tools === null || tools.length > 0;
+}
+
+/** What reads a matcher that is a pattern for some tools: those of them it matches, or `null` where that cannot be told ({@link patternTools}). */
+export type ToolsPattern = (source: string, tools: readonly string[]) => readonly string[] | null;
+
+/**
+ * Those of `tools` that an entry's matcher has Claude Code start it for, as
+ * {@link matchedTools} reads a matcher for Claude Code's own: a pattern's
+ * matches, and the names a matcher of names lists, as a release from
+ * {@link HYPHEN_SINCE} on reads them, since what an older one does with a
+ * comma or a hyphen is said of the line already ({@link saidOfMatcher}).
+ * `null` for every tool, where the matcher is left out, empty or `*`, and
+ * where what it lets through cannot be told, which counts as every tool. An
+ * array is no matcher here: the file it stands in under `PreToolUse` has no
+ * hook loaded ({@link arrayMatcher}).
+ */
+function startedTools(matcher: unknown, tools: readonly string[], pattern: PatternReader): readonly string[] | null {
+  if (typeof matcher !== 'string' || matcher === '' || matcher === '*') return null;
+  if (!NAMES.test(matcher)) return pattern(matcher);
+  const names = matcher.split(/[|,]/).map((name) => name.trim());
+  return tools.filter((tool) => names.includes(tool));
+}
+
+/**
+ * Those of `tools`, the tools `writingTools` names (config.ts), that no line
+ * of the guard is started for before a call: no entry under `PreToolUse`,
+ * not in the background, of a line that runs the hook in a file whose hooks
+ * Claude Code loads, whose script is there where `scripts` says where to
+ * look, and that the hook reads as one that checks a write or holds it, has
+ * a matcher that lets the tool through. An `if`, or a matcher that cannot
+ * be told, is taken to let every one through, as a line whose writes cannot
+ * be told is taken as started ({@link isStarted}). `read` is the hook's own
+ * reading of the words it is handed, as for {@link reportHooks}. A line
+ * started for such tools alone counts, which `doctor` says waits before no
+ * write by Claude Code's own (ADR-0005, amended 2026-12-06).
+ *
+ * A pattern is read once in a call, however many entries stand under it,
+ * as {@link patternReader} reads one for Claude Code's own tools, and none
+ * is read where there is no tool to look for: a reading can cost its whole
+ * budget, and `doctor` makes this call where the configuration names none.
+ */
+export function unguardedTools(
+  sources: readonly ClaudeSettings[],
+  project: string,
+  read: (words: readonly string[]) => HookLine | null,
+  tools: readonly string[],
+  scripts: ScriptPlaces | null = null,
+  pattern: ToolsPattern = patternTools,
+): string[] {
+  if (tools.length === 0) return [];
+  const reading = patternReader((source) => pattern(source, tools));
+  const started = new Set<string>();
+  for (const { settings } of sources) {
+    if (arrayMatcher(settings) !== null) continue;
+    for (const entry of harnessEntries(settings)) {
+      if (entry.event !== BEFORE || inBackground(entry.hook)) continue;
+      const handed = read(handedWords(entry.words, project));
+      if (handed === null || handed.state === 'off') continue;
+      if (scripts !== null && scriptOf(entry.launcher, scripts)?.state === 'absent') continue;
+      const matched = entry.hook['if'] === undefined ? startedTools(entry.matcher, tools, reading) : null;
+      for (const tool of matched ?? tools) started.add(tool);
+    }
+  }
+  return tools.filter((tool) => !started.has(tool));
+}
+
+/**
+ * What `doctor` says of a tool `writingTools` names that no line of the
+ * guard is started for: where a line of the project's settings is started
+ * for a write, init keeps it as it stands, and the name is added to its
+ * matcher by hand; where the plugin is on, its lines are started for Claude
+ * Code's own tools alone, and init writes none beside them, so a line for
+ * the tool alone is added; and anywhere else init writes its own lines,
+ * whose matcher names it ({@link mergeClaudeSettings}).
+ */
+export function describeUnguarded(tool: string, wiring: Pick<ClaudeCodeWiring, 'plugin' | 'hooks'>): string {
+  const said = `writingTools names ${tool}, which no line of the guard is started for`;
+  if (wiring.hooks.includes(PROJECT_SETTINGS)) return `${said}: add it to the matcher of the line in ${PROJECT_SETTINGS}, which init keeps as it stands`;
+  if (wiring.plugin !== null) {
+    return `${said}: the plugin's lines are started for Claude Code's own tools alone, so add ${JSON.stringify({ matcher: toolsMatcher([tool]), hooks: [GUARD_HOOK] })} under "PreToolUse" and "PostToolUse" in ${PROJECT_SETTINGS}`;
+  }
+  return `${said}: spec-harness init --write adds it`;
 }
 
 /** The parts of the earlier scope's script, which a path ends in wherever it has it from. */
@@ -1838,6 +1965,8 @@ export interface ClaudeCodeWiring {
    * `null`: init writes none there while it stands ({@link arrayMatcher}).
    */
   readonly unloaded: ArrayMatcher | null;
+  /** The tools `writingTools` names that no line of the guard in the settings files is started for before a call ({@link unguardedTools}). */
+  readonly unguarded: readonly string[];
 }
 
 export type WiringState = 'plugin' | 'init' | 'both' | 'none';

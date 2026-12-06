@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { blobAt } from '../../src/git.js';
 import type { Decision } from '../../src/guard.js';
+import { checkPaths } from '../../src/round.js';
 import type { EscalationRequest } from '../../src/rulings.js';
 import { tools } from '../../src/server.js';
 import type { Finding } from '../../src/types.js';
@@ -265,6 +266,34 @@ describe('rule', () => {
     expect(listed.waiting.map((request) => request.id)).toEqual(['E-001-1', 'E-001-2', 'E-001-3']);
   });
 
+  it('rules on a request kept under another name than its id, where no file of its id is there to retire', async () => {
+    const repo = round();
+    await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], repo.root);
+    const directory = join(repo.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'spec-harness', 'escalations');
+    renameSync(join(directory, 'E-001-1.json'), join(directory, 'kept.json'));
+    const result = await cli(['rule', 'E-001-1', '--deny', '--note', 'Keep the schema.'], repo.root);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(repo.read(BRIEF_FILE)).toContain('| R-001-1 | `src/db/schema.ts` | deny | Keep the schema. |\n');
+  });
+
+  it('keeps no copy of the allowed signers, and reads none, for rulings that allow nothing', async () => {
+    const repo = round({ '.github/allowed_signers': 't@example.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQUDZWhs8k/cvAw9yvIZ8xSV4FzrRbRUQ1o4rqxa1w\n' });
+    await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], repo.root);
+    await cli(['rule', 'E-001-1', '--deny', '--note', 'Keep the schema.'], repo.root);
+    repo.commit('ruling R-001-1: deny');
+    expect(await rulings(repo)).toMatchObject({ code: 0, verified: [], unverified: [] });
+    expect(existsSync(join(repo.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'spec-harness', 'signers'))).toBe(false);
+  });
+
+  it('reads no ruling, and no brief, for a write the brief does not protect', async () => {
+    const repo = round();
+    const workspace = await openWorkspace(parseOptions(['guard']), { stdout: { write: () => true }, stderr: { write: () => true }, env: {}, cwd: repo.root });
+    const row = (await workspace.siblings.briefs()).find((candidate) => candidate.id === '001')!;
+    const unread = (): Promise<never> => Promise.reject(new Error('the rulings were read'));
+    const decisions = await checkPaths(workspace, row, undefined, ['src/auth/a.ts'], repo.root, unread, undefined);
+    expect(decisions.map((d) => [d.path, d.verdict, d.reason])).toEqual([['src/auth/a.ts', 'allow', 'in-scope']]);
+  });
+
   it('allows nothing by a row in a brief git does not track yet', async () => {
     const repo = round({ '.github/allowed_signers': 'someone@example.com namespaces="git" ssh-ed25519 AAAA\n' });
     repo.write(
@@ -313,6 +342,8 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     expect(state.verified).toEqual([]);
     expect(state.unverified).toEqual([{ id: 'R-001-1', reason: 'its row is not committed' }]);
     expect(await decision(repo, 'src/db/schema.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
+    // The copy verify-commit reads the signers from, kept under git's directory.
+    expect(readdirSync(join(repo.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'spec-harness', 'signers'))).toHaveLength(1);
   });
 
   describe('once a person signs the commit', () => {
