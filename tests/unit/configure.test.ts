@@ -149,8 +149,8 @@ describe('the file an exports target names for an import, as Node resolves it', 
  * word where it is not, byte for byte (ADR-0012, amended 2026-12-06).
  */
 const PASS = {
-  bash: `if [ -f .github/hooks/spec-harness.json ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.github/hooks/spec-harness.json" ]; }; then exit 0; fi; echo 'spec-harness: Copilot has no guard here; run \`npx --no-install spec-harness init --write\` (or add .github/hooks/spec-harness.json)' >&2; exit 2`,
-  powershell: `if ((Test-Path -LiteralPath '.github/hooks/spec-harness.json') -or (($r = git rev-parse --show-toplevel 2>$null) -and (Test-Path -LiteralPath "$r/.github/hooks/spec-harness.json"))) { exit 0 }; [Console]::Error.WriteLine('spec-harness: Copilot has no guard here; run \`npx --no-install spec-harness init --write\` (or add .github/hooks/spec-harness.json)'); exit 2`,
+  bash: `if [ -f .github/hooks/spec-harness.json ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.github/hooks/spec-harness.json" ]; }; then exit 0; fi; echo 'spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)' >&2; exit 2`,
+  powershell: `if ((Test-Path -LiteralPath '.github/hooks/spec-harness.json') -or (($r = git rev-parse --show-toplevel 2>$null) -and (Test-Path -LiteralPath "$r/.github/hooks/spec-harness.json"))) { exit 0 }; [Console]::Error.WriteLine('spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)'); exit 2`,
 };
 const HOOK = { type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], ...PASS, timeout: 60 };
 const GUARD = { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [HOOK] };

@@ -84,7 +84,7 @@ const GUARD_ARGS: readonly string[] = Object.freeze([`${PROJECT_DIR}/${BIN}`, 'h
 /** Where init writes Copilot's hooks, beside any others a repository keeps there. */
 export const COPILOT_HOOKS_FILE = '.github/hooks/spec-harness.json';
 /** What Copilot is told where it runs init's line in Claude Code's settings and has no guard of its own. */
-const COPILOT_UNGUARDED = `spec-harness: Copilot has no guard here; run \`npx --no-install spec-harness init --write\` (or add ${COPILOT_HOOKS_FILE})`;
+const COPILOT_UNGUARDED = `spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add ${COPILOT_HOOKS_FILE})`;
 
 /**
  * What GitHub Copilot's CLI runs of an entry in Claude Code's project

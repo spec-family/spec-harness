@@ -793,7 +793,7 @@ had been held: a guard that failed closed failed open, where the harness
 holds by default everywhere else (`protectHarness` `deny`). So each key
 looks for that file first, and exits 0 only where it is there. Where it is
 not, the line writes one line to standard error, "spec-harness: Copilot has
-no guard here; run `npx --no-install spec-harness init --write` (or add
+no guard here; run `npx --no-install @spec-family/spec-harness init --write` (or add
 .github/hooks/spec-harness.json)", and exits 2, which Copilot's hooks
 reference (read 2026-12-06) gives as a refusal of the tool call under
 `preToolUse`, as any exit but 0 is: Copilot holds the edit as it did up to

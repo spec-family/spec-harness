@@ -237,7 +237,7 @@ describe('init', () => {
   });
 
   it('has GitHub Copilot pass over init\'s line where its own guard is there, found from any directory of the work tree, and hold the edit with a word where it is not (ADR-0012, amended 2026-12-06)', () => {
-    const UNGUARDED = 'spec-harness: Copilot has no guard here; run `npx --no-install spec-harness init --write` (or add .github/hooks/spec-harness.json)\n';
+    const UNGUARDED = 'spec-harness: Copilot has no guard here; run `npx --no-install @spec-family/spec-harness init --write` (or add .github/hooks/spec-harness.json)\n';
     const runs = (program: string): boolean => spawnSync(program, program === 'bash' ? ['-c', 'exit 0'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { stdio: 'ignore' }).status === 0;
     // Copilot runs bash where it is not Windows, and a bash on Windows may be WSL's.
     const shells = [...(process.platform !== 'win32' && runs('bash') ? ['bash'] : []), ...['pwsh', ...(process.platform === 'win32' ? ['powershell'] : [])].filter(runs)];
