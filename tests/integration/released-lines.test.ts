@@ -505,7 +505,7 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
   const UNPASSED = {
     ...RELEASED,
     copilot:
-      '"hook claude" in .claude/settings.json: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line, so that hook copilot guards its edits',
+      '"hook claude" in .claude/settings.json: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line where .github/hooks/spec-harness.json is there, so that hook copilot guards its edits',
   };
   const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, '/the/project', () => false);
 

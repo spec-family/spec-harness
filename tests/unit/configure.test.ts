@@ -147,8 +147,15 @@ describe('the file an exports target names for an import, as Node resolves it', 
     expect(exportedFile({ import: 'a.mjs', default: './a.js' })).toBeNull();
   });
 });
-/** What has GitHub Copilot, which reads Claude Code's project settings, pass over init's line. */
-const PASS = { bash: 'exit 0', powershell: 'exit 0' };
+/**
+ * What has GitHub Copilot, which reads Claude Code's project settings, pass
+ * over init's line where its own guard is there, and hold the edit with a
+ * word where it is not, byte for byte (ADR-0012, amended 2026-12-06).
+ */
+const PASS = {
+  bash: `if [ -f .github/hooks/spec-harness.json ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.github/hooks/spec-harness.json" ]; }; then exit 0; fi; echo 'spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)' >&2; exit 2`,
+  powershell: `if ((Test-Path -LiteralPath '.github/hooks/spec-harness.json') -or (($r = git rev-parse --show-toplevel 2>$null) -and (Test-Path -LiteralPath "$r/.github/hooks/spec-harness.json"))) { exit 0 }; [Console]::Error.WriteLine('spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)'); exit 2`,
+};
 const HOOK = { type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], ...PASS, timeout: 60 };
 const GUARD = { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [HOOK] };
 const LEGACY = 'npx --no-install spec-harness hook claude';
@@ -309,9 +316,9 @@ describe('Claude Code settings', () => {
     expect(HOOK).not.toHaveProperty('onFailure');
   });
 
-  it('writes what has GitHub Copilot pass over its line, bash and powershell "exit 0", beside command and args, which Claude Code runs', () => {
-    expect(GUARD_HOOK).toEqual({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], bash: 'exit 0', powershell: 'exit 0', timeout: 60 });
-    expect(TURN_HOOK).toMatchObject({ bash: 'exit 0', powershell: 'exit 0', async: true });
+  it('writes what has GitHub Copilot pass over its line where its own guard is there, bash and powershell, beside command and args, which Claude Code runs', () => {
+    expect(GUARD_HOOK).toEqual({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], ...PASS, timeout: 60 });
+    expect(TURN_HOOK).toMatchObject({ ...PASS, async: true });
   });
 
   it('gives the keys to init\'s own entries an earlier release wrote, under every event it writes one under, and to no other', () => {
@@ -1526,15 +1533,18 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
   const DIRECTORIES = [PROJECT, `${PROJECT}/packages/app`];
   /** The hook's own reading, in a session started at the project. */
   const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, PROJECT, (path) => DIRECTORIES.includes(path));
-  const reported = (hooks: unknown, file = FILE) => reportHooks([{ file, settings: hooks }], PROJECT, read);
+  const reported = (hooks: unknown, file = FILE, copilotHere?: boolean) => reportHooks([{ file, settings: hooks }], PROJECT, read, undefined, undefined, undefined, undefined, copilotHere);
 
   it('says of init\'s entry without the keys, in a file GitHub Copilot reads, that Copilot holds every edit by it, and nothing of one with them', () => {
     const { bash: _bash, powershell: _powershell, ...released } = HOOK;
     const old = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [released] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [released] }] } };
     const said = (file: string) =>
-      `"hook claude" in ${file}: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line, so that hook copilot guards its edits`;
+      `"hook claude" in ${file}: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line where .github/hooks/spec-harness.json is there, so that hook copilot guards its edits`;
     expect(reported(old)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
     expect(reported(old, '.claude/settings.local.json')[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.local.json') });
+    // One entry of the line without them is one Copilot runs as node alone, whatever the others carry.
+    const half = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [HOOK] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [released] }] } };
+    expect(reported(half)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
     // Copilot reads no settings of the person's home directory.
     expect(reported(old, '~/.claude/settings.json')[0]).toMatchObject({ copilot: null });
     expect(reported({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD] } })[0]).toMatchObject({ copilot: null });
@@ -1543,6 +1553,30 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
     expect(reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [theirs] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [theirs] }] } })[0]).toMatchObject({ copilot: null });
     const more = { ...released, args: [...HOOK.args, '--brief', '001'] };
     expect(reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [more] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [more] }] } })[0]).toMatchObject({ copilot: null });
+    // Without Copilot's own guard as well, the entry without the keys is said as before.
+    expect(reported(old, FILE, false)[0]).toMatchObject({ copilot: said('.claude/settings.json') });
+  });
+
+  it('says of init\'s entry with the keys, where Copilot has no guard of its own, that Copilot holds every edit until it is there (ADR-0012, amended 2026-12-06)', () => {
+    const both = (pre: unknown, post: unknown = pre) => ({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [pre] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [post] }] } });
+    const said = (file: string) =>
+      `"hook claude" in ${file}: GitHub Copilot, which reads this file, holds every edit until .github/hooks/spec-harness.json is there, its own guard: spec-harness init --write writes it where .github/hooks is a directory`;
+    expect(reported(both(HOOK), FILE, false)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
+    expect(reported(both(HOOK), '.claude/settings.local.json', false)[0]).toMatchObject({ copilot: said('.claude/settings.local.json') });
+    // One entry of the line with init's keys is enough, whatever the person put on the other.
+    const { bash: _bash, powershell: _powershell, ...released } = HOOK;
+    const theirs = { ...released, bash: 'node x' };
+    expect(reported(both(HOOK, theirs), FILE, false)[0]).toMatchObject({ copilot: said('.claude/settings.json') });
+    // With the file there, or in a file Copilot does not read, nothing is said.
+    expect(reported(both(HOOK), FILE, true)[0]).toMatchObject({ copilot: null });
+    expect(reported(both(HOOK))[0]).toMatchObject({ copilot: null });
+    expect(reported(both(HOOK), '~/.claude/settings.json', false)[0]).toMatchObject({ copilot: null });
+    // Keys of the person's, one of init's alone, or init's keys on a line with more on it, are the person's.
+    expect(reported(both(theirs), FILE, false)[0]).toMatchObject({ copilot: null });
+    expect(reported(both({ ...released, bash: PASS.bash }), FILE, false)[0]).toMatchObject({ copilot: null });
+    expect(reported(both({ ...released, powershell: PASS.powershell }), FILE, false)[0]).toMatchObject({ copilot: null });
+    const more = { ...HOOK, args: [...HOOK.args, '--brief', '001'] };
+    expect(reported(both(more), FILE, false)[0]).toMatchObject({ copilot: null });
   });
   const OFF = "so the guard is off and no write is checked; mend it in Claude Code's settings, where init writes \"hook claude\" and nothing after it";
   const NO_ROOT = "so the guard is off and no write is checked; give the hook's line a directory that exists, or leave --root out for the project Claude Code names";
