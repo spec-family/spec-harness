@@ -93,11 +93,12 @@ describe('hook claude', () => {
   });
 
   it("says to the person that another agent's write is not checked, and holds nothing for it (ADR-0012)", async () => {
-    const said = (agent: string) => `${JSON.stringify({ systemMessage: `spec-harness: the hook input is not one hook claude checks: ${agent}; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked` })}\n`;
+    const said = (agent: string, hook: string) =>
+      `${JSON.stringify({ systemMessage: `spec-harness: the hook input is not one hook claude checks: ${agent}; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked: ${hook}, checks that agent's, and spec-harness init --write writes it where the directory is` })}\n`;
     const protectedFile = join(repo.root, 'src', 'db', 'schema.ts');
-    expect(await claude(JSON.stringify({ cursor_version: '1.7.2', hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: protectedFile } }))).toEqual({ code: 0, stdout: said("it carries cursor_version, as Cursor's does"), stderr: '' });
-    expect(await claude(JSON.stringify({ toolName: 'edit', toolArgs: JSON.stringify({ path: protectedFile }), cwd: repo.root }))).toEqual({ code: 0, stdout: said("it carries toolName, as GitHub Copilot's does"), stderr: '' });
-    expect(await claude(hookInput('PreToolUse', 'apply_patch', { command: ['*** Begin Patch', '*** Update File: src/db/schema.ts', '*** End Patch', ''].join('\n') }))).toEqual({ code: 0, stdout: said("its tool apply_patch carries a patch, as Codex's apply_patch does"), stderr: '' });
+    expect(await claude(JSON.stringify({ cursor_version: '1.7.2', hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: protectedFile } }))).toEqual({ code: 0, stdout: said("it carries cursor_version, as Cursor's does", 'hook cursor, from .cursor/hooks.json'), stderr: '' });
+    expect(await claude(JSON.stringify({ toolName: 'edit', toolArgs: JSON.stringify({ path: protectedFile }), cwd: repo.root }))).toEqual({ code: 0, stdout: said("it carries toolName, as GitHub Copilot's does", 'hook copilot, from .github/hooks/spec-harness.json'), stderr: '' });
+    expect(await claude(hookInput('PreToolUse', 'apply_patch', { command: ['*** Begin Patch', '*** Update File: src/db/schema.ts', '*** End Patch', ''].join('\n') }))).toEqual({ code: 0, stdout: said("its tool apply_patch carries a patch, as Codex's apply_patch does", 'hook codex, from .codex/hooks.json'), stderr: '' });
   });
 
   it('holds every write but one to the brief, where spec-brief says it cannot read the brief whole, and says so as the session starts', async () => {
@@ -180,6 +181,36 @@ describe('hook claude', () => {
     const asking = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { outOfScope: 'ask' });
     asking.git('checkout', '-q', '-b', 'brief/001-rotate');
     expect(JSON.parse((await copilot(ask('create', { path: 'README.md' }, asking.root), asking.root)).stdout).permissionDecision).toBe('ask');
+  });
+
+  it('answers Cursor, Gemini CLI and Devin before a write, by the same decision, each in its own words, and refuses where the guard would ask (ADR-0012, amended 2026-12-05)', async () => {
+    const schema = join(repo.root, 'src', 'db', 'schema.ts');
+    const why =
+      'spec-harness: brief 001 does not empower this round to change src/db/schema.ts (protectedFiles: src/db/**). Next: if the round cannot be done without it, stop and ask for a ruling: spec-harness escalate --path <file> --reason <why>, or the request_escalation tool.';
+    const questions = {
+      cursor: (path: string, cwd = repo.root) => JSON.stringify({ conversation_id: 'c', cursor_version: '1.7', hook_event_name: 'preToolUse', cwd, tool_name: 'Write', tool_input: { file_path: path } }),
+      gemini: (path: string, cwd = repo.root) => JSON.stringify({ session_id: 's', hook_event_name: 'BeforeTool', cwd, tool_name: 'replace', tool_input: { file_path: path } }),
+      devin: (path: string, cwd = repo.root) => JSON.stringify({ session_id: 's', prompt_id: 'p', hook_event_name: 'PreToolUse', cwd, tool_name: 'edit', tool_input: { file_path: path } }),
+    };
+    const refusals = {
+      cursor: (reason: string) => ({ permission: 'deny', user_message: reason, agent_message: reason }),
+      gemini: (reason: string) => ({ decision: 'deny', reason }),
+      devin: (reason: string) => ({ decision: 'block', reason }),
+    };
+    const asking = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { outOfScope: 'ask' });
+    asking.git('checkout', '-q', '-b', 'brief/001-rotate');
+    for (const agent of ['cursor', 'gemini', 'devin'] as const) {
+      const run = (stdin: string, root = repo.root) => cli(['hook', agent], root, { stdin, env: {} });
+      const refused = await run(questions[agent](schema));
+      expect(refused.code, agent).toBe(0);
+      expect(JSON.parse(refused.stdout), agent).toEqual(refusals[agent](why));
+      expect(await run(questions[agent]('src/auth/b.ts')), agent).toEqual({ code: 0, stdout: '', stderr: '' });
+      const held = await run('not json');
+      expect(held.code, agent).toBe(0);
+      expect(JSON.stringify(JSON.parse(held.stdout)), agent).toContain('the hook input is not JSON, so this write is held');
+      const asked = JSON.stringify(JSON.parse((await run(questions[agent]('README.md', asking.root), asking.root)).stdout));
+      expect(asked, agent).toContain("this write is the person's to decide");
+    }
   });
 
   describe('hook codex and hook copilot, where the write is not decided as the brief says (ADR-0012)', () => {
@@ -469,8 +500,8 @@ describe('hook git', () => {
     });
   });
 
-  it('answers only claude, codex, copilot and git', async () => {
-    expect(await cli(['hook'], repo.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: hook takes "claude", "codex", "copilot" or "git"\n' });
-    expect((await cli(['hook', 'cursor'], repo.root)).code).toBe(2);
+  it('answers only claude, codex, copilot, cursor, gemini, devin and git', async () => {
+    expect(await cli(['hook'], repo.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: hook takes "claude", "codex", "copilot", "cursor", "gemini", "devin" or "git"\n' });
+    for (const word of ['antigravity', 'constructor']) expect((await cli(['hook', word], repo.root)).code, word).toBe(2);
   });
 });

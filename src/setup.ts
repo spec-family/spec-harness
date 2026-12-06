@@ -53,6 +53,8 @@ import {
   TURN_HOOK,
   mergeMcp,
   mergeCodexHooks,
+  mergeAgentHooks,
+  AGENT_HOOKS,
   CODEX_GROUP,
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
@@ -474,6 +476,26 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       steps.push({ file: COPILOT_HOOKS_FILE, action: 'keep', detail: 'Copilot runs the guard, hook copilot' });
     } else {
       steps.push({ file: COPILOT_HOOKS_FILE, action: 'advise', detail: `holds what init did not write; make it ${JSON.stringify(COPILOT_HOOKS)}, or keep the guard's entry in a file of its own there` });
+    }
+  }
+
+  // Cursor's, Gemini CLI's and Devin's, the same way: where the repository
+  // keeps the agent's directory, and none made (ADR-0012, amended 2026-12-05).
+  for (const agent of AGENT_HOOKS) {
+    if (!isDirectory(join(root, agent.directory))) continue;
+    const agentFile = join(root, ...agent.file.split('/'));
+    const current = await readJson(agentFile);
+    const merged = current === 'unreadable' ? 'unread' : mergeAgentHooks(current ?? {}, agent);
+    const where = agent.under === null ? `"${agent.event}"` : `"${agent.under}"."${agent.event}"`;
+    if (merged === 'unread') steps.push({ file: agent.file, action: 'advise', detail: `${current === 'unreadable' ? 'cannot be read as JSON' : `it is not in the shape ${agent.name} reads`}; add ${JSON.stringify(agent.item)} under ${where} by hand` });
+    else if (merged === null) steps.push({ file: agent.file, action: 'keep', detail: `${agent.name} runs the guard, hook ${agent.agent}` });
+    else {
+      steps.push({
+        file: agent.file,
+        action: current === null ? 'create' : 'update',
+        detail: `${agent.name} runs the guard before it writes a file, hook ${agent.agent}`,
+        apply: () => writeAtomic(agentFile, stringify(merged)),
+      });
     }
   }
 

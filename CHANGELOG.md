@@ -81,6 +81,19 @@ cannot turn a run red. The family's policy is
 
 ### Added
 
+- **`hook cursor`, `hook gemini` and `hook devin`** guard the writes of
+  Cursor, Gemini CLI and Devin, each answered in its own language, as
+  `hook codex` and `hook copilot` guard Codex's and Copilot's. `init`
+  writes `.cursor/hooks.json`, `.gemini/settings.json` or
+  `.devin/hooks.v1.json` where the repository keeps the agent's directory,
+  and `doctor` notes one whose file runs no hook of the guard's;
+  `--format json` gains `agents[]`. Where the guard would ask, the write
+  is refused, since none of the three asks through a hook; a question the
+  hook cannot read is refused too. `hook claude` now names, for another
+  agent's question, the hook that guards that agent, and knows Devin's.
+  Built from each agent's documentation, not run against any; Cursor's file
+  field is from its forum alone ([guard](docs/reference/guard.md);
+  ADR-0012, amended 2026-12-05).
 - **A ruling can be bound to the content the person approved.** `rule <id>
   --allow --bind` writes a fifth column, `Content`, with the blob git
   would store for each path (`git hash-object --path`), and the audit
