@@ -103,6 +103,14 @@ cannot turn a run red. The family's policy is
   it, rather than fail (ADR-0011, amended 2026-12-06). Development tooling
   only: nothing spec-harness decides or reports changed. Upgrading: nothing
   to do.
+- **The mutation gate's scripts follow spec-core 9eaf687.** A full run
+  can hold a worker's crash where a baseline of schemaVersion 2 records
+  the mutant as a crash or a Timeout of the clock, and the baseline it
+  writes records each entry's kind. `mutation-baseline.json` stays at
+  schemaVersion 1, which reads as before, until a full run records it
+  again. The vendored Markdown scanner changed in comments only.
+  Development tooling only: nothing spec-harness decides or reports changed.
+  Upgrading: nothing to do.
 
 ### Added
 
