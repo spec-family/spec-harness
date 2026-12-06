@@ -12,7 +12,7 @@ import { BaseSequencer, type Reporter, type TestModule, type TestSpecification }
  * pattern, and stops a run at its first failure. Vitest 5 counts either run as
  * partial, and from a partial run its cache takes a failure and keeps it until
  * a run of the whole file passes; it also reads back what the other workers
- * write to the same cache file. So in a sweep a file that killed one mutant,
+ * write to the same cache file. So in a run a file that killed one mutant,
  * in any worker, stayed failed for every mutant after it, and the order lost
  * the file that killed the last mutant (spec-core's ADR-0008, amended
  * 2026-11-08). So the order keeps its own record, by vitest 4's rule: a file
@@ -21,7 +21,7 @@ import { BaseSequencer, type Reporter, type TestModule, type TestSpecification }
  * calls the sequencer and the reporters in the one process that drives the
  * worker, so the record lives in that process's memory.
  *
- * And the workers of one sweep share it, as they shared vitest 4's cache: a
+ * And the workers of one run share it, as they shared vitest 4's cache: a
  * worker reads the file `recordFile` names once, when it loads this file, and
  * writes its record there whole after each run. Vitest 4 read its cache file
  * when a process started, and every worker rewrote it after each run, so a
@@ -32,8 +32,8 @@ import { BaseSequencer, type Reporter, type TestModule, type TestSpecification }
  * kills with the record in memory alone (its ADR-0007, 2026-11-12). A worker
  * reads the file once and no more: a record read back before each sort would
  * be vitest 5's cache again, a file failed for every worker once it failed in
- * one. The core sweep's suite takes the record from here, and shares it the
- * same way: a sandbox is one sweep's.
+ * one. Each shard of a mutation run has a sandbox of its own, and so a record
+ * of its own.
  *
  * The times stay the cache's, on vitest 5 the dry run's, of each whole file,
  * where vitest 4 took each run's, narrowed or stopped. A record of each run's
@@ -42,15 +42,15 @@ import { BaseSequencer, type Reporter, type TestModule, type TestSpecification }
  */
 const failedLast = new Map<string, boolean>();
 
-/** The file the workers of a sweep share the record through, in the folder each runs in. */
+/** The file the workers of a run share the record through, in the folder each runs in. */
 export const RECORD_FILE = '.vitest-order-record.json';
 
 /**
  * Where a process keeps the record beside its memory: in the folder it runs
  * in where it is one of Stryker's workers, and nowhere otherwise. Stryker
  * names each worker in its environment (`STRYKER_MUTATOR_WORKER`) and runs
- * it in the sweep's sandbox, where its vitest runner writes its own setup
- * file too. So the file is one sweep's, whose workers name the test files by
+ * it in the shard's sandbox, where its vitest runner writes its own setup
+ * file too. So the file is one shard's, whose workers name the test files by
  * the same paths, and it goes with the sandbox. A process that is not a
  * worker, `npm test` or a test that loads this file, reads and writes none.
  */
@@ -61,7 +61,7 @@ export function recordFile(env: Readonly<Record<string, string | undefined>>, cw
 /**
  * The record a file holds: its entries whose verdict is `true` or `false`,
  * and none from a file that is missing, unreadable or not an object. A
- * worker that finds nothing begins as the first workers of a sweep do.
+ * worker that finds nothing begins as the first workers of a run do.
  */
 export function readRecord(file: string): Map<string, boolean> {
   try {
@@ -132,9 +132,6 @@ export const lastRun = {
  * those that have, the smaller first, and has a time from then on. Vitest 5
  * asks its cache by a file's specification and keeps no sizes, reading them
  * from the disk where a file has no time; so does this.
- *
- * The core sweep's suite runs its files in this order too, with the record
- * above (`vitest.core.config.ts`), for the same reasons.
  */
 export class QuickestFirst extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
@@ -152,45 +149,59 @@ export class QuickestFirst extends BaseSequencer {
 }
 
 /**
- * The full mutation sweep's suite: every test but four files, run in
- * Stryker's sandbox, a copy of the repository under `.stryker-tmp/`.
+ * The mutation suite: every test but four files, run in Stryker's sandbox, a
+ * copy of the repository under `.stryker-tmp/`.
  *
  * `tests/source.test.ts` reads the repository as it is on disk, which the
- * sandbox is not: its sources are Stryker's instrumented copies, whose lines
- * are not the ones the core sweep's ranges name, and git lists no file under
- * a directory `.gitignore` leaves out. A test that fails in the initial run
- * stops the sweep before its first mutant. CI runs the file on every change,
- * and what it asks of the code, the unit suite asks as well.
+ * sandbox is not: its sources are Stryker's instrumented copies, and git
+ * lists no file under a directory `.gitignore` leaves out. A test that fails
+ * in the dry run stops the run before its first mutant. CI runs the file on
+ * every change, and what it asks of the code, the unit suite asks as well.
  *
- * `tests/mutation-shards.test.ts` tests the script that splits the sweep and
- * merges it back, and the order above. It reaches nothing under `src/`, so it
- * cannot kill a mutant, and every static mutant would run it.
+ * `tests/mutation-order.test.ts` tests the order above. It reaches nothing
+ * under `src/`, so it cannot kill a mutant, and every static mutant would run
+ * it.
  *
- * `tests/mutation-unmeasured.test.ts` tests the script that counts what the
- * sweep does not mutate, and holds the sources on disk to its count. It is
+ * `tests/mutation-gate.test.ts` asks Stryker's instrumenter which sources it
+ * makes a mutant of and reads their comments, of the sandbox's copies too,
+ * and reads the workflows and the scripts under `scripts/`, where no mutant
+ * is.
+ *
+ * `tests/mutation-unmeasured.test.ts` tests the script that counts what
+ * Stryker does not mutate, and holds the sources on disk to its count. It is
  * left out for both reasons: the sandbox's sources are not the ones it
  * counts, and no mutant is under it.
  *
- * `tests/mutation-compare.test.ts` tests the script that names the
- * undetected mutants a sweep has and main's did not. No mutant is under it
- * either.
- *
  * The rest is `vitest.config.ts`'s, for the same processes, less its v8
  * coverage, which Stryker replaces with its own per test, with the order
- * above and with its reporters named; a test holds the two files together.
+ * above, with its reporters named, and with a bound on a test under
+ * Stryker's clock; a test holds the two files together.
  */
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
-    exclude: ['tests/source.test.ts', 'tests/mutation-shards.test.ts', 'tests/mutation-unmeasured.test.ts', 'tests/mutation-compare.test.ts', '**/node_modules/**'],
+    exclude: ['tests/source.test.ts', 'tests/mutation-order.test.ts', 'tests/mutation-gate.test.ts', 'tests/mutation-unmeasured.test.ts', '**/node_modules/**'],
     environment: 'node',
-    testTimeout: 300_000,
-    hookTimeout: 300_000,
+    // Under Stryker's clock (`timeoutMS` in stryker.config.mjs, 20 seconds
+    // over the covering tests' own time), so that a mutant that leaves a test
+    // waiting on something that never comes fails that test, a kill, before
+    // the clock calls it a Timeout, which the gate fails (spec-core's
+    // ADR-0010). The integration tests spawn git and the siblings:
+    // milliseconds a process on the Linux runner the mutation runs on, and
+    // over a second on a Windows workstation with real-time scanning, where
+    // `npm test`'s own bound in vitest.config.ts stays at five minutes.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     sequence: { sequencer: QuickestFirst },
-    // Named, for the reason `vitest.core.config.ts` gives. Each shard is a
-    // step of its own, and none came to GitHub's 1MiB, but each added a
-    // summary a mutant all the same. The other keeps the order's record and
-    // writes nothing.
+    // Named, so that vitest adds none of its own. A suite that names none
+    // gets vitest's github-actions reporter beside the default one on a
+    // runner, and it appends a summary of each run to the step's: one a
+    // mutant, which came to 1,093k over the old core sweep's 6,279 runs on
+    // main's push of bd6a87c. GitHub uploads 1MiB of a step's summary, and
+    // the job ended on an error annotation that the upload was aborted. The
+    // default reporter writes to the worker's output, as it did, which
+    // Stryker shows only for a worker that exits unexpectedly. The other
+    // keeps the order's record and writes nothing.
     reporters: ['default', lastRun],
   },
 });

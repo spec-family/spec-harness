@@ -79,7 +79,7 @@ describe('the workflows and the scripts, under any npm from 10 to 12', () => {
 
   it("install without any dependency's install script, which npm 12 refuses and npm 10 and 11 run unless told", () => {
     const installs = commands.filter(({ text }) => /^npm ci\b/.test(text));
-    expect(installs.length).toBeGreaterThanOrEqual(7);
+    expect(installs.length).toBeGreaterThanOrEqual(5);
     expect(shown(installs.filter(({ text }) => !flagsOf(text).includes('--ignore-scripts')))).toEqual([]);
   });
 
@@ -125,7 +125,7 @@ describe('a contributor, with any npm from 10 to 12', () => {
  * when no terminal is attached. Here that is a worktree before `npm ci`, and
  * the names are other people's: `tsc` on the registry is not the `typescript`
  * package, and `vitest` there is the registry's newest, not the version the
- * lockfile holds and the sweeps were measured on. So
+ * lockfile holds and the mutation runs were measured on. So
  * `.npmrc` has npm fetch nothing for a command, and each line that runs a
  * tool through npx says `--no-install` as well: the reason is then on the
  * line, and the flag holds where the environment says `npm_config_yes=true`,
@@ -198,7 +198,7 @@ describe('a tool run through npx, in a tree that may not have it installed', () 
   const faults = (text: string): Array<string | null> => runsOf(text, 'x').map(faultOf);
 
   it.each([
-    ['          npx stryker run stryker.shard.config.mjs --concurrency 4'],
+    ['          npx stryker run "$SCRIPTS/stryker.mjs" --concurrency "$CONCURRENCY"'],
     ["run('npx', ['tsc', '-p', 'tsconfig.build.json', '--outDir', path.join(WORK, 'base')], { shell: true });"],
     ["execSync(`npx vitest run ${SUITE}`, { stdio: 'pipe' });"],
     ['"docs": "npx typedoc && node scripts/x.mjs"'],
@@ -225,7 +225,7 @@ describe('a tool run through npx, in a tree that may not have it installed', () 
   });
 
   it.each([
-    ['          npx --no-install stryker run stryker.shard.config.mjs --concurrency 4'],
+    ['          npx --no-install stryker run "$SCRIPTS/stryker.mjs" --concurrency "$CONCURRENCY"'],
     ["run('npx', ['--no-install', 'tsc', '-p', 'tsconfig.build.json'], { shell: true });"],
     ["execSync(`npx --no-install vitest run ${SUITE}`, { stdio: 'pipe' });"],
     ['started=$SECONDS; npx --no-install stryker run; echo done'],
@@ -254,9 +254,7 @@ describe('a tool run through npx, in a tree that may not have it installed', () 
   it('is looked for where this repository runs one: the workflows, the scripts and the configuration files', () => {
     // A directory that moved, or a line this file no longer reads, would leave
     // the checks below nothing to fail on.
-    expect(sources.map(([name]) => name)).toEqual(expect.arrayContaining(['ci.yml', 'mutation.yml', 'release.yml', 'package.json "test:mutation"', 'scripts/mutation-shards.mjs', 'stryker.shard.config.mjs']));
-    const found = runs.map(({ where, flags, command }) => [where.split(':')[0], ...flags, command].join(' '));
-    expect(found).toEqual(expect.arrayContaining(['mutation.yml --no-install stryker']));
+    expect(sources.map(([name]) => name)).toEqual(expect.arrayContaining(['ci.yml', 'mutation.yml', 'release.yml', 'package.json "test:mutation"', 'scripts/mutation-unmeasured.mjs', 'stryker.config.mjs']));
   });
 
   it('is one npm stops at, where the command is not installed: `.npmrc` says `yes=false` for every command here', () => {

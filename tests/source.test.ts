@@ -509,35 +509,11 @@ describe('a module that is loaded where it runs', () => {
   });
 });
 
-describe('the core mutation sweep', () => {
-  it('mutates exactly the pure functions of the edge modules it names', () => {
-    // Read as text: the configuration is a module Stryker loads, not one this suite type-checks.
-    const config = text('stryker.core.config.mjs');
-    const ranges = [...config.matchAll(/'(src\/[a-z]+\.ts:\d+-\d+)': '([A-Za-z]+)'/g)].map((match) => [match[1] as string, match[2] as string] as const);
-    expect(ranges.map(([, name]) => name).sort()).toEqual(['parseOptions']);
-    expect(config).toContain('...Object.keys(PURE_RANGES)');
-    for (const [range, name] of ranges) {
-      const match = /^(src\/[a-z]+\.ts):(\d+)-(\d+)$/.exec(range);
-      expect(match, range).not.toBeNull();
-      const [, file, first, last] = match as RegExpExecArray;
-      const lines = text(file as string).split('\n');
-      expect(lines[Number(first) - 1], range).toMatch(new RegExp(`^export function ${name}\\(`));
-      expect(lines[Number(last) - 1], range).toBe('}');
-      expect(lines.slice(Number(first), Number(last) - 1).some((line) => line === '}'), range).toBe(false);
-    }
-  });
-
-  it('mutates only modules that reach no disk, process or git', () => {
-    const config = text('stryker.core.config.mjs');
-    const modules = [...config.matchAll(/^\s*'(src\/[a-z]+\.ts)',$/gm)].map((match) => match[1] as string);
-    expect(modules.length).toBeGreaterThanOrEqual(12);
-    const edges = ['./fs.js', './git.js', './siblings.js', './sandbox.js', './round.js', './workspace.js', './commands.js', './cli.js', './server.js', './setup.js'];
-    const offenders = modules.filter((path) =>
-      importsOf(path).some((specifier) => /^node:(?:fs|fs\/promises|child_process|os|process)$/.test(specifier) || edges.includes(specifier)),
-    );
-    expect(offenders).toEqual([]);
-  });
-
+describe('the unit suite', () => {
+  // Under per-test coverage a test that reads the disk or spawns a process is
+  // run for every mutant it reaches, so the tests that need neither stand
+  // apart, in tests/unit. The core sweep, which ran them alone, went on
+  // 2026-12-06 (ADR-0010); the rule stands for the cost.
   it('holds the unit suite to its promise: no disk, no process', () => {
     const unit = [...walk('tests/unit')].filter((path) => path.endsWith('.ts'));
     expect(unit.length).toBeGreaterThan(10);

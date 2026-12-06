@@ -3,7 +3,7 @@
  * of the result.
  *
  * Pure: `setup.ts` and the command line read the files and ask git, and
- * write what these return, so the core sweep holds these to the unit suite.
+ * write what these return, so the unit suite reaches all of it.
  * Each merge keeps what a person wrote and returns `null` when there is
  * nothing to add.
  */

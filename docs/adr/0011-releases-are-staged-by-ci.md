@@ -333,6 +333,38 @@ documents is a personal access token of an organization owner that may read
 the organization's members, kept as a secret of a protected environment,
 and that is the maintainer's decision.
 
+*Amended 2026-12-06: the release runs every mutant.* A job, `sweep`, runs
+every mutant of the tagged commit, through `mutation.yml` and spec-core's
+workflow, and passes when no undetected mutant is missing from
+`mutation-baseline.json` (spec-core's
+[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[ADR-0010](0010-toolchain-and-verification.md), amended 2026-12-06).
+`pack` needs it beside `ci`. A new one is killed, explained beside its line
+or recorded, in a pull request before the tag. The core sweep the release
+ran inside `ci.yml` is gone with the rest of the old sweeps. The job names
+`contents: read` alone: nothing in the run fetches another run's report.
+
+*Amended 2026-12-06: main's CI is read, not run again.* The `ci` job no
+longer calls `ci.yml`. It reads main's run of `ci.yml` for the commit being
+published, matched by the commit's SHA and the event `push` on main, never
+the newest run; it waits while that run is running, passes when it passed,
+and fails when it is missing, cancelled or failed, saying to re-run it and
+then this job. Nothing runs CI again in its place. A run that is missing is
+waited on for ten minutes first: a tag pushed as soon as its commit reaches
+main can come before GitHub makes the run or lists it. The call ran all
+twelve legs, macOS's among them, and the minimum siblings' and coverage's
+jobs, again for a commit main had already run them on. It was there
+because a push to main ended the run of the push before it, so a tagged
+commit could have none that finished (decision 1 above). A push to main, or
+a run by hand, now has a concurrency group of its own commit, and no later
+push ends it; a pull request's runs still replace their own. `ci.yml` is no
+longer callable, and its group no longer names the calling workflow. The
+job names `actions: read` alone,
+to read the runs, checks nothing out, and waits up to 90 minutes, for a
+queue of macOS runners. A rehearsal from main reads main's run of its head;
+one dispatched from another branch finds no push run on main and fails at
+`ci`. spec-brief's release reads its CI the same way.
+
 ## Consequences
 
 - A maintainer sets up npmjs.com once: publish the placeholder; in the
@@ -360,6 +392,7 @@ and that is the maintainer's decision.
 - Raising a minimum changes `MINIMUM_VERSIONS` and `peerDependencies`
   together, and a repository with the older sibling must upgrade it: the
   changelog says so under the version that raises it.
-- The actions stay pinned by commit, as in the siblings; CI's concurrency
-  group names the calling workflow, so a push to main does not cancel a
-  release's CI halfway.
+- The actions stay pinned by commit, as in the siblings. A push to main has
+  a CI concurrency group of its own commit, so no later push cancels the
+  run a release reads (amended 2026-12-06; until then the group named the
+  calling workflow, so a push to main did not cancel a release's own CI).

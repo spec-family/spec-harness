@@ -39,8 +39,12 @@
  * where there is a type to hold a table to; and `literal()` in
  * `src/literal.ts` for a table whose literal types something reads.
  *
- *   node scripts/mutation-unmeasured.mjs                  the sources the full sweep mutates, on disk
- *   node scripts/mutation-unmeasured.mjs <mutation.json>  the sources a sweep's report holds
+ *   node scripts/mutation-unmeasured.mjs                  the sources Stryker mutates, on disk
+ *   node scripts/mutation-unmeasured.mjs <merged.json>    the sources a full run's merged report holds
+ *
+ * The weekly and pre-release run of every mutant reads the second
+ * (`unmeasured` in .github/workflows/mutation.yml), from the merged report
+ * spec-core's workflow uploads; `npm test` reads the first.
  */
 
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
@@ -51,7 +55,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 /**
  * The places under an `as` that are left, each for a reason beside its
  * code. There are none. The number moves only down, and a count above it
- * fails the full sweep's score step and `tests/mutation-unmeasured.test.ts`.
+ * fails the weekly run's `unmeasured` job and `tests/mutation-unmeasured.test.ts`.
  */
 export const LEFT = 0;
 
@@ -72,10 +76,10 @@ const named = (step) => step.replace('/package.json', '');
 /**
  * The parser Stryker's instrumenter reads a source with, so that what is
  * counted is the tree Stryker walks. It is Stryker's dependency and not a
- * direct one of this package, as the merge's are (mutation-shards.mjs): a
- * copy pinned here could drift from the one a sweep runs. Where a step of the
- * way to it is not installed - a Stryker that no longer parses with Babel -
- * this throws, and the script ends with exit 2 and that sentence: a count
+ * direct one of this package: a copy pinned here could drift from the one a
+ * mutation run runs. Where a step of the way to it is not installed - a
+ * Stryker that no longer parses with Babel - this throws, and the script
+ * ends with exit 2 and that sentence: a count
  * that could not be made is not a count of none. `from` is where the way
  * starts, this script unless a test says otherwise.
  */
@@ -298,16 +302,18 @@ export function verdict(measured, left = LEFT) {
   return { passed: true, message: `${counted}; ${left} recorded as left.` };
 }
 
-/** The sources on disk the full sweep's configuration mutates, as a report would hold them. */
+/** The sources on disk the Stryker configuration mutates, as a report would hold them. */
 export async function sourcesOnDisk(root) {
-  // Stryker's reading of `mutate`, as the merge has it. Loaded only here: a report needs none of it.
-  const { mutates } = await import('./mutation-shards.mjs');
+  // Stryker's reading of `mutate`, as the gate's plan has it (the vendored
+  // spec-core scripts). Loaded only here: a report needs none of it.
+  const { mutatesWith } = await import('./vendor/spec-core/mutation/lib.mjs');
   const { default: config } = await import(pathToFileURL(path.join(root, 'stryker.config.mjs')).href);
+  const mutates = await mutatesWith(config.mutate, root);
   const files = {};
   for (const entry of readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const name = path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/');
-    if (mutates(config.mutate, name)) files[name] = { source: readFileSync(path.join(root, name), 'utf8') };
+    if (mutates(name)) files[name] = { source: readFileSync(path.join(root, name), 'utf8') };
   }
   return Object.fromEntries(Object.keys(files).sort().map((name) => [name, files[name]]));
 }

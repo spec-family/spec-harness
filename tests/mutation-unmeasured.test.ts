@@ -1,23 +1,23 @@
 /**
- * The count of what a mutation sweep does not measure because it stands
+ * The count of what a mutation run does not measure because it stands
  * under a TypeScript `as` (scripts/mutation-unmeasured.mjs).
  *
- * The count is a gate, in the full sweep's score step and here, so what is
- * worth holding is that it counts: a small source with each kind of place a
- * mutator applies under an `as`, counted to the number, beside the ways out
- * of one, counted as none. And that it counts what Stryker would mutate: one
- * source is handed to the instrumenter installed, with its casts and with
- * spaces where they were, and the places counted under each cast are the
- * places the instrumenter then mutates, no more and no fewer. Then the
- * repository's own sources, on every change, where the full sweep would say
- * it a week later.
+ * The count is a gate, in the weekly run's `unmeasured` job and here, so
+ * what is worth holding is that it counts: a small source with each kind of
+ * place a mutator applies under an `as`, counted to the number, beside the
+ * ways out of one, counted as none. And that it counts what Stryker would
+ * mutate: one source is handed to the instrumenter installed, with its casts
+ * and with spaces where they were, and the places counted under each cast
+ * are the places the instrumenter then mutates, no more and no fewer. Then
+ * the repository's own sources, on every change, where the weekly run would
+ * say it days later.
  *
  * This file reads the sources on disk, runs node and loads Stryker's
- * instrumenter, so it is not in the unit suite; the full sweep leaves it out,
- * since its sandbox holds instrumented copies of the sources and no mutant
- * is under this script (vitest.mutation.config.ts). It has no hook that
- * prepares anything: each test loads what it reads within its own time,
- * which the suite sets (vitest.config.ts), and the one hook removes a
+ * instrumenter, so it is not in the unit suite; the mutation suite leaves it
+ * out, since its sandbox holds instrumented copies of the sources and no
+ * mutant is under this script (vitest.mutation.config.ts). It has no hook
+ * that prepares anything: each test loads what it reads within its own
+ * time, which the suite sets (vitest.config.ts), and the one hook removes a
  * directory.
  */
 
@@ -444,9 +444,9 @@ describe('the script', () => {
 });
 
 describe('this repository', () => {
-  it('has no more under an `as` than the script records as left, in the sources the full sweep mutates', async () => {
+  it('has no more under an `as` than the script records as left, in the sources Stryker mutates', async () => {
     const files = await sourcesOnDisk(ROOT);
-    // What the full sweep mutates, and nothing of spec-core's.
+    // What Stryker mutates, and nothing of spec-core's.
     expect(Object.keys(files).length).toBeGreaterThan(25);
     expect(Object.keys(files)).toContain('src/usage.ts');
     expect(Object.keys(files).filter((name) => name.startsWith('src/vendor/') || name === 'src/index.ts' || name === 'src/types.ts')).toEqual([]);
@@ -461,14 +461,19 @@ describe('this repository', () => {
     expect(measured.sites).toBe(LEFT);
   });
 
-  it('has the full sweep\'s score step count the merged report, after the merge that writes it', () => {
+  it('has the count taken after every full run, of the report its shards merged into', () => {
+    // spec-core's workflow uploads the merged report as `mutation-report`,
+    // and this repository's weekly and release run reads it once the run has
+    // ended, passed or not.
     const workflow = readFileSync(join(ROOT, '.github/workflows/mutation.yml'), 'utf8');
-    const step = (workflow.split('      - name: Merge the shards and apply the gate\n')[1] ?? '').split('\n      - ')[0] as string;
-    const merge = step.indexOf('node scripts/mutation-shards.mjs merge reports/shards\n');
-    const count = step.indexOf('node scripts/mutation-unmeasured.mjs reports/mutation/mutation.json\n');
-    expect(merge, step).toBeGreaterThan(-1);
-    expect(count, step).toBeGreaterThan(merge);
-    // The merge writes the report where the count reads it.
-    expect(readFileSync(join(ROOT, 'stryker.config.mjs'), 'utf8')).toContain("jsonReporter: { fileName: 'reports/mutation/mutation.json' }");
+    const job = `\n${(workflow.split('\n  unmeasured:\n')[1] ?? '').split(/\n  [a-z-]+:\n/)[0] as string}`;
+    expect(job).toContain('\n    needs: full\n    if: ${{ !cancelled() }}\n');
+    expect(job).toContain('\n          name: mutation-report\n          path: ${{ runner.temp }}/report\n');
+    expect(job).toContain('\n        run: node scripts/mutation-unmeasured.mjs "$RUNNER_TEMP/report/merged.json"');
+  });
+
+  it("keeps this file out of the mutation suite, where the sources it reads are Stryker's copies", async () => {
+    const { default: suite } = (await import(pathToFileURL(join(ROOT, 'vitest.mutation.config.ts')).href)) as { default: { test: { exclude: string[] } } };
+    expect(suite.test.exclude).toContain('tests/mutation-unmeasured.test.ts');
   });
 });
