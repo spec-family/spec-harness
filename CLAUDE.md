@@ -32,45 +32,37 @@ npm test                # vitest: unit and integration
 npm run build
 ```
 
-The two mutation sweeps are not in that list, and are not run on a
-workstation: they are checks of a pull request, as below.
+Mutation testing is not in that list, and is not run on a workstation. It
+is the family's gate (spec-core's
+[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[ADR-0010](docs/adr/0010-toolchain-and-verification.md), amended
+2026-12-06): the `mutation` job in `ci.yml` runs, on every pull request,
+the mutants of the lines it changes, against the whole suite, and fails on
+one that no test detects and no comment explains, and on a Timeout of
+Stryker's clock. spec-core's workflow runs it, pinned at the commit the
+scripts under `scripts/vendor/spec-core/` came from;
+`tests/mutation-gate.test.ts` holds the two together, and a re-vendor moves
+both. Every mutant runs weekly and before each release (`mutation.yml`),
+against `mutation-baseline.json`, the record of the undetected mutants
+known; one not in it turns the run red. An equivalent mutant is explained
+beside its line, one at a time, with
+`// mutation-equivalent next-line <Mutator> ...: <reason>`, which still
+runs; a `Stryker disable` is only for a mutant that cannot run, and names
+one mutator and a reason. `CONTRIBUTING.md` says what a pull request
+answers for. The score is reported and holds nothing: `thresholds.break`
+is `null`, and the gate's plan refuses another.
 
-Both mutation sweeps run in GitHub Actions. The core sweep is a job in
-`ci.yml`, on every change, and its `break` is the gate. The full sweep,
-`npm run test:mutation:full`, every module against the whole suite, is
-`mutation.yml`: for a change to what only it reaches, weekly and on request,
-with its own `break` of 95, set below its sweep of c385f19
-([ADR-0010](docs/adr/0010-toolchain-and-verification.md)).
-It runs in nine shards, balanced on measured minutes in
-`scripts/mutation-shards.mjs`, and the `break` is applied once, to their
-merged report; a file no shard lists is mutated by the last. A mutant's test
-files run the quickest first there (`vitest.mutation.config.ts`), and a
-static mutant that survives runs them all, so a second added to the suite is
-a second for each of those in every sweep. On a pull request the full sweep
-runs incrementally, from the file main's last full sweep published, keeping
-the verdict of each mutant whose code and covering tests are unchanged; on
-main, weekly and on request it runs every mutant, that score counts, and
-only main's sweep publishes the file
-([ADR-0010](docs/adr/0010-toolchain-and-verification.md), amended
-2026-11-13).
+A mutant's test files run the quickest first (`vitest.mutation.config.ts`),
+and a static mutant that survives runs them all, so a second added to the
+suite is a second for each of those in every run that has one. The mutation
+suite's own bound on a test, fifteen seconds, sits under Stryker's clock of
+twenty over the covering tests' time, so a test left waiting fails, a
+kill, before the clock calls a Timeout. `tests/mutation-order.test.ts`
+holds the order and the bound, and `npm test` does not run in that order.
 
-A change to a module the core sweep does not mutate whole, the command line,
-`init`, the server, `round.ts` and the edges, or to what the full sweep is
-made of, is swept before it merges, and so is a change to the integration
-suite or to the vendored spec-core, which its verdicts are made of:
-`mutation.yml` runs for such a pull request and again for its push to main,
-and `tests/mutation-shards.test.ts` fails for a module of `src/` that is in
-neither the core sweep's `mutate` nor the workflow's paths. The job that
-merges the shards names, in its summary, the undetected mutants that main's
-newest full sweep did not have (`scripts/mutation-compare.mjs`), by file,
-mutator, mutated text and replacement, and fails for none of them. The pull request lists each one
-and what it is: killed, by a test it adds, or equivalent, said beside its
-code. A summary that says nothing was compared is not one that found none
-([ADR-0010](docs/adr/0010-toolchain-and-verification.md)).
-
-A sweep runs for a mutant the tests that cover it and no other, so a test
-stands alone: one that passes only after another in its file fails for
-every mutant the other does not cover, and the sweep counts a kill. And it
+A mutation run runs for a mutant the tests that cover it and no other, so a
+test stands alone: one that passes only after another in its file fails for
+every mutant the other does not cover, and the run counts a kill. And it
 counts a test that failed, not a test file that failed to load: a mutant
 under which a module throws as it loads is killed only by a test whose file
 still loads, as `tests/unit/literal.test.ts` is for `literal()`
@@ -78,7 +70,7 @@ still loads, as `tests/unit/literal.test.ts` is for `literal()`
 
 A command loads what it runs. The hook is started before and after every
 write, so `cli.ts` and `round.ts` import a module that only some commands
-run where one of them runs it, with `import()`. A sweep reads what such a
+run where one of them runs it, with `import()`. A mutation run reads what such a
 module does as it loads, its tables and its constants, as run by every test
 only where a test file imports the module at its top: left to the command
 line, it loads inside the first test that needs it, and a mutant of a table
@@ -102,7 +94,7 @@ gives a table the types `as const` would.
 `scripts/mutation-unmeasured.mjs` counts, by Stryker's own instrumenter,
 the places a mutator applies under an `as`;
 `tests/mutation-unmeasured.test.ts` holds the sources to its count on every
-change, and the full sweep's score step holds the merged report to it ([ADR-0010](docs/adr/0010-toolchain-and-verification.md)).
+change, and the weekly run's `unmeasured` job holds its merged report to it ([ADR-0010](docs/adr/0010-toolchain-and-verification.md)).
 
 Vitest is on 5 here since round 27, when Stryker 10.1's runner read its
 test names and both sweeps of the change read as main's;
@@ -110,17 +102,15 @@ test names and both sweeps of the change read as main's;
 measurement, and spec-core's
 [ADR-0008](https://github.com/spec-family/spec-core/blob/main/docs/adr/0008-toolchain.md)
 the steps. Vitest 5's cache keeps a failure from a run a test name pattern
-narrows until a run of the whole file passes, so the full sweep's order
+narrows until a run of the whole file passes, so the mutation suite's order
 keeps its own record of the file that failed when the worker last ran it,
-`lastRun` in `vitest.mutation.config.ts`, and the core sweep's suite takes
-the order and the record from there, where it had vitest's longest-first.
-A sweep's workers share the record through a file in Stryker's sandbox,
-read once when a worker starts, so one started after a timeout begins with
-what the others left, as on vitest 4.
+`lastRun` in `vitest.mutation.config.ts`. A shard's workers share the record
+through a file in Stryker's sandbox, read once when a worker starts, so one
+started after a timeout begins with what the others left, as on vitest 4.
 The reporter has no `onInit`: vitest 5 calls that at the start of every
 run, which would empty the record before each sort, and
-`tests/mutation-shards.test.ts` fails with one put back, or with either
-suite left without the order or the record.
+`tests/mutation-order.test.ts` fails with one put back, or with the suite
+left without the order or the record.
 
 Run a tool through `npm run <script>` or `npx --no-install <tool>`, never a
 bare `npx <name>`: before `npm ci` that fetches whatever the registry has
@@ -132,7 +122,7 @@ Names).
 
 Every job names the image it runs on, never a `-latest` label, which GitHub
 moves: the suite's matrix runs Ubuntu 24.04 and 26.04, and coverage, the
-sweeps and the release stay on `ubuntu-24.04`, where their numbers were
+mutation runs and the release stay on `ubuntu-24.04`, where their numbers were
 measured. `tests/runner-images.test.ts` fails a label that names no image
 and a gate that leaves its own, and spec-core's
 [ADR-0008](https://github.com/spec-family/spec-core/blob/main/docs/adr/0008-toolchain.md)
@@ -153,7 +143,7 @@ has the labels and the steps that move an image.
 | `git.ts`, `fs.ts`, `siblings.ts`, `host.ts`, `sandbox.ts` | The edges; `host.ts` asks Claude Code its release. |
 | `configure.ts` | What `init` writes into each tool's configuration. |
 | `usage.ts` | What a command line has to be before it runs: the options each command reads, the arguments it takes, and the refusal of what names nothing. |
-| `literal.ts` | A table with the types a const assertion gives it, written where a sweep mutates it. |
+| `literal.ts` | A table with the types a const assertion gives it, written where Stryker mutates it. |
 | `cli.ts`, `commands.ts`, `setup.ts`, `server.ts` | The command line, `init`, and the MCP server. |
 
 ## Prose

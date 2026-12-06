@@ -234,7 +234,7 @@ Run `doctor` without `--strict`, which fails where the release of Claude Code ca
 
 ## Verified
 
-CI's full mutation sweep reads **98.18% over 13,840 mutants** on 4b28123 (run 43457868242), the sweep of 0.26.0, and its `break` is 95. The core sweep, which mutates the pure modules against the unit suite on every change, reads 98.81% over 7,986 mutants on d917d7e (run 43470502318), and fails a change under 97. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and what a survivor it adds must be before it ships.
+CI fails a pull request that leaves a mutant of a line it changes undetected and unexplained, and runs every mutant weekly and before each release against the record of those known; the last full sweep read **98.18% over 13,840 mutants** on 4b28123 (run 43457868242), the sweep of 0.26.0, and the score holds nothing. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and spec-core's [ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md) the gate the family shares.
 
 ## Design
 
