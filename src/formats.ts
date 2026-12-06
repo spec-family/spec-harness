@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 
 import { RULES } from './audit.js';
 import type { Finding } from './types.js';
-import { findingText, fingerprintKeys, githubCommand, gitlabIssues, gitlabSeverity, sarifLog } from './vendor/spec-core/report/index.js';
+import { findingText, type FingerprintEncoding, fingerprintKeys, githubCommand, gitlabIssues, gitlabSeverity, sarifLog } from './vendor/spec-core/report/index.js';
 
 /** The formats that place findings, which `audit` and `premises` print. */
 export type FindingFormat = 'gitlab' | 'sarif' | 'github';
@@ -47,6 +47,10 @@ function place(findings: readonly Finding[], fallback: string): Placed[] {
  * findings with one identity are told apart by the order they come in, the
  * parts joined by U+0000 as spec-guard joins them (spec-core's `nul`).
  */
+// spec-core writes every encoding but "json" as "nul", so the mutant that
+// empties this name writes the same keys: equivalent.
+const ENCODING: FingerprintEncoding = 'nul';
+
 function sha256(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
@@ -75,10 +79,9 @@ export function formatGitlab(findings: readonly Finding[], options: FormatOption
       identity: identity(placed),
     })),
     sha256,
-    'nul',
+    ENCODING,
   );
-  return `${JSON.stringify(issues, null, 2)}
-`;
+  return `${JSON.stringify(issues, null, 2)}\n`;
 }
 
 /** How SARIF describes a rule: the audit's own words, or the archive rule spec-brief gave. */
@@ -96,7 +99,7 @@ function describeRule(id: string): string {
  */
 export function formatSarif(findings: readonly Finding[], options: FormatOptions): string {
   const placed = place(findings, options.file);
-  const keys = fingerprintKeys(placed.map(identity), 'nul');
+  const keys = fingerprintKeys(placed.map(identity), ENCODING);
   const log = sarifLog({
     name: 'spec-harness',
     version: options.version,
@@ -113,8 +116,7 @@ export function formatSarif(findings: readonly Finding[], options: FormatOptions
     sourceRoot: true,
     notes: options.summary === undefined ? [] : [options.summary],
   });
-  return `${JSON.stringify(log, null, 2)}
-`;
+  return `${JSON.stringify(log, null, 2)}\n`;
 }
 
 /** GitHub Actions workflow commands, one line each, which a job's log turns into annotations on the diff. */
