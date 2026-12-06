@@ -101,6 +101,20 @@
   },
   {
    "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "line.state === 'guards'",
+   "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "ConditionalExpression",
+   "original": "tree === null",
+   "replacement": "false",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
    "mutator": "LogicalOperator",
    "original": "error instanceof ConfigError && error.file !== null",
    "replacement": "error instanceof ConfigError || error.file !== null",
@@ -118,6 +132,13 @@
    "mutator": "ObjectLiteral",
    "original": "{ stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env }",
    "replacement": "{}",
+   "count": 1
+  },
+  {
+   "file": "src/cli.ts",
+   "mutator": "StringLiteral",
+   "original": "'error'",
+   "replacement": "\"\"",
    "count": 1
   },
   {
@@ -339,13 +360,6 @@
   },
   {
    "file": "src/fs.ts",
-   "mutator": "ConditionalExpression",
-   "original": "typeof value === 'object' && value !== null && !Array.isArray(value)",
-   "replacement": "true",
-   "count": 1
-  },
-  {
-   "file": "src/fs.ts",
    "mutator": "EqualityOperator",
    "original": "now - (await stat(file)).mtimeMs > ANSWER_LIFE_MS",
    "replacement": "now - (await stat(file)).mtimeMs >= ANSWER_LIFE_MS",
@@ -403,13 +417,6 @@
   {
    "file": "src/fs.ts",
    "mutator": "StringLiteral",
-   "original": "'string'",
-   "replacement": "\"\"",
-   "count": 1
-  },
-  {
-   "file": "src/fs.ts",
-   "mutator": "StringLiteral",
    "original": "'utf8'",
    "replacement": "\"\"",
    "count": 4
@@ -447,6 +454,13 @@
    "mutator": "ConditionalExpression",
    "original": "typeof (error as { code?: unknown }).code === 'number'",
    "replacement": "true",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "EqualityOperator",
+   "original": "commonDir.trim() !== commonDir",
+   "replacement": "commonDir.trim() === commonDir",
    "count": 1
   },
   {
@@ -492,6 +506,13 @@
    "count": 1
   },
   {
+   "file": "src/guard.ts",
+   "mutator": "EqualityOperator",
+   "original": "brief === null",
+   "replacement": "brief !== null",
+   "count": 1
+  },
+  {
    "file": "src/hooks.ts",
    "mutator": "BlockStatement",
    "original": "{ // Read as an empty object, a text that is not JSON holds no record // either: that mutant is equivalent. return null; }",
@@ -503,13 +524,6 @@
    "mutator": "ConditionalExpression",
    "original": "request.session !== null",
    "replacement": "true",
-   "count": 1
-  },
-  {
-   "file": "src/hooks.ts",
-   "mutator": "EqualityOperator",
-   "original": "asked.length > 0",
-   "replacement": "asked.length >= 0",
    "count": 1
   },
   {
@@ -550,13 +564,6 @@
   {
    "file": "src/host.ts",
    "mutator": "StringLiteral",
-   "original": "'--version'",
-   "replacement": "\"\"",
-   "count": 1
-  },
-  {
-   "file": "src/host.ts",
-   "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
    "count": 3
@@ -573,6 +580,13 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "BlockStatement",
+   "original": "{ const tag = list[i] as Tag; if (tag.name !== 'testcase' || tag.kind === 'close') continue; const name = tag.attributes['name'] ?? ''; const classname = tag.attributes['classname'] ?? ''; if (tag.kind === 'self') { cases.push({ name, classname, outcome: 'passed', message: '' }); continue; } let outcome: JUnitCase['outcome'] = 'passed'; const messages: string[] = []; let j = i + 1; for (; j < list.length; j += 1) { const inner = list[j] as Tag; if (inner.name === 'testcase' && inner.kind === 'close') break; if (inner.kind === 'close') continue; if (inner.name === 'failure' || inner.name === 'error') { outcome = inner.name === 'failure' ? 'failed' : outcome === 'failed' ? 'failed' : 'errored'; const message = inner.attributes['message']; if (message !== undefined && message !== '') messages.push(message); if (inner.kind === 'open') { const end = list.findIndex((candidate, k) => k > j && candidate.name === inner.name && candidate.kind === 'close'); if (end > j) { const body = innerText(xml, inner.end, (list[end] as Tag).start); if (body !== '') messages.push(body); } } } else if (inner.name === 'skipped' && outcome === 'passed') { outcome = 'skipped'; } } if (j >= list.length) return { ok: false, error: `test case \"${name}\" is never closed` }; cases.push({ name, classname, outcome, message: messages.join('\\n') }); i = j; }",
+   "replacement": "{}",
    "count": 1
   },
   {
@@ -751,6 +765,13 @@
    "count": 2
   },
   {
+   "file": "src/manifests.ts",
+   "mutator": "StringLiteral",
+   "original": "'require'",
+   "replacement": "\"\"",
+   "count": 1
+  },
+  {
    "file": "src/plugin.ts",
    "mutator": "ArrayDeclaration",
    "original": "[]",
@@ -927,13 +948,6 @@
   },
   {
    "file": "src/round.ts",
-   "mutator": "BlockStatement",
-   "original": "{ // A Buffer parses as its text, so the encoding is equivalent to its mutant. const request: EscalationRequest = JSON.parse(await readFile(join(directory, name), 'utf8')); out.push(request); }",
-   "replacement": "{}",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
    "mutator": "BooleanLiteral",
    "original": "false",
    "replacement": "true",
@@ -944,7 +958,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
-   "count": 2
+   "count": 1
   },
   {
    "file": "src/round.ts",
@@ -957,13 +971,6 @@
    "file": "src/round.ts",
    "mutator": "ConditionalExpression",
    "original": "'absent' in answer",
-   "replacement": "false",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "ConditionalExpression",
-   "original": "allows.length === 0",
    "replacement": "false",
    "count": 1
   },
@@ -997,27 +1004,6 @@
   },
   {
    "file": "src/round.ts",
-   "mutator": "ConditionalExpression",
-   "original": "target !== null",
-   "replacement": "true",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "EqualityOperator",
-   "original": "text === null",
-   "replacement": "text !== null",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "ObjectLiteral",
-   "original": "{ force: true }",
-   "replacement": "{}",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
    "mutator": "ObjectLiteral",
    "original": "{ title: null, status: null }",
    "replacement": "{}",
@@ -1028,13 +1014,6 @@
    "mutator": "ObjectLiteral",
    "original": "{ unavailable: answer.absent }",
    "replacement": "{}",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "OptionalChaining",
-   "original": "manifest.exports?.['./spec-brief-plugin']",
-   "replacement": "manifest.exports['./spec-brief-plugin']",
    "count": 1
   },
   {
@@ -1050,27 +1029,6 @@
    "original": "'either'",
    "replacement": "\"\"",
    "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "StringLiteral",
-   "original": "'signers'",
-   "replacement": "\"\"",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "StringLiteral",
-   "original": "'unavailable'",
-   "replacement": "\"\"",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "StringLiteral",
-   "original": "'utf8'",
-   "replacement": "\"\"",
-   "count": 2
   },
   {
    "file": "src/rulings.ts",
@@ -1139,13 +1097,6 @@
    "file": "src/sandbox.ts",
    "mutator": "BlockStatement",
    "original": "{ // Reached when the group is already gone, and the command's shell with // it, as when the command left something outside the group holding its // output; on Windows when the shell has only just ended, which taskkill // sees before Node does; and there when taskkill cannot be run, where // stopping the shell is what is left. No test takes that last path. // `kill` goes through Node's own hold on the shell, and does nothing // once that is gone. child.kill('SIGKILL'); }",
-   "replacement": "{}",
-   "count": 1
-  },
-  {
-   "file": "src/sandbox.ts",
-   "mutator": "BlockStatement",
-   "original": "{ rmSync(directory, { recursive: true, force: true }); return null; }",
    "replacement": "{}",
    "count": 1
   },
@@ -1400,6 +1351,13 @@
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
    "count": 2
+  },
+  {
+   "file": "src/siblings.ts",
+   "mutator": "BlockStatement",
+   "original": "{ execFile( program, [...rest, ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8', // Keeps a console window from opening on Windows; the sweep runs on // Linux, where the mutant is equivalent. windowsHide: true, timeout: ms, shell: false, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }, }, (error, stdout, stderr) => { if (stoppedAtLimit(error)) { reject(new SiblingError(`${name} did not answer within ${said}, and was stopped`)); return; } const failure = error as (Error & { code?: unknown; syscall?: unknown }) | null; // Of what reaches here, only the error of a process that was never // made names the system call that failed, `spawn` and the program: // ENOENT, and on Linux and macOS EACCES for a directory or a file // that may not be run. One that ran has its exit code, and one // stopped at its limit was answered above. if (failure !== null && typeof failure.syscall === 'string') { resolve(unstarted); return; } const code = failure === null ? 0 : typeof failure.code === 'number' ? failure.code : -1; resolve({ code, stdout, stderr }); }, ); }",
+   "replacement": "{}",
+   "count": 1
   },
   {
    "file": "src/siblings.ts",
