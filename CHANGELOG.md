@@ -108,7 +108,8 @@ cannot turn a run red. The family's policy is
   the mutant as a crash or a Timeout of the clock, and the baseline it
   writes records each entry's kind. `mutation-baseline.json` stays at
   schemaVersion 1, which reads as before, until a full run records it
-  again. The vendored Markdown scanner changed in comments only.
+  again. The vendored Markdown scanner, at spec-core 6d60c9c, changed
+  in comments only.
   Development tooling only: nothing spec-harness decides or reports changed.
   Upgrading: nothing to do.
 
