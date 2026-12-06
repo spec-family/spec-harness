@@ -73,11 +73,14 @@ cannot turn a run red. The family's policy is
   amended 2026-12-05 and 2026-12-06).
 - **The `gitlab`, `sarif` and `github` formats are written by spec-core's
   `report`**, the module every tool of the family moves to, copied at
-  spec-core ff7a508 with the rest of the vendored modules. Every issue,
+  spec-core c1bdcc9 with the rest of the vendored modules. Every issue,
   result and command reads as before, and GitLab fingerprints are hashed as
   before, so no issue reopens; the SARIF driver names the release as
   `semanticVersion` too, beside `version`.
   Upgrading: nothing to do.
+- **Lines are numbered in less than half the time.** spec-core's `text`
+  finds each line end with the engine's own search, where it read the file
+  a character at a time. Every line and column a finding gives is the same.
 
 ### Added
 
