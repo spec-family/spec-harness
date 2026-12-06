@@ -2531,6 +2531,10 @@ describe("Cursor's, Gemini CLI's and Devin's hooks files (ADR-0012, amended 2026
     // A line the person wrote that runs the hook is theirs, and kept.
     expect(mergeAgentHooks({ hooks: { preToolUse: [{ command: 'npx --no-install spec-harness hook cursor' }] } }, cursor!)).toBeNull();
     expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook devin --brief 001' }] }] }, devin!)).toBeNull();
+    // A group that runs it beside another program runs it, as does a list where another item stands before it.
+    expect(mergeAgentHooks({ hooks: { BeforeTool: [{ matcher: 'replace', hooks: [{ command: 'npm run lint' }, { command: 'spec-harness hook gemini' }] }] } }, gemini!)).toBeNull();
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }, gemini!.item] } }, gemini!)).toBe(true);
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }] } }, gemini!)).toBe(false);
     // Another agent's line, or another program's, is not the guard.
     expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }] }, devin!)).toEqual({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }, devin!.item] });
     expect(mergeAgentHooks({ PreToolUse: [{ command: 'other hook devin' }] }, devin!)).toEqual({ PreToolUse: [{ command: 'other hook devin' }, devin!.item] });

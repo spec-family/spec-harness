@@ -340,12 +340,18 @@ export function warningsOf(decisions: readonly Decision[]): Warning[] {
  */
 export type Agent = 'codex' | 'copilot' | 'cursor' | 'gemini' | 'devin';
 
-/** Each agent by its name, for the words of a refusal. */
-const AGENT_NAMES = { codex: 'Codex', copilot: 'Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', devin: 'Devin' } satisfies Record<Agent, string>;
+/** Every agent besides Claude Code whose hooks spec-harness answers. */
+const AGENTS: readonly Agent[] = ['codex', 'copilot', 'cursor', 'gemini', 'devin'];
 
-/** Whether a word names an agent whose hooks spec-harness answers: its own key, never one an object answers to besides, such as `constructor`. */
+/** An agent that cannot be asked through a hook: Copilot asks through its own (`permissionDecision` `ask`). */
+type Unasking = Exclude<Agent, 'copilot'>;
+
+/** Each agent that cannot be asked through a hook by its name, for the words of a refusal. */
+const AGENT_NAMES = { codex: 'Codex', cursor: 'Cursor', gemini: 'Gemini CLI', devin: 'Devin' } satisfies Record<Unasking, string>;
+
+/** Whether a word names an agent whose hooks spec-harness answers, by the list, never by a key an object answers to besides, such as `constructor`. */
 export function isAgent(word: string | undefined): word is Agent {
-  return word !== undefined && Object.hasOwn(AGENT_NAMES, word);
+  return AGENTS.some((agent) => agent === word);
 }
 
 /**
@@ -575,12 +581,12 @@ function holding(decisions: readonly Held[]): { readonly verdict: 'deny' | 'ask'
  * enforce one before a tool; Gemini CLI's documentation gives none, and
  * Devin's none before a tool.
  */
-function noAsking(agent: Agent): string {
+function noAsking(agent: Unasking): string {
   return `spec-harness: this write is the person's to decide, and ${AGENT_NAMES[agent]} cannot ask them through a hook, so it is refused: approve it outside the session, or run it in Claude Code, which asks`;
 }
 
 /** The reason a refusal gives an agent that cannot ask: what was to be asked is said as the person's to decide. */
-function refusedReason(agent: Agent, held: { readonly verdict: 'deny' | 'ask'; readonly list: readonly Held[] }): string {
+function refusedReason(agent: Unasking, held: { readonly verdict: 'deny' | 'ask'; readonly list: readonly Held[] }): string {
   return held.verdict === 'ask' ? `${noAsking(agent)}\n${reasonOf(held.list)}` : reasonOf(held.list);
 }
 

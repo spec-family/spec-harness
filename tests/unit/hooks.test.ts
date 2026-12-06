@@ -299,6 +299,16 @@ describe("Cursor's, Gemini CLI's and Devin's questions (ADR-0012)", () => {
   });
 });
 
+describe('the files an agent\'s question names (ADR-0012, amended 2026-12-05)', () => {
+  it('reads a patch only from a string that holds one, passes over an argument that is no string, and names each file once', () => {
+    const question = (input: Record<string, unknown>): string => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'apply_patch', session_id: 's', tool_input: input });
+    const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch\n';
+    // A file named in a field and again in the patch is one file; a number, an object and a string that only looks like a patch's line name none.
+    expect(parseDevinHook(question({ file_path: 'a.ts', patch, count: 5, options: { x: 1 }, note: '*** Add File: b.ts' }))).toMatchObject({ paths: ['a.ts'] });
+    expect(parseDevinHook(question({ patch, also: '*** Begin Patch\n*** Add File: c.ts\n*** Update File: a.ts\n*** End Patch\n' }))).toMatchObject({ paths: ['a.ts', 'c.ts'] });
+  });
+});
+
 describe("answering Codex and Copilot (ADR-0012)", () => {
   it('refuses for Codex in the words Claude Code reads, and refuses where the guard would ask, saying why', () => {
     expect(codexResponse([decision('allow'), decision('warn')])).toEqual({ stdout: '', exitCode: 0 });
@@ -337,6 +347,8 @@ describe("answering Codex and Copilot (ADR-0012)", () => {
     expect(AGENT_QUESTIONS).toEqual({ codex: parseCodexHook, copilot: parseCopilotHook, cursor: parseCursorHook, gemini: parseGeminiHook, devin: parseDevinHook });
     for (const word of ['codex', 'copilot', 'cursor', 'gemini', 'devin']) expect(isAgent(word), word).toBe(true);
     for (const word of ['claude', 'git', 'constructor', 'toString', '', undefined]) expect(isAgent(word), String(word)).toBe(false);
+    // One agent named is one, whatever the others are.
+    expect(['codex', 'nope'].map((word) => isAgent(word))).toEqual([true, false]);
   });
 
   it('holds a write it cannot check, in each agent\'s words', () => {

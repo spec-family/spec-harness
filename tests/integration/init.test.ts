@@ -127,9 +127,14 @@ describe('init', () => {
     // A file it cannot read, or in a shape the agent does not read, is left to the person.
     writeFileSync(join(repo.root, '.devin', 'hooks.v1.json'), '{ not json');
     writeFileSync(join(repo.root, '.cursor', 'hooks.json'), '{"version":1,"hooks":[]}\n');
+    writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{ not json');
     const advised = await cli(['init'], repo.root);
     expect(advised.stdout).toContain(`advise  .devin/hooks.v1.json\n        cannot be read as JSON; add ${JSON.stringify(devin!.item)} under "PreToolUse" by hand\n`);
     expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
+    // One under a key, read as JSON or not, is said as one that cannot be read, and left as it is.
+    expect(advised.stdout).toContain(`advise  .gemini/settings.json\n        cannot be read as JSON; add ${JSON.stringify(gemini!.item)} under "hooks"."BeforeTool" by hand\n`);
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    expect(readFileSync(join(repo.root, '.gemini', 'settings.json'), 'utf8')).toBe('{ not json');
   });
 
   it('applies the plan with --write, and a second run changes nothing', async () => {
