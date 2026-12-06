@@ -354,6 +354,14 @@ describe('adding a ruling to a brief', () => {
     expect(addBound('# 012\n')).toBe(`# 012\n\n## Rulings\n\n| Ruling | Paths | Decision | Note | Content |\n| --- | --- | --- | --- | --- |\n${bound}\n`);
     // An unbound row leaves a table without the column as it is.
     expect(add(old)).toBe(old.replace('| x |\n', `| x |\n${row}\n`));
+    // A table indented, with spaces after its lines, keeps its indent and loses the spaces; one with a pipe only at the end of its lines gets the cell before it.
+    const indented = ['## Rulings', '', '  | Ruling | Paths | Decision | Note |  ', '  | --- | --- | --- | --- |  ', '  | R-012-1 | `a` | allow | x |', ''].join('\n');
+    expect(addBound(indented).split('\n').slice(2, 4)).toEqual(['  | Ruling | Paths | Decision | Note | Content |', '  | --- | --- | --- | --- | --- |']);
+    const ended = ['## Rulings', '', 'Ruling | Paths | Decision | Note |', '--- | --- | --- | --- |', 'R-012-1 | `a` | allow | x |', ''].join('\n');
+    expect(addBound(ended).split('\n').slice(2, 4)).toEqual(['Ruling | Paths | Decision | Note | Content |', '--- | --- | --- | --- | --- |']);
+    // A table on the text's first line is read from there.
+    const top = ['| Ruling | Paths | Decision | Note |', '| --- | --- | --- | --- |', '| R-012-1 | `a` | allow | x |', ''].join('\n');
+    expect(addRulingRow(top, 'Rulings', bound, { headingLine: null, tableEndLine: 3 }, true).split('\n')).toEqual(['| Ruling | Paths | Decision | Note | Content |', '| --- | --- | --- | --- | --- |', '| R-012-1 | `a` | allow | x |', bound, '']);
   });
 
   it('writes under the configured section, found as spec-brief finds sections', () => {

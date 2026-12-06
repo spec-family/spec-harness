@@ -339,8 +339,10 @@ export async function storedBlob(path: string, cwd: string): Promise<string | nu
  */
 export async function blobAt(ref: string, path: string, cwd: string): Promise<string | null> {
   const run = await git(['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref, '--', path], cwd);
+  // git prints no line for a path the revision does not hold, and none
+  // where it fails, so the line alone says it; a blob's line has its id.
   const [, type, id] = run.stdout.split(String.fromCharCode(9))[0]!.split(' ');
-  return run.code === 0 && type === 'blob' && id !== undefined ? id : null;
+  return type === 'blob' ? id! : null;
 }
 
 /** A file's content at a revision, or `null` when it does not exist there. */

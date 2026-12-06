@@ -534,6 +534,21 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       expect((await audited(other)).changed.map((f) => f.message)).toEqual([`ruling R-001-1 was signed for src/db/schema.ts as ${blob}, and HEAD holds no such file`]);
     });
 
+    it('says each file a ruling is bound to, and reads no content of a ruling that does not verify', async () => {
+      const other = cloned(round({ '.github/allowed_signers': signers }));
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\n');
+      other.write('src/db/other.ts', 'other;\n');
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--path', 'src/db/other.ts', '--reason', 'r'], other.root);
+      expect((await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'Both.'], other.root)).code).toBe(0);
+      const blobs = ['src/db/schema.ts', 'src/db/other.ts'].map((path) => other.git('hash-object', '--', path));
+      // Committed without a signature, the ruling allows nothing, and what it is bound to is not compared.
+      other.commit('ruling R-001-1: allow, bound, unsigned');
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\ndropped;\n');
+      other.commit('one more change');
+      expect(await audited(other)).toMatchObject({ changed: [], rulings: { verified: 0, bound: 0, changed: 0 } });
+      expect((await cli(['rulings'], other.root)).stdout).toContain(`  bound to ${blobs[0]}, ${blobs[1]}\n`);
+    });
+
     it('binds what git would store, through the attributes, so a CRLF checkout of `* text eol=crlf` binds the blob a commit holds', async () => {
       const other = cloned(round({ '.github/allowed_signers': signers, '.gitattributes': '* text eol=crlf\n' }));
       other.write('src/db/schema.ts', 'table;\r\nrotated_at;\r\n');

@@ -431,7 +431,8 @@ export function audit(input: AuditInput): AuditReport {
   // holds otherwise was changed after they ruled. A warning, as a new rule
   // starts; the guard and the archive still read the ruling (ADR-0006,
   // amended 2026-12-06).
-  const changed = (input.boundContent ?? []).filter((bound) => bound.now !== bound.ruled);
+  const boundPaths = input.boundContent ?? [];
+  const changed = boundPaths.filter((bound) => bound.now !== bound.ruled);
   for (const { id, path, ruled, now } of changed) {
     out.push(
       finding(
@@ -585,7 +586,7 @@ export function audit(input: AuditInput): AuditReport {
     rulings: {
       verified: input.verifiedRulings.length,
       unverified: input.unverifiedRulings.length,
-      bound: new Set((input.boundContent ?? []).map((bound) => bound.id)).size,
+      bound: new Set(boundPaths.map((bound) => bound.id)).size,
       changed: new Set(changed.map((bound) => bound.id)).size,
     },
     dependencies: { changed: input.dependencies.changes.length, unread: input.dependencies.unread.length },

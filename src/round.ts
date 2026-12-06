@@ -1074,7 +1074,7 @@ export async function recordRuling(
   decision: 'allow' | 'deny',
   note: string,
   reader: DocumentReader,
-  bind = false,
+  bind: boolean,
 ): Promise<{ id: string; file: string; row: string; content: readonly string[] | null }> {
   const request = (await listEscalations(workspace)).find((candidate) => candidate.id === escalationId.toUpperCase() || candidate.id === escalationId);
   if (request === undefined) throw new UsageError(`no escalation "${escalationId}" is waiting; spec-harness escalate --list shows those that are`);
