@@ -188,7 +188,7 @@ describe('the plugin', () => {
     // (ADR-0012, amended 2026-12-05).
     const forCopilot = (key: string, value: unknown): unknown => (key === 'bash' || key === 'powershell' ? undefined : value);
     const installed: unknown = JSON.parse(JSON.stringify(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false), forCopilot));
-    expect(JSON.stringify(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false))).toContain('"bash":"exit 0","powershell":"exit 0"');
+    expect(JSON.stringify(withSessionStart(mergeClaudeSettings({}) ?? {}, () => false))).toContain(JSON.stringify({ bash: GUARD_HOOK['bash'], powershell: GUARD_HOOK['powershell'] }).slice(1, -1));
     expect(hooks).toEqual(installed);
     expect(Object.keys(hooks.hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart']);
     for (const [event, groups] of Object.entries(hooks.hooks)) {
