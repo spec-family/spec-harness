@@ -48,6 +48,7 @@ import {
   reportsTurns,
   SPEC_BRIEF_CONFIGS,
   startsSessions,
+  unguardedTools,
   wiringState,
   COPILOT_HOOKS_FILE,
   type BaseSource,
@@ -691,8 +692,19 @@ export async function claudeSettings(root: string, env: CliIO['env']): Promise<C
  * a line whose script is in none as a guard that is off (reportHooks).
  * `init` gives none: it writes the line that names the project's install,
  * which may come after it.
+ *
+ * `tools` are those `writingTools` names, of which `unguarded` holds the
+ * ones no line of the guard is started for (unguardedTools): `doctor` gives
+ * them, and says each it holds.
  */
-export async function claudeCodeWiring(root: string, io: CliIO, pattern: PatternReader = patternReader(), reported = true, places: readonly string[] | null = null): Promise<ClaudeCodeWiring> {
+export async function claudeCodeWiring(
+  root: string,
+  io: CliIO,
+  pattern: PatternReader = patternReader(),
+  reported = true,
+  places: readonly string[] | null = null,
+  tools: readonly string[] = [],
+): Promise<ClaudeCodeWiring> {
   const sources = await claudeSettings(root, io.env);
   // Each line is read once, before any is reported: what the brief on one
   // names is spec-brief's to say, and the report itself asks nothing.
@@ -722,13 +734,15 @@ export async function claudeCodeWiring(root: string, io: CliIO, pattern: Pattern
   const unloaded = arrayMatcher(sources.find(({ file }) => file === PROJECT_SETTINGS)!.settings);
   // Copilot's own guard, which init's line in Claude Code's settings has it pass over to.
   const copilotHere = isFile(join(root, ...COPILOT_HOOKS_FILE.split('/')));
+  const scriptPlaces = places === null ? null : { projects: places, isFile };
+  const unguarded = unguardedTools(sources, root, (words) => read.get(JSON.stringify(words))!, tools, scriptPlaces);
   const under = (release: ClaudeCodeCheck | null): ClaudeCodeWiring => {
-    const lines = reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, matchingUnder(release), readsOnFailure(release), places === null ? null : { projects: places, isFile }, copilotHere);
+    const lines = reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, matchingUnder(release), readsOnFailure(release), scriptPlaces, copilotHere);
     // A line Claude Code starts for no write, before one or after, is in no
     // one's way: it is said, and the file is not counted for it.
     const hooks = sources.map(({ file }) => file).filter((file) => lines.some((line) => line.file === file && (isStarted(line.before) || isStarted(line.after))));
     // In the order a document has them, which a script may compare by the byte.
-    return { plugin, presence, pluginVersions: versions.map((version) => basename(version)), pluginScripts: scripts, hooksOff: hooksDisabled(sources), hooks, lines, server, sessionStart, turnEnd, release, unloaded };
+    return { plugin, presence, pluginVersions: versions.map((version) => basename(version)), pluginScripts: scripts, hooksOff: hooksDisabled(sources), hooks, lines, server, sessionStart, turnEnd, release, unloaded, unguarded };
   };
   const untold = under(null);
   const asked = reported ? wiringState(untold) !== 'none' : JSON.stringify(untold.lines) !== JSON.stringify(reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, undefined, undefined, undefined, copilotHere));

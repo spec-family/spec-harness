@@ -55,7 +55,7 @@ import {
   mergeCodexHooks,
   mergeAgentHooks,
   AGENT_HOOKS,
-  CODEX_GROUP,
+  codexGroup,
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
   mergeSpecBrief,
@@ -368,7 +368,10 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     // An entry is a line of the hook where doctor reports its words as one in this file.
     const reported = new Set(lines.map((line) => JSON.stringify(line.line)));
     const isHook = (words: readonly string[]): boolean => reported.has(JSON.stringify(words));
-    const guarded = mergeClaudeSettings(settings ?? {}, isHook, pattern, matchingUnder(wiring.release));
+    // The matcher of a line init writes names the tools writingTools names
+    // as well; one that guards already is kept as it stands, and doctor says
+    // what to add to it (ADR-0005, amended 2026-12-06).
+    const guarded = mergeClaudeSettings(settings ?? {}, isHook, pattern, matchingUnder(wiring.release), Object.keys(workspace.config.writingTools));
     // The check as a session starts, beside init's two where they stand as
     // init writes them and doctor has nothing more to say of a line: with
     // them, or by itself in a file whose two an earlier release wrote. A file
@@ -449,8 +452,9 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   if (isDirectory(join(root, '.codex'))) {
     const codexFile = join(root, '.codex', 'hooks.json');
     const codex = await readJson(codexFile);
-    const merged = codex === 'unreadable' ? 'unread' : mergeCodexHooks(codex ?? {});
-    const by = `add ${JSON.stringify(CODEX_GROUP)} under "hooks"."PreToolUse" by hand`;
+    const tools = Object.keys(workspace.config.writingTools);
+    const merged = codex === 'unreadable' ? 'unread' : mergeCodexHooks(codex ?? {}, tools);
+    const by = `add ${JSON.stringify(codexGroup(tools))} under "hooks"."PreToolUse" by hand`;
     if (merged === 'unread') steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `${codex === 'unreadable' ? 'cannot be read as JSON' : 'its "hooks" is not in the shape Codex reads'}; ${by}` });
     else if (merged === null) steps.push({ file: '.codex/hooks.json', action: 'keep', detail: 'Codex runs the guard, hook codex' });
     else {

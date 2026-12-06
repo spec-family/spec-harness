@@ -107,6 +107,20 @@ cannot turn a run red. The family's policy is
   `content` ([rulings](docs/reference/rulings.md#a-ruling-bound-to-content);
   ADR-0006, amended 2026-12-06).
 
+- **`writingTools` in `.spec-harness.json`** names the tools no hook
+  reads a path from that write a file, an MCP server's among them, each
+  by its exact name with the fields of its input that name the files it
+  writes: `{ "mcp__fs__write_file": ["path"] }`. Every hook decides such
+  a call as a write of the agent's own, from the paths in those fields;
+  one that names none is said to the person by `hook claude` and held by
+  the others. A tool it does not name passes as before, and so does every
+  such tool while the configuration does not load. `init` adds the names
+  to the matcher of its Claude Code lines and of Codex's group, and
+  `doctor` notes each tool no line of the guard is started for;
+  `--format json` gains `writingTools[]`. A name a hook reads already is
+  refused ([configuration](docs/reference/configuration.md); ADR-0005,
+  amended 2026-12-06).
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

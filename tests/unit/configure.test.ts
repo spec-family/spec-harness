@@ -69,6 +69,11 @@ import {
   mergeMcp,
   mergeCodexHooks,
   CODEX_GROUP,
+  codexGroup,
+  describeUnguarded,
+  toolsMatcher,
+  unguardedTools,
+  withWritingTools,
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
   measuresArchive,
@@ -2977,5 +2982,148 @@ describe("the lines 0.21.0 and earlier wrote, with the script of the scope the f
         expect(at(both({ ...OLD, args: [script, 'hook', 'claude'] }), looked([script]))[0], script).toMatchObject({ state: 'guards', detail: null });
       }
     });
+  });
+});
+
+describe('the tools writingTools names, in what init writes and doctor says (ADR-0005, amended 2026-12-06)', () => {
+  const TOOLS = ['mcp__fs__write_file', 'mcp.files-1.move'];
+  const WIDE = '^(?:Edit|Write|MultiEdit|NotebookEdit|mcp__fs__write_file|mcp\\.files-1\\.move)$';
+
+  it('starts a hook for each named tool and no other, by a pattern anchored at both ends, its dots escaped', () => {
+    expect(toolsMatcher(['mcp__fs__write_file'])).toBe('^(?:mcp__fs__write_file)$');
+    expect(toolsMatcher(['Edit', 'a.b.c', 'x-y'])).toBe('^(?:Edit|a\\.b\\.c|x-y)$');
+    const matches = (matcher: string, tool: string): boolean => new RegExp(matcher).test(tool);
+    expect(matches(WIDE, 'mcp.files-1.move')).toBe(true);
+    for (const tool of ['mcpXfiles-1Xmove', 'mcp.files-1.move2', 'xmcp__fs__write_file', 'Edit2', 'mcp__fs__write']) expect(matches(WIDE, tool), tool).toBe(false);
+    for (const tool of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'mcp__fs__write_file']) expect(matches(WIDE, tool), tool).toBe(true);
+  });
+
+  it('widens a matcher of names by the tools, and leaves it as every release wrote it where there are none', () => {
+    expect(withWritingTools('Edit|Write|MultiEdit|NotebookEdit', TOOLS)).toBe(WIDE);
+    expect(withWritingTools('Edit|Write|MultiEdit|NotebookEdit', [])).toBe('Edit|Write|MultiEdit|NotebookEdit');
+    expect(withWritingTools('apply_patch|Bash', ['mcp__a'])).toBe('^(?:apply_patch|Bash|mcp__a)$');
+  });
+
+  it("writes Claude Code's two lines with the widened matcher, and keeps a line that guards already as it stands", () => {
+    const wide = { matcher: WIDE, hooks: [HOOK] };
+    expect(mergeClaudeSettings({}, undefined, undefined, undefined, TOOLS)).toEqual({ hooks: { PreToolUse: [wide], PostToolUse: [wide] } });
+    expect(mergeClaudeSettings({}, undefined, undefined, undefined, [])).toEqual({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD] } });
+    expect(mergeClaudeSettings({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD] } }, undefined, undefined, undefined, TOOLS)).toBeNull();
+    expect(mergeClaudeSettings({ hooks: { PreToolUse: [GUARD] } }, undefined, undefined, undefined, TOOLS)).toEqual({ hooks: { PreToolUse: [GUARD], PostToolUse: [wide] } });
+    // init's widened line guards Claude Code's own writes, so a second run keeps it.
+    expect(mergeClaudeSettings({ hooks: { PreToolUse: [wide], PostToolUse: [wide] } }, undefined, undefined, undefined, TOOLS)).toBeNull();
+    expect(mergeClaudeSettings({ hooks: { PreToolUse: [wide], PostToolUse: [wide] } })).toBeNull();
+  });
+
+  it("writes Codex's group with the widened matcher, and the group of every release where there are none", () => {
+    expect(codexGroup([])).toEqual(CODEX_GROUP);
+    expect(codexGroup(TOOLS)).toEqual({ ...CODEX_GROUP, matcher: '^(?:apply_patch|Bash|Edit|Write|mcp__fs__write_file|mcp\\.files-1\\.move)$' });
+    expect(CODEX_GROUP['matcher']).toBe('apply_patch|Bash|Edit|Write');
+    expect(mergeCodexHooks({}, TOOLS)).toEqual({ hooks: { PreToolUse: [codexGroup(TOOLS)] } });
+    expect(mergeCodexHooks({ hooks: { PreToolUse: [CODEX_GROUP] } }, TOOLS)).toBeNull();
+  });
+
+  describe('those no line of the guard is started for before a call', () => {
+    const PROJECT = '/the/project';
+    const FILE = '.claude/settings.json';
+    const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, PROJECT, (path) => path === PROJECT);
+    const before = (...groups: unknown[]) => ({ hooks: { PreToolUse: groups } });
+    const unguarded = (settings: unknown, scripts: ScriptPlaces | null = null) => unguardedTools([{ file: FILE, settings }], PROJECT, read, TOOLS, scripts);
+    const at = (matcher: unknown, hook: unknown = HOOK) => unguarded(before({ matcher, hooks: [hook] }));
+
+    it('are each tool where no line runs the hook, in the order they are named', () => {
+      expect(unguarded({})).toEqual(TOOLS);
+      expect(unguarded(before({ matcher: '*', hooks: [{ type: 'command', command: 'audit.sh' }] }))).toEqual(TOOLS);
+      expect(unguardedTools([], PROJECT, read, TOOLS)).toEqual(TOOLS);
+      expect(unguardedTools([{ file: FILE, settings: {} }], PROJECT, read, [])).toEqual([]);
+    });
+
+    it("are those a line's matcher does not let through, read as Claude Code reads it", () => {
+      expect(at(GUARD.matcher)).toEqual(TOOLS);
+      expect(at(WIDE)).toEqual([]);
+      expect(at(toolsMatcher(['mcp__fs__write_file']))).toEqual(['mcp.files-1.move']);
+      // Names compared exactly, a space beside each read past, a comma between two as a bar.
+      expect(at('Edit| mcp__fs__write_file ,Write')).toEqual(['mcp.files-1.move']);
+      expect(at('mcp__fs__write')).toEqual(TOOLS);
+      expect(at('mcp_')).toEqual(TOOLS);
+      // A pattern matches anywhere in a name.
+      expect(at('mcp_{2}')).toEqual(['mcp.files-1.move']);
+      expect(at('s-1')).toEqual(TOOLS);
+      expect(at('s.1')).toEqual(['mcp__fs__write_file']);
+      expect(at('move$')).toEqual(['mcp__fs__write_file']);
+    });
+
+    it('are none where a matcher lets every tool through, or cannot be told, or an if decides', () => {
+      for (const matcher of [undefined, '', '*', 7, null, '(', '[a']) expect(at(matcher), String(matcher)).toEqual([]);
+      expect(unguarded(before({ hooks: [HOOK] }))).toEqual([]);
+      expect(unguarded(before({ matcher: GUARD.matcher, hooks: [{ ...HOOK, if: 'Write(src/**)' }] }))).toEqual([]);
+      // What a pattern lets through is read by the reader it is given.
+      const asked: unknown[] = [];
+      const reader = (source: string, tools: readonly string[]): readonly string[] | null => {
+        asked.push([source, tools]);
+        return source === 'x.y' ? null : [tools[1]!];
+      };
+      expect(unguardedTools([{ file: FILE, settings: before({ matcher: 'x.y', hooks: [HOOK] }) }], PROJECT, read, TOOLS, null, reader)).toEqual([]);
+      expect(unguardedTools([{ file: FILE, settings: before({ matcher: 'x.z', hooks: [HOOK] }) }], PROJECT, read, TOOLS, null, reader)).toEqual(['mcp__fs__write_file']);
+      expect(unguardedTools([{ file: FILE, settings: before({ matcher: 'Edit', hooks: [HOOK] }) }], PROJECT, read, TOOLS, null, reader)).toEqual(TOOLS);
+      expect(asked).toEqual([
+        ['x.y', TOOLS],
+        ['x.z', TOOLS],
+      ]);
+      // Once in a call, however many entries stand under it, and never where there is no tool to look for.
+      asked.length = 0;
+      const twice = before({ matcher: 'x.z', hooks: [HOOK] }, { matcher: 'x.z', hooks: [HOOK] }, { matcher: 'x.y', hooks: [HOOK] });
+      expect(unguardedTools([{ file: FILE, settings: twice }], PROJECT, read, TOOLS, null, reader)).toEqual([]);
+      expect(asked).toEqual([
+        ['x.z', TOOLS],
+        ['x.y', TOOLS],
+      ]);
+      asked.length = 0;
+      expect(unguardedTools([{ file: FILE, settings: twice }], PROJECT, read, [], null, reader)).toEqual([]);
+      expect(asked).toEqual([]);
+      // A matcher that lets every tool through is no pattern, whatever a reader would make of it.
+      for (const matcher of [undefined, '', '*', 7]) {
+        expect(unguardedTools([{ file: FILE, settings: before({ matcher, hooks: [HOOK] }) }], PROJECT, read, TOOLS, null, () => []), String(matcher)).toEqual([]);
+      }
+    });
+
+    it('counts no line after a call, in the background, that is off or no guard, or whose script is not there', () => {
+      expect(unguarded({ hooks: { PostToolUse: [{ hooks: [HOOK] }] } })).toEqual(TOOLS);
+      expect(at('*', { ...HOOK, async: true })).toEqual(TOOLS);
+      expect(at('*', { ...HOOK, asyncRewake: true })).toEqual(TOOLS);
+      expect(at('*', { ...HOOK, args: [SCRIPT, 'hook', 'claude', '--root', '/nowhere'] })).toEqual(TOOLS);
+      expect(at('*', { ...HOOK, args: [SCRIPT, 'hook', 'claude', '--nope'] })).toEqual(TOOLS);
+      expect(at('*', { ...HOOK, args: [SCRIPT, 'hook', 'codex'] })).toEqual(TOOLS);
+      // A line that holds every write is in the way of these too.
+      expect(at('*', { ...HOOK, args: [SCRIPT, 'hook', 'claude', '--brief', ''] })).toEqual([]);
+      const installed = `${PROJECT}/node_modules/@spec-family/spec-harness/bin/spec-harness.js`;
+      const settings = before({ hooks: [HOOK] });
+      expect(unguarded(settings, { projects: [PROJECT], isFile: () => false })).toEqual(TOOLS);
+      expect(unguarded(settings, { projects: [PROJECT], isFile: (path) => path === installed })).toEqual([]);
+      // Words the hook is handed, the project's directory in place of the variable.
+      expect(at('*', { ...HOOK, args: [SCRIPT, 'hook', 'claude', '--root', PROJECT_DIR] })).toEqual([]);
+    });
+
+    it('counts no line of a file whose array matcher unloads its hooks, and each line of every other file', () => {
+      expect(unguarded(before({ matcher: ['Edit'], hooks: [{ type: 'command', command: 'x' }] }, { hooks: [HOOK] }))).toEqual(TOOLS);
+      const one = before({ matcher: toolsMatcher(['mcp__fs__write_file']), hooks: [HOOK] });
+      const other = before({ matcher: toolsMatcher(['mcp.files-1.move']), hooks: [HOOK] });
+      expect(unguardedTools([{ file: FILE, settings: one }, { file: '.claude/settings.local.json', settings: other }], PROJECT, read, TOOLS)).toEqual([]);
+      expect(unguardedTools([{ file: FILE, settings: one }, { file: '.claude/settings.local.json', settings: before({ matcher: ['x'], hooks: [HOOK] }) }], PROJECT, read, TOOLS)).toEqual([
+        'mcp.files-1.move',
+      ]);
+    });
+  });
+
+  it('are said with what adds each: the line init keeps, a line of its own beside the plugin, or init', () => {
+    const said = 'writingTools names mcp__fs__write_file, which no line of the guard is started for';
+    const plugin = { id: 'spec-harness@spec-family', file: '.claude/settings.json' };
+    expect(describeUnguarded('mcp__fs__write_file', { plugin: null, hooks: ['.claude/settings.json'] })).toBe(`${said}: add it to the matcher of the line in .claude/settings.json, which init keeps as it stands`);
+    expect(describeUnguarded('mcp__fs__write_file', { plugin, hooks: ['.claude/settings.local.json', '.claude/settings.json'] })).toBe(`${said}: add it to the matcher of the line in .claude/settings.json, which init keeps as it stands`);
+    expect(describeUnguarded('mcp__fs__write_file', { plugin, hooks: ['.claude/settings.local.json'] })).toBe(
+      `${said}: the plugin's lines are started for Claude Code's own tools alone, so add ${JSON.stringify({ matcher: '^(?:mcp__fs__write_file)$', hooks: [HOOK] })} under "PreToolUse" and "PostToolUse" in .claude/settings.json`,
+    );
+    expect(describeUnguarded('mcp__fs__write_file', { plugin: null, hooks: [] })).toBe(`${said}: spec-harness init --write adds it`);
+    expect(describeUnguarded('mcp__fs__write_file', { plugin: null, hooks: ['.claude/settings.local.json'] })).toBe(`${said}: spec-harness init --write adds it`);
   });
 });
