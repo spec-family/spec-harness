@@ -194,7 +194,7 @@ const SHAPE = literal({
     ],
   },
   rule: {
-    options: ['root', 'format', 'allow', 'deny', 'note'],
+    options: ['root', 'format', 'allow', 'deny', 'note', 'bind'],
     limit: { most: 1, takes: "one argument, the escalation's id" },
     argument: { role: 'the escalation', instead: 'give it an id, as spec-harness escalate --list prints them' },
   },

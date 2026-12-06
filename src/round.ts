@@ -17,7 +17,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readArchivePlan, readGuardRun } from './answers.js';
-import type { ArchiveReason, AssertionOutcome, AuditInput, AuditReport, ConfigChange, UnreadableAssertion } from './audit.js';
+import type { ArchiveReason, AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
 import { SiblingOutputError } from './briefs.js';
 import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
 import { sameId } from './branch.js';
@@ -61,11 +61,12 @@ import {
 import { readRules, renderContext, type CitedDocument, type ContextPacket, type Rules } from './context.js';
 import type { DocumentReader } from './document.js';
 import { isDirectory, isFile, localSpelling, reachedBy, readJsonObject, readText, repositoryPath, stateDirectory, writeAtomic } from './fs.js';
-import { blameLine, changes, commonDirectory, holdsPath, isShallow, isUncommitted, mergeBase, remoteDefault, revision, show, verifyCommit, workTreeRoot } from './git.js';
+import { blameLine, blobAt, changes, commonDirectory, holdsPath, isShallow, isUncommitted, mergeBase, remoteDefault, revision, show, storedBlob, verifyCommit, workTreeRoot } from './git.js';
 import { decide, decideWritten, heldForShare, type Decision, type VerifiedRuling } from './guard.js';
 import { diffManifest, ecosystemOf, readManifestNames, type DependencyChange, type InstallScriptChange } from './manifests.js';
 import {
   addRulingRow,
+  isPattern,
   nextId,
   readRulings,
   signersAtBoth,
@@ -247,7 +248,7 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
     rule: 'ruling-unreadable',
     severity: 'warning',
     message: problem.message,
-    hint: 'a ruling row is | id | `paths` | allow or deny | note |',
+    hint: 'a ruling row is | id | `paths` | allow or deny | note |, and a fifth cell, where it is bound, holds a git object id for each path',
     file: brief.file,
     line: problem.line,
   }));
@@ -960,6 +961,18 @@ export interface AuditResult {
   readonly installScripts: readonly InstallScriptChange[];
 }
 
+/**
+ * Each path a verified ruling is bound to, with the blob the person ruled on
+ * and the one HEAD holds there, `null` where it holds no file: what the
+ * audit compares (ADR-0006, amended 2026-12-06). A ruling that does not
+ * verify allows nothing, and is not read.
+ */
+async function boundContent(rulings: RulingCheck, root: string): Promise<BoundContent[]> {
+  const verified = new Set(rulings.verified.map((ruling) => ruling.id));
+  const pairs = rulings.rows.filter((row) => verified.has(row.id)).flatMap((row) => (row.content ?? []).map((ruled, index) => ({ id: row.id, path: row.paths[index]!, ruled })));
+  return Promise.all(pairs.map(async (pair) => ({ ...pair, now: await blobAt('HEAD', pair.path, root) })));
+}
+
 export async function runAudit(workspace: Workspace, brief: BriefRow, reader: DocumentReader, baseFlag: string | undefined, requireMeasured: boolean): Promise<AuditResult> {
   const { audit, tally } = await import('./audit.js');
   const base = await resolveBase(workspace, baseFlag);
@@ -988,6 +1001,7 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
     premiseSections: workspace.config.assertions.premises,
     unverifiedRulings: rulings.unverified,
     verifiedRulings: rulings.verified,
+    boundContent: await boundContent(rulings, workspace.root),
     pluginLoaded: plugin.kind === 'loaded',
     pluginNamedEarlier: plugin.kind === 'earlier',
     // Only a merge base is read from the history, and a base not resolved has none.
@@ -1049,6 +1063,24 @@ export async function raiseEscalation(
   return { request: full, memo: renderMemo(full) };
 }
 
+/**
+ * The blob git would store for each of a ruling's paths, as the work tree
+ * holds it: what `rule --bind` binds the ruling to. A pattern, and a path
+ * git cannot read as a file, cannot be bound (ADR-0006, amended
+ * 2026-12-06).
+ */
+async function contentOf(paths: readonly string[], root: string): Promise<string[]> {
+  const pattern = paths.find(isPattern);
+  if (pattern !== undefined) throw new UsageError(`rule --bind binds files alone, and ${pattern} is a pattern`);
+  return Promise.all(
+    paths.map(async (path) => {
+      const blob = isFile(join(root, path)) ? await storedBlob(path, root) : null;
+      if (blob === null) throw new UsageError(`rule --bind cannot bind ${path}: the work tree holds no file there that git can read`);
+      return blob;
+    }),
+  );
+}
+
 /** Writes a person's ruling into the brief and retires the request. Never commits: the signature is the person's. */
 export async function recordRuling(
   workspace: Workspace,
@@ -1056,7 +1088,8 @@ export async function recordRuling(
   decision: 'allow' | 'deny',
   note: string,
   reader: DocumentReader,
-): Promise<{ id: string; file: string; row: string }> {
+  bind: boolean,
+): Promise<{ id: string; file: string; row: string; content: readonly string[] | null }> {
   const request = (await listEscalations(workspace)).find((candidate) => candidate.id === escalationId.toUpperCase() || candidate.id === escalationId);
   if (request === undefined) throw new UsageError(`no escalation "${escalationId}" is waiting; spec-harness escalate --list shows those that are`);
   const path = join(workspace.root, request.briefFile);
@@ -1065,10 +1098,11 @@ export async function recordRuling(
   const where = reader.sectionTables(text, workspace.config.rulings.section);
   const taken = readRulings(where.tables).rulings.map((row) => row.id);
   const id = nextId('R', request.brief, taken);
-  const row = renderRow(id, request.paths, decision, note);
-  await writeAtomic(path, addRulingRow(text, workspace.config.rulings.section, row, where));
+  const content = bind ? await contentOf(request.paths, workspace.root) : null;
+  const row = renderRow(id, request.paths, decision, note, content);
+  await writeAtomic(path, addRulingRow(text, workspace.config.rulings.section, row, where, bind));
   // Listed a moment ago; forced, a request another process retired in
   // between is not an error, so the option is equivalent to its mutants.
   await rm(join(await escalationDirectory(workspace), `${request.id}.json`), { force: true });
-  return { id, file: request.briefFile, row };
+  return { id, file: request.briefFile, row, content };
 }

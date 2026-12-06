@@ -67,6 +67,14 @@ export interface ConfigChange {
   readonly at: string;
 }
 
+/** A path a verified ruling is bound to: the blob the person ruled on, and the one HEAD holds there, `null` where it holds no file. */
+export interface BoundContent {
+  readonly id: string;
+  readonly path: string;
+  readonly ruled: string;
+  readonly now: string | null;
+}
+
 export interface AuditInput {
   readonly brief: BriefRow;
   /** Why the round's changes could not be measured, when they could not. */
@@ -101,6 +109,8 @@ export interface AuditInput {
   readonly unverifiedRulings: readonly { readonly id: string; readonly reason: string }[];
   /** The rulings whose signatures verify, which a protected file the archive refuses may be covered by. */
   readonly verifiedRulings: readonly VerifiedRuling[];
+  /** Each path a verified ruling is bound to, with the blob ruled on and the one HEAD holds; none when not given. */
+  readonly boundContent?: readonly BoundContent[] | undefined;
   /** Whether spec-brief's configuration loads this package's plugin, through which its archive learns of them. */
   readonly pluginLoaded: boolean;
   /**
@@ -133,8 +143,12 @@ export interface Measured {
   readonly premises: { readonly retired: number; readonly holding: number };
   /** Assertions spec-guard could not read, so ran none of. */
   readonly unreadableAssertions: number;
-  /** The rulings that allow something, by whether their signatures verify. */
-  readonly rulings: { readonly verified: number; readonly unverified: number };
+  /**
+   * The rulings that allow something, by whether their signatures verify;
+   * of the verified, those bound to content, and those whose content HEAD
+   * holds otherwise.
+   */
+  readonly rulings: { readonly verified: number; readonly unverified: number; readonly bound: number; readonly changed: number };
   /** Dependencies the round added, removed or moved, and manifests it changed that could not be read. */
   readonly dependencies: { readonly changed: number; readonly unread: number };
   /** Entries of an install-script policy the round added, removed or turned, in the manifests read for dependencies. */
@@ -165,6 +179,7 @@ export const RULES: Readonly<Record<string, string>> = {
   'stale-premise': "A live brief's premise no longer holds: what it was written against has changed.",
   'ruling-unverified': 'A ruling whose signature does not verify, which allows nothing.',
   'ruling-unreadable': 'A row of the rulings table that cannot be read.',
+  'ruling-content-changed': 'A file a signed ruling is bound to that HEAD holds otherwise than the person ruled on.',
   'protection-rooted': "A protection rooted at the filesystem's root, which protects no path of the repository.",
   'ruling-path-rooted': "A signed ruling's path rooted at the filesystem's root, which allows nothing.",
   'manifest-name-unread': 'A name in dependencies.manifests that cannot be read, which names no manifest.',
@@ -412,6 +427,26 @@ export function audit(input: AuditInput): AuditReport {
     );
   }
 
+  // A ruling bound to content says what the person approved: a file HEAD
+  // holds otherwise was changed after they ruled. A warning, as a new rule
+  // starts; the guard and the archive still read the ruling (ADR-0006,
+  // amended 2026-12-06).
+  const boundPaths = input.boundContent ?? [];
+  const changed = boundPaths.filter((bound) => bound.now !== bound.ruled);
+  for (const { id, path, ruled, now } of changed) {
+    out.push(
+      finding(
+        'ruling-content-changed',
+        'warning',
+        `ruling ${id} was signed for ${path} as ${ruled}, and HEAD holds ${now ?? 'no such file'}`,
+        `the file changed after ruling ${id} was signed: rule on it again, or restore what was ruled on`,
+        brief.file,
+        undefined,
+        `${id} ${path}`,
+      ),
+    );
+  }
+
   // A protection or a ruling's path a leading `/` roots can be read, and
   // names no path the guard or the archive decides, all repository-relative:
   // the file it was meant to protect was the round's to write, and the file
@@ -548,7 +583,12 @@ export function audit(input: AuditInput): AuditReport {
     goals,
     premises,
     unreadableAssertions: unreadable.length,
-    rulings: { verified: input.verifiedRulings.length, unverified: input.unverifiedRulings.length },
+    rulings: {
+      verified: input.verifiedRulings.length,
+      unverified: input.unverifiedRulings.length,
+      bound: new Set(boundPaths.map((bound) => bound.id)).size,
+      changed: new Set(changed.map((bound) => bound.id)).size,
+    },
     dependencies: { changed: input.dependencies.changes.length, unread: input.dependencies.unread.length },
     installScripts: { changed: installScripts.length },
   };

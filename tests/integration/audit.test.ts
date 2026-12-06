@@ -103,7 +103,7 @@ describe('audit of a round', () => {
       goals: { held: 2, failed: 0 },
       premises: { retired: 1, holding: 0 },
       unreadableAssertions: 0,
-      rulings: { verified: 0, unverified: 0 },
+      rulings: { verified: 0, unverified: 0, bound: 0, changed: 0 },
       dependencies: { changed: 4, unread: 0 },
       installScripts: { changed: 0 },
     });

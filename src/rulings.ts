@@ -13,6 +13,10 @@
  * | R-012-1 | `src/db/schema.ts` | allow | Add rotated_at; no other schema change. |
  * ```
  *
+ * A fifth column, `Content`, binds a ruling to what the person approved:
+ * one git object id for each path, the blob git stores for the file as it
+ * stood when the person ruled (ADR-0006, amended 2026-12-06).
+ *
  * A row is text, and an agent can write text. What makes a row a ruling is
  * the commit that last changed it: signed, with a key listed in the allowed
  * signers file as the base branch has it (ADR-0006). The row states the
@@ -50,6 +54,11 @@ export interface RulingRow {
   readonly note: string;
   /** 1-based line of the row in the brief. */
   readonly line: number;
+  /**
+   * The blob of each path, in the order of `paths`, as the person approved
+   * it, or `null` for a ruling bound to no content.
+   */
+  readonly content: readonly string[] | null;
 }
 
 /** A table as the Markdown scanner reads it: header cells, and rows with their lines. */
@@ -59,6 +68,26 @@ export interface TableView {
 }
 
 export type RulingProblem = { readonly line: number; readonly message: string };
+
+/** A git object id, of SHA-1 or of SHA-256, in the lower-case hex git writes it in. */
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * Whether a ruling's path is a pattern, which names no one file a content
+ * can be bound to: it holds a character a glob reads.
+ */
+export function isPattern(path: string): boolean {
+  return /[*?[\]{}()!]/.test(path);
+}
+
+/** Why a ruling's Content cannot be read, or `null` where it can. */
+function contentProblem(id: string, paths: readonly string[], content: readonly string[]): string | null {
+  const pattern = paths.find(isPattern);
+  if (pattern !== undefined) return `ruling ${id} binds content to ${pattern}, a pattern; content is bound to files alone`;
+  if (content.length !== paths.length) return `ruling ${id} holds ${content.length} object ids in Content for ${paths.length} in Paths; it holds one for each path, in their order`;
+  const bad = content.find((object) => !OBJECT_ID.test(object));
+  return bad === undefined ? null : `ruling ${id} holds "${bad}" in Content, which is no git object id`;
+}
 
 function normal(text: string): string {
   return text.replace(/[*_`]/g, '').trim().toLowerCase();
@@ -89,6 +118,7 @@ export function readRulings(tables: readonly TableView[]): { rulings: RulingRow[
     const pathsColumn = at('paths', 'path', 'files');
     const decisionColumn = at('decision');
     const noteColumn = at('note', 'notes', 'reason');
+    const contentColumn = at('content');
     if (idColumn < 0 || pathsColumn < 0 || decisionColumn < 0) continue;
     for (const row of table.rows) {
       const id = normal(row.cells[idColumn] ?? '').toUpperCase();
@@ -110,7 +140,14 @@ export function readRulings(tables: readonly TableView[]): { rulings: RulingRow[
         problems.push({ line: row.line, message: `ruling ${id} appears twice` });
         continue;
       }
-      rulings.push({ id, paths, decision, note: (row.cells[noteColumn] ?? '').trim(), line: row.line });
+      // A table without the column reads no cell for it, as one with an empty cell.
+      const content = pathsOf(row.cells[contentColumn] ?? '');
+      const problem = content.length === 0 ? null : contentProblem(id, paths, content);
+      if (problem !== null) {
+        problems.push({ line: row.line, message: problem });
+        continue;
+      }
+      rulings.push({ id, paths, decision, note: (row.cells[noteColumn] ?? '').trim(), line: row.line, content: content.length === 0 ? null : content });
     }
   }
   return { rulings, problems };
@@ -174,9 +211,22 @@ function cell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
-/** The table row a ruling writes. */
-export function renderRow(id: string, paths: readonly string[], decision: 'allow' | 'deny', note: string): string {
-  return `| ${id} | ${paths.map((path) => `\`${cell(path)}\``).join(', ')} | ${decision} | ${cell(note)} |`;
+/** The table row a ruling writes, with the blobs it is bound to where it is. */
+export function renderRow(id: string, paths: readonly string[], decision: 'allow' | 'deny', note: string, content: readonly string[] | null = null): string {
+  const bound = content === null ? '' : ` ${content.map((object) => `\`${object}\``).join(', ')} |`;
+  return `| ${id} | ${paths.map((path) => `\`${cell(path)}\``).join(', ')} | ${decision} | ${cell(note)} |${bound}`;
+}
+
+/**
+ * A table's header and delimiter lines with a `Content` column added at
+ * the end, where the header names none: what a bound row needs to be read
+ * by its column. A line that ends without a pipe is given one before the
+ * cell. `null` where the header names the column already.
+ */
+function withContent(header: string, delimiter: string): readonly [string, string] | null {
+  if (header.split('|').some((name) => normal(name) === 'content')) return null;
+  const add = (line: string, text: string): string => (line.trimEnd().endsWith('|') ? `${line.trimEnd()} ${text} |` : `${line.trimEnd()} | ${text}`);
+  return [add(header, 'Content'), add(delimiter, '---')];
 }
 
 /**
@@ -189,14 +239,22 @@ export function addRulingRow(
   section: string,
   row: string,
   where: { readonly headingLine: number | null; readonly tableEndLine: number | null },
+  bound = false,
 ): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
   // A text splits into one line at least, so the first check here is the
   // compiler's, and its mutants are equivalent.
   const trailing = lines.length > 0 && lines[lines.length - 1] === '' ? lines.pop() : undefined;
-  const header = ['| Ruling | Paths | Decision | Note |', '| --- | --- | --- | --- |'];
+  const header = bound ? ['| Ruling | Paths | Decision | Note | Content |', '| --- | --- | --- | --- | --- |'] : ['| Ruling | Paths | Decision | Note |', '| --- | --- | --- | --- |'];
   if (where.tableEndLine !== null) {
+    // The table's header is the first of the lines with a pipe that end
+    // where its rows do, and its delimiter the next: a table's lines need
+    // no pipe at their start.
+    let top = where.tableEndLine;
+    while (top > 0 && lines[top - 1]!.includes('|')) top -= 1;
+    const widened = bound ? withContent(lines[top]!, lines[top + 1]!) : null;
+    if (widened !== null) lines.splice(top, 2, ...widened);
     lines.splice(where.tableEndLine, 0, row);
   } else if (where.headingLine !== null) {
     // A line of prose right under the table would read as one more row.
