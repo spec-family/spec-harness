@@ -840,7 +840,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // guard off or holds every write, one only a shell can read, the writes
   // Claude Code starts it for where they are not all of them, and what
   // onFailure changes.
-  const lineNotes = wiring.lines.flatMap((line) => [line.detail, line.cover, line.note, line.timeout]).filter((note): note is string => note !== null);
+  const lineNotes = wiring.lines.flatMap((line) => [line.detail, line.cover, line.note, line.timeout, line.copilot]).filter((note): note is string => note !== null);
   // What stands over every line: a plugin that is turned on and is not on
   // this machine, or cannot be told to be, and disableAllHooks, which
   // switches off whatever hooks there are.

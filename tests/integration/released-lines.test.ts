@@ -495,6 +495,17 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
     note: null,
     timeout: null,
     cutShort: false,
+    copilot: null,
+  };
+  /**
+   * What it says of the same line on an entry without what has GitHub
+   * Copilot pass over it, as every release up to 0.26.0 wrote it, and the
+   * plugin carries, which Copilot does not read (ADR-0012).
+   */
+  const UNPASSED = {
+    ...RELEASED,
+    copilot:
+      '"hook claude" in .claude/settings.json: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line where .github/hooks/spec-harness.json is there, so that hook copilot guards its edits',
   };
   const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, '/the/project', () => false);
 
@@ -503,7 +514,10 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
     expect(hooks).toHaveLength(3);
     for (const written of hooks) {
       const said = reportHooks([{ file: '.claude/settings.json', settings: held(entry(written.line)) }], '/the/project', read);
-      expect(said, written.releases).toEqual([RELEASED]);
+      // Said of init's line as it is now, with no keys; 0.1's npx command, a shell line Copilot runs as it is,
+      // and the earlier scope's line, which doctor says init moves, are not.
+      const current = typeof written.line !== 'string' && written.line.some((word) => word.includes('@spec-family/'));
+      expect(said, written.releases).toEqual([current ? UNPASSED : RELEASED]);
     }
   });
 
@@ -511,13 +525,13 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
     // What init writes today, and the plugin's own file: each holds the
     // released matcher under both events, and is read as it stands.
     const plugin: unknown = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
-    for (const settings of [withSessionStart(mergeClaudeSettings({}) ?? {}, () => false), plugin]) {
+    for (const [settings, expected] of [[withSessionStart(mergeClaudeSettings({}) ?? {}, () => false), RELEASED], [plugin, UNPASSED]] as const) {
       const groups = (settings as { hooks: Record<string, { matcher: string }[]> }).hooks;
       expect(Object.keys(groups)).toEqual(['PreToolUse', 'PostToolUse', 'SessionStart']);
       for (const event of ['PreToolUse', 'PostToolUse']) expect(groups[event]?.map((group) => group.matcher), event).toEqual([MATCHER]);
       // The entry as a session starts names no matcher, and is read for no write.
       expect(groups['SessionStart']?.map((group) => group.matcher)).toEqual([undefined]);
-      expect(reportHooks([{ file: '.claude/settings.json', settings }], '/the/project', read)).toEqual([RELEASED]);
+      expect(reportHooks([{ file: '.claude/settings.json', settings }], '/the/project', read)).toEqual([expected]);
     }
     // The tools it names are the ones the hook reads a file from, and no other:
     // every one a supported Claude Code can call, and the one name more that
@@ -536,9 +550,9 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
   it('reads the matcher every release wrote the same under every release of Claude Code, and under none: one string, with no comma and no hyphen in it', () => {
     // A comma separates names only from Claude Code 2.1.191 on, a hyphenated name is matched exactly only from 2.1.195 on, and an array for a matcher unloads a file's hooks (ADR-0005): none is in a line a release wrote.
     const plugin: unknown = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
-    for (const settings of [mergeClaudeSettings({}), plugin]) {
+    for (const [settings, expected] of [[mergeClaudeSettings({}), RELEASED], [plugin, UNPASSED]] as const) {
       for (const release of [{ state: 'ok', version: '2.1.139' }, { state: 'ok', version: '2.1.190' }, { state: 'ok', version: '2.1.191' }, { state: 'ok', version: '2.1.194' }, { state: 'ok', version: '2.1.195' }, { state: 'outdated', version: '2.0.0' }, { state: 'unknown', reason: 'no claude is on PATH' }, null] as const) {
-        expect(reportHooks([{ file: '.claude/settings.json', settings }], '/the/project', read, undefined, matchingUnder(release)), JSON.stringify(release)).toEqual([RELEASED]);
+        expect(reportHooks([{ file: '.claude/settings.json', settings }], '/the/project', read, undefined, matchingUnder(release)), JSON.stringify(release)).toEqual([expected]);
       }
       expect(arrayMatcher(settings)).toBeNull();
     }

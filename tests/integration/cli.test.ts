@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { HELP, run } from '../../src/cli.js';
-import { mergeClaudeSettings, mergeMcp, reportHooks } from '../../src/configure.js';
+import { COPILOT_HOOKS, GUARD_HOOK, mergeClaudeSettings, mergeMcp, reportHooks } from '../../src/configure.js';
 import { BIN, brief, BRIEF_FILE, claudeOf, cleanup, cli, git, installFake, installHarness, installPlugin, parsed, repository, repository as aRepository, ROOT, siblings, SPEC_BRIEF, spawnBin, temp, write, type Repository } from './helpers.js';
 
 const PROTECTION_NOTE = "protectHarness is not set, so since 0.27.0 the guard refuses a round's write to a file it runs on or takes its trust from, such as .claude/settings.json and .spec-harness.json, unless a signed ruling allows it: set \"protectHarness\": \"ask\" in .spec-harness.json to be asked instead";
@@ -1006,13 +1006,16 @@ describe('doctor on the Claude Code that runs the guard (ADR-0012)', () => {
 describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", () => {
   // Each project here installs spec-harness, whose script the lines name and
   // doctor looks for: a line whose script is not there is a test of its own.
+  // Each has Copilot's own guard too, which the lines pass Copilot over to,
+  // so that doctor says nothing of Copilot here (ADR-0012, amended 2026-12-06).
   const repository = (...args: Parameters<typeof aRepository>): Repository => {
     const repo = aRepository(...args);
     installHarness(repo.root);
+    repo.write('.github/hooks/spec-harness.json', JSON.stringify(COPILOT_HOOKS));
     return repo;
   };
   const SCRIPT = '${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js';
-  const hook = (rest: readonly string[], more: Readonly<Record<string, unknown>> = {}) => ({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude', ...rest], timeout: 60, ...more });
+  const hook = (rest: readonly string[], more: Readonly<Record<string, unknown>> = {}) => ({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude', ...rest], bash: GUARD_HOOK['bash'], powershell: GUARD_HOOK['powershell'], timeout: 60, ...more });
   /** The hooks under both events with the matcher given, which is the one init writes unless a test is about another. */
   const settings = (hooks: readonly unknown[], matcher = 'Edit|Write|MultiEdit|NotebookEdit'): string => JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks }], PostToolUse: [{ matcher, hooks }] } });
 

@@ -27,6 +27,7 @@ Configures the family to agree. It prints the plan, merges into files that exist
   - a `.codex` directory: the guard's group under `PreToolUse` in `.codex/hooks.json`, beside what is there, run as `hook codex` before `apply_patch` and before a shell command, since Codex applies a patch a shell command hands `apply_patch`. Codex runs a project's hook once a person trusts it, in `/hooks`.
   - a `.github/hooks` directory: `.github/hooks/spec-harness.json`, a file of the guard's own, run as `hook copilot` before Copilot creates or edits a file. Copilot's cloud agent reads it from the default branch, so it guards once it is merged there.
   - Neither directory is made: a repository whose agents are others keeps neither file ([`guard` and the hooks](guard.md)).
+  - Copilot reads `.claude/settings.json` as well. Each entry `init` writes there carries `bash` and `powershell`, which Copilot runs in place of the line: they pass over Claude Code's hook where `.github/hooks/spec-harness.json` is there, so that its own file guards it, and hold the edit with a line saying so where it is not; `init --write` adds them to its entries an earlier release wrote. Claude Code runs `command` and `args` as before.
 - **git's pre-commit hook**, where git runs it from: `core.hooksPath`, relative, absolute or under `~`, and the shared hooks of a linked worktree.
   - It refuses a commit that changes what the active brief protects, for any agent or none, a shell's writes included.
   - With `--git-hook` it is written; without, the plan advises it (`advise`).

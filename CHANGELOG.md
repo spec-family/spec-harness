@@ -57,6 +57,28 @@ cannot turn a run red. The family's policy is
   gains `cutShort` (ADR-0002, amended 2026-12-05). Upgrading: give the
   entry `"timeout": 60`, as `init` writes it, or no `timeout`.
 
+### Changed
+
+- **GitHub Copilot passes over `init`'s line in `.claude/settings.json`
+  to its own guard**: it reads that file too, and ran the line as `node`
+  alone, holding every edit without a word. Each entry `init` writes there
+  carries `bash` and `powershell`, which Copilot runs in place of the
+  line: they exit 0 where `.github/hooks/spec-harness.json` is there, at
+  the top of the work tree, so `hook copilot` guards its edits, and where
+  it is not, say so in one line and exit 2, which still holds the edit.
+  Claude Code runs the line as before. `init --write` adds the keys to
+  entries an earlier release wrote, and `doctor` notes one without them,
+  and one with them where Copilot's file is not there;
+  `claudeCode.lines[]` in `--format json` gains `copilot` (ADR-0012,
+  amended 2026-12-05 and 2026-12-06).
+- **The `gitlab`, `sarif` and `github` formats are written by spec-core's
+  `report`**, the module every tool of the family moves to, copied at
+  spec-core ff7a508 with the rest of the vendored modules. Every issue,
+  result and command reads as before, and GitLab fingerprints are hashed as
+  before, so no issue reopens; the SARIF driver names the release as
+  `semanticVersion` too, beside `version`.
+  Upgrading: nothing to do.
+
 ### Added
 
 - **A ruling can be bound to the content the person approved.** `rule <id>

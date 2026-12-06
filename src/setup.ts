@@ -46,6 +46,7 @@ import {
   measuresArchive,
   mergeClaudeSettings,
   withOnFailure,
+  withPassOver,
   withSessionStart,
   withTurnReport,
   reportsTurns,
@@ -390,21 +391,27 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     // background, where the hooks reference gives the field no effect, and
     // is left without it (ADR-0012).
     const blocked = options.blockOnFailure && (merged !== null || !broken) ? withOnFailure(merged ?? settings ?? {}) : null;
-    const written = blocked ?? merged;
+    // What has GitHub Copilot, which reads this file too, pass over init's
+    // entries an earlier release wrote, which it ran as node alone and held
+    // every edit by (ADR-0012, amended 2026-12-05).
+    const passed = merged !== null || !broken ? withPassOver(blocked ?? merged ?? settings ?? {}) : null;
+    const written = passed ?? blocked ?? merged;
+    const passes = `bash and powershell on init's entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where ${COPILOT_HOOKS_FILE} is there, and holds every edit with a word saying so where it is not`;
     const holds = `onFailure "block" on init's PreToolUse, PostToolUse and SessionStart entries, so that Claude Code ${ON_FAILURE_SINCE} or later holds a write where the hook cannot start or runs past its timeout`;
     if (written === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
     else {
-      // What onFailure adds is said after what else is written, and alone where nothing else is.
+      // What onFailure and the keys for Copilot add are said after what else
+      // is written, and alone where nothing else is.
       const what =
         merged === null
-          ? holds
+          ? null
           : guarded === null
             ? `beside the guard hooks, ${beside.join('; ')}`
             : `${holdsEarlierGuard(settings) ? `${GUARD_MOVED}; ` : ''}the guard hooks, run with node from the project's install: a PreToolUse hook refuses writes to protected files; a PostToolUse hook warns about writes outside the scope${beside.map((part) => `; ${part}`).join('')}${left === '' ? '' : `; ${left}`}`;
       steps.push({
         file: SETTINGS,
         action: settings === null ? 'create' : 'update',
-        detail: blocked === null || merged === null ? what : `${what}; ${holds}`,
+        detail: [what, blocked === null ? null : holds, passed === null ? null : passes].filter((part): part is string => part !== null).join('; '),
         apply: () => writeAtomic(settingsFile, stringify(written)),
       });
     }

@@ -49,6 +49,7 @@ import {
   SPEC_BRIEF_CONFIGS,
   startsSessions,
   wiringState,
+  COPILOT_HOOKS_FILE,
   type BaseSource,
   type ClaudeCodeWiring,
   type ClaudeSettings,
@@ -718,8 +719,10 @@ export async function claudeCodeWiring(root: string, io: CliIO, pattern: Pattern
   const turnEnd = sources.some(({ settings }) => reportsTurns(settings, isHook));
   // init writes its hooks into the project's file alone, and none where an array unloads it.
   const unloaded = arrayMatcher(sources.find(({ file }) => file === PROJECT_SETTINGS)!.settings);
+  // Copilot's own guard, which init's line in Claude Code's settings has it pass over to.
+  const copilotHere = isFile(join(root, ...COPILOT_HOOKS_FILE.split('/')));
   const under = (release: ClaudeCodeCheck | null): ClaudeCodeWiring => {
-    const lines = reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, matchingUnder(release), readsOnFailure(release), places === null ? null : { projects: places, isFile });
+    const lines = reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, matchingUnder(release), readsOnFailure(release), places === null ? null : { projects: places, isFile }, copilotHere);
     // A line Claude Code starts for no write, before one or after, is in no
     // one's way: it is said, and the file is not counted for it.
     const hooks = sources.map(({ file }) => file).filter((file) => lines.some((line) => line.file === file && (isStarted(line.before) || isStarted(line.after))));
@@ -727,7 +730,7 @@ export async function claudeCodeWiring(root: string, io: CliIO, pattern: Pattern
     return { plugin, presence, pluginVersions: versions.map((version) => basename(version)), pluginScripts: scripts, hooksOff: hooksDisabled(sources), hooks, lines, server, sessionStart, turnEnd, release, unloaded };
   };
   const untold = under(null);
-  const asked = reported ? wiringState(untold) !== 'none' : JSON.stringify(untold.lines) !== JSON.stringify(reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern));
+  const asked = reported ? wiringState(untold) !== 'none' : JSON.stringify(untold.lines) !== JSON.stringify(reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, undefined, undefined, undefined, copilotHere));
   // Read again under the release, where it was asked: what is read without
   // one is what is read under one that cannot be told. What asks it is
   // loaded here, where it is asked: the hook loads these operations for
