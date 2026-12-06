@@ -737,6 +737,121 @@ export const COPILOT_HOOKS: Readonly<Json> = Object.freeze({
   },
 });
 
+/**
+ * The line each of Cursor, Gemini CLI and Devin runs: one string, which
+ * bash and PowerShell both read, since Cursor runs its hooks through
+ * PowerShell on Windows and Gemini CLI through `bash -c` or PowerShell, and
+ * neither documents a list of arguments. git names the top of the
+ * repository, so a session started below it runs the script all the same.
+ */
+function agentLine(agent: string): string {
+  return `node "$(git rev-parse --show-toplevel)/${PROJECT_SCRIPT}" hook ${agent}`;
+}
+
+/** Whether an entry, or a group's entry, runs `hook <agent>`, by the words on its command. */
+function runsAgentHook(agent: string): (entry: unknown) => boolean {
+  const runs = (hook: unknown): boolean => {
+    const command = field(hook, 'command');
+    return typeof command === 'string' && command.includes('spec-harness') && command.includes(`hook ${agent}`);
+  };
+  return (entry) => {
+    const hooks = field(entry, 'hooks');
+    return runs(entry) || (Array.isArray(hooks) && hooks.some(runs));
+  };
+}
+
+/**
+ * The file of another agent's hooks init writes into, where the agent's
+ * directory is, and what it adds: the event's list, under `hooks` or at the
+ * top of the file, and the item the guard is in it (ADR-0012, amended
+ * 2026-12-05). Sixty seconds each, as Claude Code's entry: every one of the
+ * three runs the tool when the hook runs past its timeout.
+ */
+export interface AgentHooks {
+  readonly agent: 'cursor' | 'gemini' | 'devin';
+  /** The agent, as its documentation names it. */
+  readonly name: string;
+  /** The directory that says the repository keeps the agent's configuration. */
+  readonly directory: string;
+  /** The file, from the repository's top. */
+  readonly file: string;
+  /** Where the event's list stands: under `hooks`, or at the top of the file. */
+  readonly under: 'hooks' | null;
+  readonly event: string;
+  readonly item: Readonly<Json>;
+  /** What else a file init makes holds, beside the event's list. */
+  readonly fresh: Readonly<Json>;
+}
+
+export const AGENT_HOOKS: readonly AgentHooks[] = [
+  {
+    // Cursor's project hooks (docs.grok.com/build/agents-window/hooks, read
+    // 2026-12-05): a flat list under `hooks`, `version` 1 required, the
+    // timeout in seconds; every edit comes as `Write`.
+    agent: 'cursor',
+    name: 'Cursor',
+    directory: '.cursor',
+    file: '.cursor/hooks.json',
+    under: 'hooks',
+    event: 'preToolUse',
+    item: Object.freeze({ command: agentLine('cursor'), matcher: 'Write', timeout: 60 }),
+    fresh: Object.freeze({ version: 1 }),
+  },
+  {
+    // Gemini CLI's project settings (google-gemini/gemini-cli docs/hooks,
+    // read 2026-12-05): groups under `hooks`, the timeout in milliseconds.
+    agent: 'gemini',
+    name: 'Gemini CLI',
+    directory: '.gemini',
+    file: '.gemini/settings.json',
+    under: 'hooks',
+    event: 'BeforeTool',
+    item: Object.freeze({ matcher: 'write_file|replace', hooks: [{ type: 'command', name: 'spec-harness', command: agentLine('gemini'), timeout: 60_000 }] }),
+    fresh: Object.freeze({}),
+  },
+  {
+    // Devin's project hooks (docs.devin.ai/cli/extensibility/hooks, read
+    // 2026-12-05): the whole file is the hooks object, the timeout in seconds.
+    agent: 'devin',
+    name: 'Devin',
+    directory: '.devin',
+    file: '.devin/hooks.v1.json',
+    under: null,
+    event: 'PreToolUse',
+    item: Object.freeze({ matcher: 'write|edit|apply_patch|notebook_edit', hooks: [{ type: 'command', command: agentLine('devin'), timeout: 60 }] }),
+    fresh: Object.freeze({}),
+  },
+];
+
+/**
+ * An agent's hooks file with the guard's item added to the event's list;
+ * `null` where an item there runs `hook <agent>` already; and `'unread'`
+ * where the file, or the list, is in a shape the agent's reference does not
+ * give, which init leaves to the person.
+ */
+export function mergeAgentHooks(current: Json, hooks: AgentHooks): Json | null | 'unread' {
+  const container = hooks.under === null ? current : (current[hooks.under] ?? {});
+  if (!isObject(container) || Array.isArray(container)) return 'unread';
+  const before = container[hooks.event] ?? [];
+  if (!Array.isArray(before)) return 'unread';
+  if (before.some(runsAgentHook(hooks.agent))) return null;
+  const listed = { ...container, [hooks.event]: [...before, hooks.item] };
+  const base = Object.keys(current).length === 0 ? { ...hooks.fresh } : current;
+  return hooks.under === null ? { ...base, ...listed } : { ...base, [hooks.under]: listed };
+}
+
+/** Whether an agent's hooks file runs `hook <agent>` under its event: what doctor says of a directory the agent keeps. */
+export function agentGuarded(current: unknown, hooks: AgentHooks): boolean {
+  const container = hooks.under === null ? current : field(current, hooks.under);
+  const listed = field(container, hooks.event);
+  return Array.isArray(listed) && listed.some(runsAgentHook(hooks.agent));
+}
+
+/** What doctor says of a directory an agent keeps whose hooks file runs no hook of the guard's, or `null`. */
+export function describeAgentUnguarded(hooks: AgentHooks): string {
+  return `${hooks.directory} is here, and ${hooks.file} runs no spec-harness hook under ${hooks.event}, so no hook of its own guards ${hooks.name}'s writes: spec-harness init --write adds hook ${hooks.agent}`;
+}
+
 /** A key of a file read as JSON; a file that is missing, or is not a JSON object, holds nothing. */
 function field(file: unknown, key: string): unknown {
   return isObject(file) ? file[key] : undefined;

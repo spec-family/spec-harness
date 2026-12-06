@@ -4,7 +4,11 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_HOOKS,
+  agentGuarded,
   arrayMatcher,
+  describeAgentUnguarded,
+  mergeAgentHooks,
   chooseBase,
   COMMA_SINCE,
   describeArrayMatcher,
@@ -2492,6 +2496,69 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       after: TOOLS,
       cover: `${W}: which writes Claude Code waits on it before cannot be told here (under PreToolUse it has the matcher ${JSON.stringify(slow)})`,
     });
+  });
+});
+
+describe("Cursor's, Gemini CLI's and Devin's hooks files (ADR-0012, amended 2026-12-05)", () => {
+  const [cursor, gemini, devin] = AGENT_HOOKS;
+  const line = (agent: string) => `node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook ${agent}`;
+
+  it('writes each agent its own line, under its own event, with its timeout in its own unit', () => {
+    expect(AGENT_HOOKS.map((agent) => [agent.agent, agent.name, agent.directory, agent.file, agent.under, agent.event])).toEqual([
+      ['cursor', 'Cursor', '.cursor', '.cursor/hooks.json', 'hooks', 'preToolUse'],
+      ['gemini', 'Gemini CLI', '.gemini', '.gemini/settings.json', 'hooks', 'BeforeTool'],
+      ['devin', 'Devin', '.devin', '.devin/hooks.v1.json', null, 'PreToolUse'],
+    ]);
+    expect(mergeAgentHooks({}, cursor!)).toEqual({ version: 1, hooks: { preToolUse: [{ command: line('cursor'), matcher: 'Write', timeout: 60 }] } });
+    expect(mergeAgentHooks({}, gemini!)).toEqual({ hooks: { BeforeTool: [{ matcher: 'write_file|replace', hooks: [{ type: 'command', name: 'spec-harness', command: line('gemini'), timeout: 60_000 }] }] } });
+    expect(mergeAgentHooks({}, devin!)).toEqual({ PreToolUse: [{ matcher: 'write|edit|apply_patch|notebook_edit', hooks: [{ type: 'command', command: line('devin'), timeout: 60 }] }] });
+  });
+
+  it("adds the guard beside what a file holds, keeps one that runs it, and leaves a shape the agent does not read", () => {
+    const theirs = { command: 'npm run lint', matcher: 'Write' };
+    expect(mergeAgentHooks({ version: 1, hooks: { preToolUse: [theirs], stop: [{ command: 'x' }] } }, cursor!)).toEqual({
+      version: 1,
+      hooks: { preToolUse: [theirs, cursor!.item], stop: [{ command: 'x' }] },
+    });
+    // A file that holds something is not given what a fresh one is.
+    expect(mergeAgentHooks({ theme: 'dark' }, gemini!)).toEqual({ theme: 'dark', hooks: { BeforeTool: [gemini!.item] } });
+    expect(mergeAgentHooks({ theme: 'dark' }, cursor!)).toEqual({ theme: 'dark', hooks: { preToolUse: [cursor!.item] } });
+    expect(mergeAgentHooks({ PostToolUse: [] }, devin!)).toEqual({ PostToolUse: [], PreToolUse: [devin!.item] });
+    for (const agent of AGENT_HOOKS) {
+      const merged = mergeAgentHooks({}, agent);
+      expect(mergeAgentHooks(merged === null || merged === 'unread' ? {} : merged, agent), agent.agent).toBeNull();
+    }
+    // A line the person wrote that runs the hook is theirs, and kept.
+    expect(mergeAgentHooks({ hooks: { preToolUse: [{ command: 'npx --no-install spec-harness hook cursor' }] } }, cursor!)).toBeNull();
+    expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook devin --brief 001' }] }] }, devin!)).toBeNull();
+    // A group that runs it beside another program runs it, as does a list where another item stands before it.
+    expect(mergeAgentHooks({ hooks: { BeforeTool: [{ matcher: 'replace', hooks: [{ command: 'npm run lint' }, { command: 'spec-harness hook gemini' }] }] } }, gemini!)).toBeNull();
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }, gemini!.item] } }, gemini!)).toBe(true);
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }] } }, gemini!)).toBe(false);
+    // Another agent's line, or another program's, is not the guard.
+    expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }] }, devin!)).toEqual({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }, devin!.item] });
+    expect(mergeAgentHooks({ PreToolUse: [{ command: 'other hook devin' }] }, devin!)).toEqual({ PreToolUse: [{ command: 'other hook devin' }, devin!.item] });
+    for (const shape of [{ hooks: [] }, { hooks: 'x' }, { hooks: { preToolUse: {} } }, { hooks: { preToolUse: 'x' } }]) expect(mergeAgentHooks(shape, cursor!), JSON.stringify(shape)).toBe('unread');
+    expect(mergeAgentHooks({ PreToolUse: 'x' }, devin!)).toBe('unread');
+    // What it is handed is not changed.
+    const given = { hooks: { BeforeTool: [] } };
+    mergeAgentHooks(given, gemini!);
+    expect(given).toEqual({ hooks: { BeforeTool: [] } });
+  });
+
+  it("says where an agent's file runs no hook of the guard's under its event", () => {
+    for (const agent of AGENT_HOOKS) {
+      const merged = mergeAgentHooks({}, agent);
+      expect(agentGuarded(merged, agent), agent.agent).toBe(true);
+      expect(agentGuarded({}, agent), agent.agent).toBe(false);
+    }
+    expect(agentGuarded({ hooks: { postToolUse: [cursor!.item] } }, cursor!)).toBe(false);
+    expect(agentGuarded({ PreToolUse: [gemini!.item] }, devin!)).toBe(false);
+    expect(agentGuarded({ hooks: { BeforeTool: 'x' } }, gemini!)).toBe(false);
+    for (const nothing of [null, 'unreadable', [], 7]) expect(agentGuarded(nothing, cursor!), String(nothing)).toBe(false);
+    expect(describeAgentUnguarded(gemini!)).toBe(
+      ".gemini is here, and .gemini/settings.json runs no spec-harness hook under BeforeTool, so no hook of its own guards Gemini CLI's writes: spec-harness init --write adds hook gemini",
+    );
   });
 });
 

@@ -821,6 +821,60 @@ reference (read 2026-12-06) gives as a refusal of the tool call under
   `.github/hooks` is a directory. It fails nothing: Claude Code is guarded
   as before, and nothing is let through.
 
+*Amended 2026-12-05.* **Three more ways in: Cursor, Gemini CLI and Devin.**
+Each has hooks before a tool that can hold a write, each in a language of
+its own, read from its reference on 2026-12-05 (Cursor's from its forum as
+well). `hook cursor`, `hook gemini` and `hook devin` take the path
+`hook codex` and `hook copilot` share: a reader per agent turns the
+question into the tool and the files it writes, the one decision runs, and
+an answer per agent says it. `hook claude` is unchanged, byte for byte, for
+every question of Claude Code's.
+
+- Cursor: `preToolUse` in `.cursor/hooks.json`, every edit as `Write`;
+  a refusal is `permission` `deny` with `user_message` and
+  `agent_message`. Its reference names no field for the file: `file_path`
+  is from its forum alone, so every name an editing tool of the agents read
+  gives a file is read, and `guard.md` labels the field so and asks a user
+  whose every edit is refused to file an issue.
+- Gemini CLI: `BeforeTool` in `.gemini/settings.json`, `write_file` and
+  `replace` by `file_path`; a refusal is `decision` `deny` with
+  `reason`. Its timeout is in milliseconds.
+- Devin: `PreToolUse` in `.devin/hooks.v1.json`, `write`, `edit`,
+  `apply_patch` and `notebook_edit`, whose arguments its reference does
+  not give, so every name a file is given under, and a patch's files, are
+  read; a refusal is `decision` `block` with `reason`.
+- **An `ask` is refused** on all three, and the reason says the person was
+  to decide: Cursor does not enforce one before a tool, Gemini CLI's
+  reference gives none, and Devin's none before a tool. A guess that one
+  asks would let the write through where it does not.
+- **They fail closed in words, exit 0**, as Codex and Copilot: each runs the
+  tool where a hook fails, times out or says nothing it reads, so a question
+  the hook cannot read, a writing tool that names no file, and a write the
+  guard cannot check are refused, in the agent's language.
+- **The line is one string**, `node "$(git rev-parse --show-toplevel)/…"
+  hook <agent>`, which bash and PowerShell both run: neither Cursor nor
+  Gemini CLI documents a list of arguments, and each documents one shell or
+  the other.
+- **The double run under Cursor and Devin.** Both run the hooks of
+  `.claude/settings.json` as well. `hook claude` knows their question, by
+  `cursor_version`, or Devin's `prompt_id` or `tool_provenance`, says in
+  one line that it checks nothing for it and names the hook that does, and
+  passes it; the agent's own hook checks the write. Both let a write through
+  for a hook that exits otherwise than they read, so the Claude line, which
+  they run as best they can, holds nothing there, and needs no change of the
+  kind Copilot's did.
+- `init` writes each file where the repository keeps the agent's directory,
+  beside what the file holds, and makes no directory; `doctor` notes a
+  directory whose file runs no hook of the guard's, and fails nothing. No
+  key is added to the configuration.
+- **Antigravity is left out.** Its hooks are in a format of its own, and its
+  references give neither its exit codes nor what it does when a hook fails,
+  so whether a refusal would hold anything cannot be told from them.
+- Tested against: Claude Code, the real agent; Codex, its reference and its
+  source; Gemini CLI, its reference and its source; Copilot, Cursor and
+  Devin, their documentation alone. No run of any agent but Claude Code has
+  sent the hook a question.
+
 ## Consequences
 
 - A plugin turned on by managed settings or `--settings` is invisible to

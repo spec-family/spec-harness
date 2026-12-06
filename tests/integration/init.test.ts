@@ -4,7 +4,7 @@ import { delimiter, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { CODEX_GROUP, COPILOT_HOOKS, GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PRE_COMMIT, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
+import { AGENT_HOOKS, CODEX_GROUP, COPILOT_HOOKS, GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PRE_COMMIT, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
 import { stateDirectory, StateError } from '../../src/fs.js';
 import { claudeCodeWiring, claudeSettingsFiles, pluginDirectories } from '../../src/round.js';
 import { gitHook, NOT_INSTALLED } from '../../src/setup.js';
@@ -91,6 +91,50 @@ describe('init', () => {
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), `${JSON.stringify({ hooks: { Stop: [stop] } })}\n`);
     expect((await cli(['init', '--write'], repo.root)).stdout).toContain('update  .codex/hooks.json\n');
     expect(JSON.parse(readFileSync(join(repo.root, '.codex', 'hooks.json'), 'utf8'))).toEqual({ hooks: { Stop: [stop], PreToolUse: [CODEX_GROUP] } });
+  });
+
+  it("writes Cursor's, Gemini CLI's and Devin's hooks where the repository keeps their directories, and doctor notes one that runs none (ADR-0012, amended 2026-12-05)", async () => {
+    const without = installed();
+    const plain = await cli(['init', '--write'], without.root);
+    for (const agent of AGENT_HOOKS) expect(plain.stdout, agent.agent).not.toContain(agent.file);
+    for (const agent of AGENT_HOOKS) expect(existsSync(join(without.root, agent.directory)), agent.agent).toBe(false);
+    const repo = installed();
+    for (const agent of AGENT_HOOKS) mkdirSync(join(repo.root, agent.directory));
+    writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{"theme":"dark"}\n');
+    const unguarded = await cli(['doctor', '--format', 'json'], repo.root);
+    const agents = parsed<{ agents: { agent: string; file: string; guarded: boolean; note: string | null }[] }>(unguarded).agents;
+    expect(agents.map(({ agent, file, guarded }) => ({ agent, file, guarded }))).toEqual([
+      { agent: 'cursor', file: '.cursor/hooks.json', guarded: false },
+      { agent: 'gemini', file: '.gemini/settings.json', guarded: false },
+      { agent: 'devin', file: '.devin/hooks.v1.json', guarded: false },
+    ]);
+    expect(agents[1]?.note).toBe(".gemini is here, and .gemini/settings.json runs no spec-harness hook under BeforeTool, so no hook of its own guards Gemini CLI's writes: spec-harness init --write adds hook gemini");
+    const pretty = await cli(['doctor'], repo.root);
+    expect(pretty.stdout).toContain("\nagents  .devin is here, and .devin/hooks.v1.json runs no spec-harness hook under PreToolUse, so no hook of its own guards Devin's writes: spec-harness init --write adds hook devin\n");
+    const written = await cli(['init', '--write'], repo.root);
+    expect(written.stdout).toContain('create  .cursor/hooks.json\n        Cursor runs the guard before it writes a file, hook cursor\n');
+    expect(written.stdout).toContain('update  .gemini/settings.json\n        Gemini CLI runs the guard before it writes a file, hook gemini\n');
+    expect(written.stdout).toContain('create  .devin/hooks.v1.json\n        Devin runs the guard before it writes a file, hook devin\n');
+    const [cursor, gemini, devin] = AGENT_HOOKS;
+    expect(JSON.parse(readFileSync(join(repo.root, '.cursor', 'hooks.json'), 'utf8'))).toEqual({ version: 1, hooks: { preToolUse: [cursor!.item] } });
+    expect(JSON.parse(readFileSync(join(repo.root, '.gemini', 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', hooks: { BeforeTool: [gemini!.item] } });
+    expect(JSON.parse(readFileSync(join(repo.root, '.devin', 'hooks.v1.json'), 'utf8'))).toEqual({ PreToolUse: [devin!.item] });
+    const again = await cli(['init'], repo.root);
+    expect(again.stdout).toContain('keep    .cursor/hooks.json\n        Cursor runs the guard, hook cursor\n');
+    const guarded = parsed<{ agents: { guarded: boolean; note: string | null }[] }>(await cli(['doctor', '--format', 'json'], repo.root)).agents;
+    expect(guarded.map(({ guarded: on, note }) => [on, note])).toEqual([[true, null], [true, null], [true, null]]);
+    expect((await cli(['doctor'], repo.root)).stdout).not.toContain('\nagents  ');
+    // A file it cannot read, or in a shape the agent does not read, is left to the person.
+    writeFileSync(join(repo.root, '.devin', 'hooks.v1.json'), '{ not json');
+    writeFileSync(join(repo.root, '.cursor', 'hooks.json'), '{"version":1,"hooks":[]}\n');
+    writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{ not json');
+    const advised = await cli(['init'], repo.root);
+    expect(advised.stdout).toContain(`advise  .devin/hooks.v1.json\n        cannot be read as JSON; add ${JSON.stringify(devin!.item)} under "PreToolUse" by hand\n`);
+    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
+    // One under a key, read as JSON or not, is said as one that cannot be read, and left as it is.
+    expect(advised.stdout).toContain(`advise  .gemini/settings.json\n        cannot be read as JSON; add ${JSON.stringify(gemini!.item)} under "hooks"."BeforeTool" by hand\n`);
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    expect(readFileSync(join(repo.root, '.gemini', 'settings.json'), 'utf8')).toBe('{ not json');
   });
 
   it('applies the plan with --write, and a second run changes nothing', async () => {
