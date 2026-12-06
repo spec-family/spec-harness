@@ -1,11 +1,12 @@
 {
- "schemaVersion": 1,
+ "schemaVersion": 2,
  "entries": [
   {
    "file": "src/audit.ts",
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -13,6 +14,7 @@
    "mutator": "ConditionalExpression",
    "original": "typeof version !== 'number'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -20,6 +22,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -27,6 +30,7 @@
    "mutator": "BlockStatement",
    "original": "{ return run(argv, { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env }); }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -34,6 +38,7 @@
    "mutator": "CallExpression",
    "original": "chunks.push(chunk as Buffer);",
    "replacement": ";",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -41,6 +46,7 @@
    "mutator": "ConditionalExpression",
    "original": "base.kind === 'resolved'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -48,6 +54,7 @@
    "mutator": "ConditionalExpression",
    "original": "brief.problems === undefined",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -55,6 +62,7 @@
    "mutator": "ConditionalExpression",
    "original": "error instanceof ConfigError && error.file !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -62,6 +70,7 @@
    "mutator": "ConditionalExpression",
    "original": "error.file !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -69,6 +78,7 @@
    "mutator": "ConditionalExpression",
    "original": "error.file === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -76,6 +86,7 @@
    "mutator": "ConditionalExpression",
    "original": "found !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -83,6 +94,7 @@
    "mutator": "ConditionalExpression",
    "original": "hook.state === 'unreadable'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -90,6 +102,7 @@
    "mutator": "ConditionalExpression",
    "original": "io.stdin !== undefined",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -97,6 +110,7 @@
    "mutator": "ConditionalExpression",
    "original": "kept === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -104,6 +118,7 @@
    "mutator": "ConditionalExpression",
    "original": "line.state === 'guards'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -111,6 +126,7 @@
    "mutator": "ConditionalExpression",
    "original": "tree === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -118,6 +134,7 @@
    "mutator": "LogicalOperator",
    "original": "error instanceof ConfigError && error.file !== null",
    "replacement": "error instanceof ConfigError || error.file !== null",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -125,6 +142,7 @@
    "mutator": "MethodExpression",
    "original": "process.argv.slice(2)",
    "replacement": "process.argv",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -132,6 +150,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -139,6 +158,7 @@
    "mutator": "StringLiteral",
    "original": "'error'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -146,6 +166,7 @@
    "mutator": "StringLiteral",
    "original": "'unresolved'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -153,6 +174,7 @@
    "mutator": "StringLiteral",
    "original": "'utf8'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -160,6 +182,7 @@
    "mutator": "ConditionalExpression",
    "original": "report === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -167,6 +190,7 @@
    "mutator": "MethodExpression",
    "original": "file.content.endsWith('\\n')",
    "replacement": "file.content.startsWith('\\n')",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -174,6 +198,7 @@
    "mutator": "OptionalChaining",
    "original": "unverified?.reason",
    "replacement": "unverified.reason",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -181,6 +206,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -188,6 +214,7 @@
    "mutator": "ConditionalExpression",
    "original": "typeof value !== 'number'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -195,6 +222,7 @@
    "mutator": "OptionalChaining",
    "original": "command[0]?.trim",
    "replacement": "command[0].trim",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -202,6 +230,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -209,6 +238,7 @@
    "mutator": "ArrowFunction",
    "original": "() => false",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -216,6 +246,7 @@
    "mutator": "ConditionalExpression",
    "original": "entry !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -223,6 +254,7 @@
    "mutator": "MethodExpression",
    "original": "groups.some((group, index) => group !== before[index])",
    "replacement": "groups.every((group, index) => group !== before[index])",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -230,6 +262,7 @@
    "mutator": "StringLiteral",
    "original": "'path'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -237,6 +270,7 @@
    "mutator": "Regex",
    "original": "/^spec-guard:\\s*/",
    "replacement": "/^spec-guard:\\s/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -244,6 +278,7 @@
    "mutator": "Regex",
    "original": "/^spec-guard:\\s*/",
    "replacement": "/spec-guard:\\s*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -251,6 +286,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -258,6 +294,7 @@
    "mutator": "StringLiteral",
    "original": "'nul'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -265,6 +302,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -272,6 +310,7 @@
    "mutator": "ArrowFunction",
    "original": "(path) => repositoryPath(path, top, cwd) !== null",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -279,6 +318,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Each caller reads the answer with `!`, so the mutant that answers // nothing here is equivalent. return false; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -286,6 +326,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Falling out of the catch answers undefined, which no answer is read // from either: the mutant without the return is equivalent. return null; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -293,6 +334,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Falling out of the catch answers undefined, which the caller reads as // false: the mutant without the return is equivalent. return false; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -300,6 +342,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Nothing at the path, or nothing the account may look at. Its callers // compare the answer with a real path, which neither `null` nor what an // empty block answers is, so that mutant is equivalent. return null; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -307,13 +350,15 @@
    "mutator": "BlockStatement",
    "original": "{ return null; }",
    "replacement": "{}",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/fs.ts",
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -321,6 +366,7 @@
    "mutator": "ConditionalExpression",
    "original": "!isFile(file)",
    "replacement": "false",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -328,6 +374,7 @@
    "mutator": "ConditionalExpression",
    "original": "found === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -335,6 +382,7 @@
    "mutator": "ConditionalExpression",
    "original": "found.top !== realSpelling(root)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -342,6 +390,7 @@
    "mutator": "ConditionalExpression",
    "original": "parent === current",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -349,6 +398,7 @@
    "mutator": "ConditionalExpression",
    "original": "paths.some((path) => repositoryPath(path, top, cwd) !== null)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -356,6 +406,7 @@
    "mutator": "ConditionalExpression",
    "original": "repositoryPath(path, top, cwd) !== null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -363,6 +414,7 @@
    "mutator": "ConditionalExpression",
    "original": "sep === '/'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -370,6 +422,7 @@
    "mutator": "EqualityOperator",
    "original": "now - (await stat(file)).mtimeMs > ANSWER_LIFE_MS",
    "replacement": "now - (await stat(file)).mtimeMs >= ANSWER_LIFE_MS",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -377,6 +430,7 @@
    "mutator": "MethodExpression",
    "original": "absolute.slice(root.length)",
    "replacement": "absolute",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -384,6 +438,7 @@
    "mutator": "MethodExpression",
    "original": "paths.some((path) => repositoryPath(path, top, cwd) !== null)",
    "replacement": "paths.every(path => repositoryPath(path, top, cwd) !== null)",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -391,6 +446,7 @@
    "mutator": "MethodExpression",
    "original": "target.slice(top.length)",
    "replacement": "target",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -398,6 +454,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ force: true }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -405,6 +462,7 @@
    "mutator": "Regex",
    "original": "/[\\\\/]/",
    "replacement": "/[^\\\\/]/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -412,6 +470,7 @@
    "mutator": "Regex",
    "original": "/^gitdir: (.+)$/m",
    "replacement": "/^gitdir: (.+)/m",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -419,6 +478,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -426,13 +486,23 @@
    "mutator": "StringLiteral",
    "original": "'utf8'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 4
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "BlockStatement",
+   "original": "{ return value(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd); }",
+   "replacement": "{}",
+   "kind": "clock",
+   "count": 1
   },
   {
    "file": "src/git.ts",
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -440,6 +510,7 @@
    "mutator": "ConditionalExpression",
    "original": "principal !== undefined",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -447,6 +518,7 @@
    "mutator": "ConditionalExpression",
    "original": "run.code === 0",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -454,6 +526,7 @@
    "mutator": "ConditionalExpression",
    "original": "typeof (error as { code?: unknown }).code === 'number'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -461,6 +534,7 @@
    "mutator": "ConditionalExpression",
    "original": "typeof (error as { code?: unknown }).code === 'number'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -468,13 +542,15 @@
    "mutator": "EqualityOperator",
    "original": "commonDir.trim() !== commonDir",
    "replacement": "commonDir.trim() === commonDir",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/git.ts",
    "mutator": "EqualityOperator",
    "original": "typeof (error as { code?: unknown }).code === 'number'",
    "replacement": "typeof (error as { code?: unknown; }).code !== 'number'",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -482,6 +558,7 @@
    "mutator": "LogicalOperator",
    "original": "run.code === 0 && principal !== undefined",
    "replacement": "run.code === 0 || principal !== undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -489,6 +566,7 @@
    "mutator": "MethodExpression",
    "original": "text.trim()",
    "replacement": "text",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -496,6 +574,7 @@
    "mutator": "Regex",
    "original": "/^([0-9a-f]{40,64}) /",
    "replacement": "/([0-9a-f]{40,64}) /",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -503,6 +582,7 @@
    "mutator": "StringLiteral",
    "original": "'number'",
    "replacement": "\"\"",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -510,6 +590,15 @@
    "mutator": "UnaryOperator",
    "original": "-1",
    "replacement": "+1",
+   "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/guard.ts",
+   "mutator": "ConditionalExpression",
+   "original": "problem.field === null || GUARDED_FIELDS.includes(problem.field)",
+   "replacement": "true",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -517,13 +606,15 @@
    "mutator": "EqualityOperator",
    "original": "brief === null",
    "replacement": "brief !== null",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/hooks.ts",
    "mutator": "BlockStatement",
    "original": "{ // Read as an empty object, a text that is not JSON holds no record // either: that mutant is equivalent. return null; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -531,6 +622,7 @@
    "mutator": "ConditionalExpression",
    "original": "request.session !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -538,13 +630,15 @@
    "mutator": "EqualityOperator",
    "original": "decision.verdict === 'allow'",
    "replacement": "decision.verdict !== 'allow'",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/host.ts",
    "mutator": "BlockStatement",
    "original": "{ // Windows refuses a file that is no program before any callback, as // spawn UNKNOWN, where Linux reports it to the callback: doctor says // so rather than stop. The sweep runs on Linux, so this line is the // Windows job's to hold. failed(error as Error); }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -552,6 +646,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -559,6 +654,7 @@
    "mutator": "CallExpression",
    "original": "failed(error as Error);",
    "replacement": ";",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -566,6 +662,7 @@
    "mutator": "ConditionalExpression",
    "original": "directory === ''",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -573,6 +670,15 @@
    "mutator": "ObjectLiteral",
    "original": "{ encoding: 'utf8', windowsHide: true, timeout: 15_000, shell: false }",
    "replacement": "{}",
+   "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/host.ts",
+   "mutator": "StringLiteral",
+   "original": "'.COM'",
+   "replacement": "\"\"",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -580,6 +686,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -587,6 +694,7 @@
    "mutator": "ArithmeticOperator",
    "original": "name.length + 1",
    "replacement": "name.length - 1",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -594,6 +702,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -601,13 +710,23 @@
    "mutator": "BlockStatement",
    "original": "{ const tag = list[i] as Tag; if (tag.name !== 'testcase' || tag.kind === 'close') continue; const name = tag.attributes['name'] ?? ''; const classname = tag.attributes['classname'] ?? ''; if (tag.kind === 'self') { cases.push({ name, classname, outcome: 'passed', message: '' }); continue; } let outcome: JUnitCase['outcome'] = 'passed'; const messages: string[] = []; let j = i + 1; for (; j < list.length; j += 1) { const inner = list[j] as Tag; if (inner.name === 'testcase' && inner.kind === 'close') break; if (inner.kind === 'close') continue; if (inner.name === 'failure' || inner.name === 'error') { outcome = inner.name === 'failure' ? 'failed' : outcome === 'failed' ? 'failed' : 'errored'; const message = inner.attributes['message']; if (message !== undefined && message !== '') messages.push(message); if (inner.kind === 'open') { const end = list.findIndex((candidate, k) => k > j && candidate.name === inner.name && candidate.kind === 'close'); if (end > j) { const body = innerText(xml, inner.end, (list[end] as Tag).start); if (body !== '') messages.push(body); } } } else if (inner.name === 'skipped' && outcome === 'passed') { outcome = 'skipped'; } } if (j >= list.length) return { ok: false, error: `test case \"${name}\" is never closed` }; cases.push({ name, classname, outcome, message: messages.join('\\n') }); i = j; }",
    "replacement": "{}",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/junit.ts",
    "mutator": "ConditionalExpression",
    "original": "candidate.kind === 'close'",
    "replacement": "true",
+   "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/junit.ts",
+   "mutator": "ConditionalExpression",
+   "original": "close < xml.length",
+   "replacement": "false",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -615,6 +734,7 @@
    "mutator": "ConditionalExpression",
    "original": "inner.kind === 'close'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -622,6 +742,7 @@
    "mutator": "ConditionalExpression",
    "original": "inner.kind === 'close'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -629,6 +750,7 @@
    "mutator": "EqualityOperator",
    "original": "close < 0",
    "replacement": "close <= 0",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -636,6 +758,7 @@
    "mutator": "EqualityOperator",
    "original": "close < xml.length",
    "replacement": "close <= xml.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -643,6 +766,7 @@
    "mutator": "EqualityOperator",
    "original": "end > j",
    "replacement": "end >= j",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -650,6 +774,7 @@
    "mutator": "EqualityOperator",
    "original": "i < xml.length",
    "replacement": "i <= xml.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -657,6 +782,7 @@
    "mutator": "EqualityOperator",
    "original": "k > j",
    "replacement": "k >= j",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -664,13 +790,15 @@
    "mutator": "EqualityOperator",
    "original": "open < 0",
    "replacement": "open >= 0",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/junit.ts",
    "mutator": "MethodExpression",
    "original": "body.slice(name.length + 1)",
    "replacement": "body",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -678,6 +806,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -685,6 +814,7 @@
    "mutator": "StringLiteral",
    "original": "'close'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -692,6 +822,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -699,6 +830,7 @@
    "mutator": "ConditionalExpression",
    "original": "line === ''",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -706,6 +838,7 @@
    "mutator": "ConditionalExpression",
    "original": "name !== undefined",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -713,6 +846,7 @@
    "mutator": "EqualityOperator",
    "original": "i < line.length",
    "replacement": "i <= line.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -720,6 +854,7 @@
    "mutator": "EqualityOperator",
    "original": "i < text.length",
    "replacement": "i <= text.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -727,6 +862,7 @@
    "mutator": "EqualityOperator",
    "original": "i < value.length",
    "replacement": "i <= value.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -734,6 +870,7 @@
    "mutator": "EqualityOperator",
    "original": "j < text.length",
    "replacement": "j <= text.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -741,6 +878,7 @@
    "mutator": "MethodExpression",
    "original": "stripTomlComment(lines[i] as string).trim()",
    "replacement": "stripTomlComment(lines[i] as string)",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -748,6 +886,7 @@
    "mutator": "MethodExpression",
    "original": "trimmed.startsWith('\"')",
    "replacement": "trimmed.endsWith('\"')",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -755,6 +894,7 @@
    "mutator": "MethodExpression",
    "original": "trimmed.startsWith(\"'\")",
    "replacement": "trimmed.endsWith(\"'\")",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -762,6 +902,7 @@
    "mutator": "Regex",
    "original": "/(^|\\s)#.*$/",
    "replacement": "/(^|\\s)#.*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -769,6 +910,7 @@
    "mutator": "Regex",
    "original": "/\\/\\/.*$/",
    "replacement": "/\\/\\/.*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -776,6 +918,7 @@
    "mutator": "Regex",
    "original": "/^require\\s*\\($/",
    "replacement": "/require\\s*\\($/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -783,6 +926,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -790,13 +934,15 @@
    "mutator": "StringLiteral",
    "original": "'require'",
    "replacement": "\"\"",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/plugin.ts",
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -804,6 +950,7 @@
    "mutator": "StringLiteral",
    "original": "`${context.root}/.git`",
    "replacement": "``",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -811,13 +958,15 @@
    "mutator": "ArrowFunction",
    "original": "<T extends { readonly spec?: Spec | undefined }>(item: T, file: string): item is T & { readonly spec: Spec } => item.spec?.file.replace(/\\\\/g, '/') === file",
    "replacement": "() => undefined",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/premises.ts",
    "mutator": "ConditionalExpression",
    "original": "active.kind !== 'found'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -825,6 +974,7 @@
    "mutator": "ConditionalExpression",
    "original": "own.length === 0 && unread.length === 0",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -832,6 +982,7 @@
    "mutator": "ConditionalExpression",
    "original": "i === 0",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -839,6 +990,7 @@
    "mutator": "EqualityOperator",
    "original": "colon < 0",
    "replacement": "colon <= 0",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -846,6 +998,7 @@
    "mutator": "EqualityOperator",
    "original": "i < raw.length",
    "replacement": "i <= raw.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -853,6 +1006,7 @@
    "mutator": "MethodExpression",
    "original": "rest.join(' ').trim()",
    "replacement": "rest.join(' ')",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -860,6 +1014,7 @@
    "mutator": "MethodExpression",
    "original": "trimmed.startsWith('\"')",
    "replacement": "trimmed.endsWith('\"')",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -867,6 +1022,7 @@
    "mutator": "MethodExpression",
    "original": "trimmed.startsWith(\"'\")",
    "replacement": "trimmed.endsWith(\"'\")",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -874,6 +1030,7 @@
    "mutator": "OptionalChaining",
    "original": "result.runs[0]?.outcome",
    "replacement": "result.runs[0].outcome",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -881,6 +1038,7 @@
    "mutator": "StringLiteral",
    "original": "' '",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -888,6 +1046,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -895,6 +1054,7 @@
    "mutator": "ConditionalExpression",
    "original": "cache !== null && cache.text === text",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -902,6 +1062,7 @@
    "mutator": "EqualityOperator",
    "original": "heading.line > line",
    "replacement": "heading.line >= line",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -909,6 +1070,7 @@
    "mutator": "EqualityOperator",
    "original": "table.line < endLine",
    "replacement": "table.line <= endLine",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -916,6 +1078,7 @@
    "mutator": "EqualityOperator",
    "original": "table.line > heading.endLine",
    "replacement": "table.line >= heading.endLine",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -923,6 +1086,7 @@
    "mutator": "MethodExpression",
    "original": "text .replace(/[*_`]/g, '') .replace(/^\\s*\\d+[.)]?\\s+/, '') .replace(/[:\\s]+$/, '') .trim() .toLowerCase()",
    "replacement": "text.replace(/[*_`]/g, '').replace(/^\\s*\\d+[.)]?\\s+/, '').replace(/[:\\s]+$/, '').trim().toUpperCase()",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -930,6 +1094,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ text, scan: result }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -937,6 +1102,7 @@
    "mutator": "OptionalChaining",
    "original": "scanned.lines[block.line - 1]?.content",
    "replacement": "scanned.lines[block.line - 1].content",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -944,6 +1110,7 @@
    "mutator": "OptionalChaining",
    "original": "scanned.lines[line - 1]?.content",
    "replacement": "scanned.lines[line - 1].content",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -951,6 +1118,7 @@
    "mutator": "Regex",
    "original": "/^ */",
    "replacement": "/ */",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -958,6 +1126,7 @@
    "mutator": "Regex",
    "original": "/^\\s*\\d+[.)]?\\s+/",
    "replacement": "/^\\s*\\d+[.)]?\\s/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -965,6 +1134,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -972,6 +1142,7 @@
    "mutator": "ArrowFunction",
    "original": "(path) => isDirectory(resolve(root, path))",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -979,13 +1150,15 @@
    "mutator": "BlockStatement",
    "original": "{ // Read as text by `String`, where an encoding named it in a word a // mutant could empty and JSON.parse read the Buffer as text all the same. const request: EscalationRequest = JSON.parse(String(await readFile(join(directory, name)))); out.push(request); }",
    "replacement": "{}",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/round.ts",
    "mutator": "BooleanLiteral",
    "original": "false",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -993,6 +1166,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1000,6 +1174,7 @@
    "mutator": "ConditionalExpression",
    "original": "!(error instanceof SiblingError)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1007,6 +1182,7 @@
    "mutator": "ConditionalExpression",
    "original": "'absent' in answer",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1014,6 +1190,7 @@
    "mutator": "ConditionalExpression",
    "original": "brief === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1021,6 +1198,7 @@
    "mutator": "ConditionalExpression",
    "original": "config === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1028,6 +1206,7 @@
    "mutator": "ConditionalExpression",
    "original": "error instanceof SiblingError || error instanceof SiblingOutputError",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1035,6 +1214,7 @@
    "mutator": "ConditionalExpression",
    "original": "line.state !== 'guards'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1042,6 +1222,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ title: null, status: null }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1049,6 +1230,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ unavailable: answer.absent }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1056,6 +1238,7 @@
    "mutator": "StringLiteral",
    "original": "'absent'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1063,6 +1246,7 @@
    "mutator": "StringLiteral",
    "original": "'either'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1070,6 +1254,7 @@
    "mutator": "ConditionalExpression",
    "original": "lines.length > 0",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1077,6 +1262,7 @@
    "mutator": "ConditionalExpression",
    "original": "next !== undefined",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1084,6 +1270,7 @@
    "mutator": "EqualityOperator",
    "original": "lines.length > 0",
    "replacement": "lines.length >= 0",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1091,6 +1278,7 @@
    "mutator": "EqualityOperator",
    "original": "n > highest",
    "replacement": "n >= highest",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1098,6 +1286,7 @@
    "mutator": "MethodExpression",
    "original": "next.trim()",
    "replacement": "next",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1105,6 +1294,7 @@
    "mutator": "OptionalChaining",
    "original": "lines[lines.length - 1]?.trim",
    "replacement": "lines[lines.length - 1].trim",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1112,6 +1302,7 @@
    "mutator": "ArrayDeclaration",
    "original": "['/pid', String(child.pid), '/T', '/F']",
    "replacement": "[]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1119,6 +1310,7 @@
    "mutator": "ArrowFunction",
    "original": "(resolve) => setTimeout(resolve, SETTLE_MS)",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1126,6 +1318,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Git refused a worktree its job broke, could not delete all of the // directory, holds nothing of it any more, or cannot be run. The answer // is read with `!` and nowhere else, so the mutant that answers nothing // here is equivalent. return false; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1133,6 +1326,7 @@
    "mutator": "BlockStatement",
    "original": "{ // Reached when the group is already gone, and the command's shell with // it, as when the command left something outside the group holding its // output; on Windows when the shell has only just ended, which taskkill // sees before Node does; and there when taskkill cannot be run, where // stopping the shell is what is left. No test takes that last path. // `kill` goes through Node's own hold on the shell, and does nothing // once that is gone. child.kill('SIGKILL'); }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1140,6 +1334,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 4
   },
   {
@@ -1147,6 +1342,7 @@
    "mutator": "ConditionalExpression",
    "original": "!forgotten",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -1154,6 +1350,7 @@
    "mutator": "ConditionalExpression",
    "original": "child.pid === undefined",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1161,6 +1358,7 @@
    "mutator": "ConditionalExpression",
    "original": "Date.now() > deadline",
    "replacement": "false",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -1168,6 +1366,7 @@
    "mutator": "ConditionalExpression",
    "original": "process.platform !== 'win32'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1175,6 +1374,7 @@
    "mutator": "ConditionalExpression",
    "original": "process.platform === 'win32'",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -1182,6 +1382,7 @@
    "mutator": "EqualityOperator",
    "original": "Date.now() > deadline",
    "replacement": "Date.now() >= deadline",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1189,6 +1390,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ stdio: 'ignore', windowsHide: true, timeout: ANSWER_MS }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1196,6 +1398,7 @@
    "mutator": "OptionalChaining",
    "original": "child.stderr?.destroy",
    "replacement": "child.stderr.destroy",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1203,6 +1406,7 @@
    "mutator": "OptionalChaining",
    "original": "child.stderr?.on",
    "replacement": "child.stderr.on",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1210,6 +1414,7 @@
    "mutator": "OptionalChaining",
    "original": "child.stdout?.destroy",
    "replacement": "child.stdout.destroy",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1217,6 +1422,7 @@
    "mutator": "OptionalChaining",
    "original": "child.stdout?.on",
    "replacement": "child.stdout.on",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1224,6 +1430,7 @@
    "mutator": "StringLiteral",
    "original": "'/F'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1231,6 +1438,7 @@
    "mutator": "StringLiteral",
    "original": "'/pid'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1238,6 +1446,7 @@
    "mutator": "StringLiteral",
    "original": "'/T'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1245,6 +1454,7 @@
    "mutator": "StringLiteral",
    "original": "'ignore'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1252,6 +1462,7 @@
    "mutator": "StringLiteral",
    "original": "'taskkill'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1259,6 +1470,7 @@
    "mutator": "StringLiteral",
    "original": "'win32'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 3
   },
   {
@@ -1266,6 +1478,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -1273,6 +1486,7 @@
    "mutator": "ArrowFunction",
    "original": "(): boolean => true",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1280,6 +1494,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1287,6 +1502,7 @@
    "mutator": "ConditionalExpression",
    "original": "!mayBeElsewhere(directory, server.root)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1294,6 +1510,7 @@
    "mutator": "ConditionalExpression",
    "original": "common === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1301,6 +1518,7 @@
    "mutator": "ConditionalExpression",
    "original": "io.stdin === undefined",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1308,6 +1526,7 @@
    "mutator": "ConditionalExpression",
    "original": "realSpelling(found.root) === realSpelling(server.root)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1315,6 +1534,7 @@
    "mutator": "ConditionalExpression",
    "original": "typeof id === 'string'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1322,6 +1542,7 @@
    "mutator": "ObjectLiteral",
    "original": "{ write: (): boolean => true }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1329,6 +1550,7 @@
    "mutator": "Regex",
    "original": "/^---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
    "replacement": "/---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1336,6 +1558,7 @@
    "mutator": "ArrowFunction",
    "original": "() => false",
    "replacement": "() => undefined",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1343,6 +1566,7 @@
    "mutator": "ConditionalExpression",
    "original": "config !== 'unreadable'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1350,6 +1574,7 @@
    "mutator": "ConditionalExpression",
    "original": "config !== null",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1357,6 +1582,7 @@
    "mutator": "ConditionalExpression",
    "original": "config !== null && config !== 'unreadable'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1364,6 +1590,7 @@
    "mutator": "ConditionalExpression",
    "original": "config === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1371,6 +1598,7 @@
    "mutator": "LogicalOperator",
    "original": "config !== null && config !== 'unreadable'",
    "replacement": "config !== null || config !== 'unreadable'",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1378,6 +1606,7 @@
    "mutator": "StringLiteral",
    "original": "'unreadable'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1385,6 +1614,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -1392,6 +1622,7 @@
    "mutator": "BlockStatement",
    "original": "{ execFile( program, [...rest, ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8', // Keeps a console window from opening on Windows; the sweep runs on // Linux, where the mutant is equivalent. windowsHide: true, timeout: ms, shell: false, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }, }, (error, stdout, stderr) => { if (stoppedAtLimit(error)) { reject(new SiblingError(`${name} did not answer within ${said}, and was stopped`)); return; } const failure = error as (Error & { code?: unknown; syscall?: unknown }) | null; // Of what reaches here, only the error of a process that was never // made names the system call that failed, `spawn` and the program: // ENOENT, and on Linux and macOS EACCES for a directory or a file // that may not be run. One that ran has its exit code, and one // stopped at its limit was answered above. if (failure !== null && typeof failure.syscall === 'string') { resolve(unstarted); return; } const code = failure === null ? 0 : typeof failure.code === 'number' ? failure.code : -1; resolve({ code, stdout, stderr }); }, ); }",
    "replacement": "{}",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -1399,6 +1630,7 @@
    "mutator": "BlockStatement",
    "original": "{ return undefined; }",
    "replacement": "{}",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1406,6 +1638,7 @@
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1413,6 +1646,7 @@
    "mutator": "CallExpression",
    "original": "throw new SiblingError(error.message);",
    "replacement": ";",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1420,6 +1654,7 @@
    "mutator": "ConditionalExpression",
    "original": "!isFile(file)",
    "replacement": "false",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -1427,6 +1662,7 @@
    "mutator": "ConditionalExpression",
    "original": "error instanceof SiblingOutputError",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1434,6 +1670,7 @@
    "mutator": "ConditionalExpression",
    "original": "error instanceof SiblingOutputError",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1441,6 +1678,7 @@
    "mutator": "ConditionalExpression",
    "original": "inputs === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1448,6 +1686,7 @@
    "mutator": "ConditionalExpression",
    "original": "stdout === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1455,13 +1694,15 @@
    "mutator": "EqualityOperator",
    "original": "failure !== null",
    "replacement": "failure === null",
-   "count": 1
+   "count": 1,
+   "kind": "clock"
   },
   {
    "file": "src/siblings.ts",
    "mutator": "MethodExpression",
    "original": "name.toUpperCase()",
    "replacement": "name.toLowerCase()",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1469,6 +1710,7 @@
    "mutator": "StringLiteral",
    "original": "'utf8'",
    "replacement": "\"\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1476,6 +1718,7 @@
    "mutator": "ConditionalExpression",
    "original": "at === -1",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1483,6 +1726,7 @@
    "mutator": "ConditionalExpression",
    "original": "text.charAt(i + 1) === '\"'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1490,6 +1734,7 @@
    "mutator": "EqualityOperator",
    "original": "at < text.length",
    "replacement": "at <= text.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1497,6 +1742,7 @@
    "mutator": "EqualityOperator",
    "original": "i < text.length",
    "replacement": "i <= text.length",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1504,6 +1750,7 @@
    "mutator": "Regex",
    "original": "/^\"((?:\\\\\"|[^\"])*)\"/",
    "replacement": "/\"((?:\\\\\"|[^\"])*)\"/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1511,6 +1758,7 @@
    "mutator": "Regex",
    "original": "/^([^ \\t]*)[ \\t]*(.*)$/s",
    "replacement": "/([^ \\t]*)[ \\t]*(.*)$/s",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1518,6 +1766,7 @@
    "mutator": "Regex",
    "original": "/^([^ \\t]*)[ \\t]*(.*)$/s",
    "replacement": "/^([^ \\t]*)[ \\t]*(.*)/s",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1525,6 +1774,7 @@
    "mutator": "Regex",
    "original": "/^[ \\t]*/",
    "replacement": "/[ \\t]*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1532,6 +1782,7 @@
    "mutator": "Regex",
    "original": "/^[ \\t]*/",
    "replacement": "/^[ \\t]/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1539,6 +1790,7 @@
    "mutator": "Regex",
    "original": "/^[ \\t\\r\\n]*/",
    "replacement": "/[ \\t\\r\\n]*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1546,6 +1798,7 @@
    "mutator": "Regex",
    "original": "/^[^,=\"]*/",
    "replacement": "/[^,=\"]*/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1553,6 +1806,7 @@
    "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1560,6 +1814,7 @@
    "mutator": "UnaryOperator",
    "original": "-1",
    "replacement": "+1",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1567,6 +1822,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1574,6 +1830,7 @@
    "mutator": "ConditionalExpression",
    "original": "command === undefined",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1581,6 +1838,7 @@
    "mutator": "Regex",
    "original": "/\\s+/",
    "replacement": "/\\s/",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1588,6 +1846,7 @@
    "mutator": "ArrayDeclaration",
    "original": "[]",
    "replacement": "[\"Stryker was here\"]",
+   "kind": "unexplained",
    "count": 2
   },
   {
@@ -1595,6 +1854,7 @@
    "mutator": "ConditionalExpression",
    "original": "!mayBeElsewhere(cwd, named.root)",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1602,6 +1862,7 @@
    "mutator": "ConditionalExpression",
    "original": "common === null",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1609,6 +1870,7 @@
    "mutator": "ConditionalExpression",
    "original": "found.root === named.root",
    "replacement": "false",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1616,6 +1878,7 @@
    "mutator": "ConditionalExpression",
    "original": "found.tree === 'unread'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1623,6 +1886,7 @@
    "mutator": "ConditionalExpression",
    "original": "realSpelling(tree.root) === top",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1630,6 +1894,7 @@
    "mutator": "ConditionalExpression",
    "original": "token.kind === 'option'",
    "replacement": "true",
+   "kind": "unexplained",
    "count": 1
   },
   {
@@ -1637,6 +1902,7 @@
    "mutator": "StringLiteral",
    "original": "'utf8'",
    "replacement": "\"\"",
+   "kind": "clock",
    "count": 1
   }
  ]
