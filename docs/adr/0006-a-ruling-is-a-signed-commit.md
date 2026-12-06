@@ -215,6 +215,34 @@ unread.
   one signed, or one signed by a key the base's allowed signers do not
   list, verifies as nothing, and the error stands.
 
+*Amended 2026-12-06.* **A ruling can be bound to the content the person
+approved.** A signed `allow` allowed its paths for the rest of the round,
+so the agent could change a file again after the person looked at it, and
+the ruling still counted. An optional fifth column, `Content`, holds one
+git object id for each path, in the order of `Paths`: the blob of the file
+as the person ruled on it. `rule <id> --allow --bind` fills it from the
+work tree, and adds the column where a table has none.
+
+- The id is the one git would store, `git hash-object --path`, so that a
+  file's attributes, a clean filter or `text eol=crlf`, are applied as
+  `git add` applies them: the bytes of a CRLF checkout would bind an id no
+  commit holds. A git object id, not a digest of our own: no hashing code
+  here, and the repository's object format, SHA-1 or SHA-256, chooses it.
+- The signature on the row's commit covers the cell: an agent that rewrites
+  it needs a new signature, as for any part of the row.
+- Files alone: a ruling whose paths hold a pattern, or whose Content holds
+  another count of ids than of paths, or an id that is not 40 or 64
+  lower-case hex digits, is unreadable, and allows nothing. An empty cell,
+  or no column, binds nothing.
+- The audit reports a file a verified, bound ruling names that HEAD holds
+  otherwise, or no longer, as `ruling-content-changed`, a **warning**, as a
+  new rule starts. The guard keeps allowing the path, since a hook cannot
+  know a write's content before the write; spec-brief's archive, through
+  the plugin, waives the path as before. Having the waiver hold only for a
+  matching blob is a later change of what fails a run.
+- `measured.rulings` gains `bound` and `changed`; `rulings` lists the ids.
+  A new table `rule` writes without `--bind` keeps four columns.
+
 ## Consequences
 
 No new format, service or network: git, OpenSSH 8.1 or later (2019), and an

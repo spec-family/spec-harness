@@ -60,6 +60,7 @@ describe('options', () => {
       allow: false,
       deny: false,
       note: undefined,
+      bind: false,
       id: undefined,
       at: undefined,
     });
@@ -99,6 +100,7 @@ describe('options', () => {
       '--allow',
       '--deny',
       '--note', 'n',
+      '--bind',
       '--id', 'p',
       '--at', 'head',
     ]);
@@ -106,7 +108,7 @@ describe('options', () => {
       command: 'escalate',
       positionals: [],
       // Each once, in the order given, by its long name.
-      given: ['brief', 'base', 'root', 'format', 'strict', 'if-round', 'require-measured', 'write', 'git-hook', 'block-on-failure', 'path', 'reason', 'option', 'recommend', 'list', 'show', 'allow', 'deny', 'note', 'id', 'at'],
+      given: ['brief', 'base', 'root', 'format', 'strict', 'if-round', 'require-measured', 'write', 'git-hook', 'block-on-failure', 'path', 'reason', 'option', 'recommend', 'list', 'show', 'allow', 'deny', 'note', 'bind', 'id', 'at'],
       // Every value of each option that takes one; a list has its own, and an option that takes none has no value.
       written: { brief: ['012'], base: ['origin/main'], root: ['/repo'], format: ['json'], reason: ['why'], recommend: ['Allow'], show: ['E-1'], note: ['n'], id: ['p'], at: ['head'] },
       brief: '012',
@@ -130,6 +132,7 @@ describe('options', () => {
       allow: true,
       deny: true,
       note: 'n',
+      bind: true,
       id: 'p',
       at: 'head',
     });

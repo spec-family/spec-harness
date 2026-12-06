@@ -80,7 +80,8 @@ Commands:
                       --list shows what waits; --show <id> prints one memo. Neither
                       raises a request: beside one, only --root and --format are read.
   rule <id>           Record a person's ruling in the brief: --allow or --deny, with
-                      --note <text>. It counts once committed signed.
+                      --note <text>; --bind ties an allow to the files as they stand.
+                      It counts once committed signed.
   rulings [brief]     The brief's rulings, and whether each one's signature verifies.
   audit [brief]       Did the round stay inside the lines: what the archive would say,
                       the brief's assertions, unverified rulings, new dependencies

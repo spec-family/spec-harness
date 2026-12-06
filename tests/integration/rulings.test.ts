@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { blobAt } from '../../src/git.js';
 import type { Decision } from '../../src/guard.js';
 import type { EscalationRequest } from '../../src/rulings.js';
 import { tools } from '../../src/server.js';
@@ -280,12 +282,12 @@ describe('rule', () => {
     bad.write(BRIEF_FILE, `${bad.read(BRIEF_FILE)}\n## Rulings\n\n| Ruling | Paths | Decision |\n| --- | --- | --- |\n| R-001-1 | \`a\` | perhaps |\n`);
     expect(parsed(await cli(['rulings', '--format', 'json'], bad.root))).toMatchObject({ command: 'rulings', brief: '001' });
     expect((await cli(['rulings'], bad.root)).stdout).toBe(
-      `brief 001 holds no ruling\nwarning  ${BRIEF_FILE}:25  ruling R-001-1 decides "perhaps"; a decision is allow or deny  ruling-unreadable\n         a ruling row is | id | \`paths\` | allow or deny | note |\n`,
+      `brief 001 holds no ruling\nwarning  ${BRIEF_FILE}:25  ruling R-001-1 decides "perhaps"; a decision is allow or deny  ruling-unreadable\n         a ruling row is | id | \`paths\` | allow or deny | note |, and a fifth cell, where it is bound, holds a git object id for each path\n`,
     );
     const result = await rulings(bad);
     expect(result.code).toBe(1);
     expect(result.problems).toEqual([
-      { rule: 'ruling-unreadable', severity: 'warning', message: 'ruling R-001-1 decides "perhaps"; a decision is allow or deny', hint: 'a ruling row is | id | `paths` | allow or deny | note |', file: BRIEF_FILE, line: 25 },
+      { rule: 'ruling-unreadable', severity: 'warning', message: 'ruling R-001-1 decides "perhaps"; a decision is allow or deny', hint: 'a ruling row is | id | `paths` | allow or deny | note |, and a fifth cell, where it is bound, holds a git object id for each path', file: BRIEF_FILE, line: 25 },
     ]);
   });
 });
@@ -485,6 +487,107 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     for (const sign of [(repo: Repository) => repo.commit('ruling R-001-1, unsigned'), (repo: Repository) => commitSigned(repo, agent.key, 'ruling R-001-1, signed by the agent')]) {
       expect(await changed(sign)).toEqual({ code: 1, findings: [expect.objectContaining({ severity: 'error', message: said })] });
     }
+  });
+
+  describe('bound to the content the person approved (ADR-0006, amended 2026-12-06)', () => {
+    interface Audited {
+      findings: Finding[];
+      measured: { rulings: { verified: number; unverified: number; bound: number; changed: number } };
+    }
+    const audited = async (repo: Repository): Promise<{ changed: Finding[]; rulings: Audited['measured']['rulings'] }> => {
+      const report = parsed<Audited>(await cli(['audit', '--format', 'json'], repo.root));
+      return { changed: report.findings.filter((f) => f.rule === 'ruling-content-changed'), rulings: report.measured.rulings };
+    };
+
+    it('writes the blob git stores for each path, counts while HEAD holds it, and warns once HEAD holds another', async () => {
+      const other = cloned(round({ '.github/allowed_signers': signers }));
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\n');
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
+      const ruled = await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'One column.', '--format', 'json'], other.root);
+      expect(ruled.code).toBe(0);
+      const blob = other.git('hash-object', '--', 'src/db/schema.ts');
+      expect(parsed<{ content: string[]; row: string }>(ruled)).toMatchObject({ content: [blob], row: `| R-001-1 | \`src/db/schema.ts\` | allow | One column. | \`${blob}\` |` });
+      expect(other.read(BRIEF_FILE)).toContain(`| Ruling | Paths | Decision | Note | Content |\n| --- | --- | --- | --- | --- |\n| R-001-1 | \`src/db/schema.ts\` | allow | One column. | \`${blob}\` |\n`);
+      commitSigned(other, key, 'ruling R-001-1: allow, bound');
+      expect((await cli(['rulings'], other.root)).stdout).toBe(`R-001-1  allow  src/db/schema.ts  signed by t@example.com  bound to ${blob}\n`);
+      expect(await audited(other)).toEqual({ changed: [], rulings: { verified: 1, unverified: 0, bound: 1, changed: 0 } });
+      // The agent changes the file again, after the person looked at it.
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\ndropped;\n');
+      other.commit('one more change');
+      const now = other.git('rev-parse', 'HEAD:src/db/schema.ts');
+      expect(await audited(other)).toEqual({
+        changed: [
+          {
+            rule: 'ruling-content-changed',
+            severity: 'warning',
+            message: `ruling R-001-1 was signed for src/db/schema.ts as ${blob}, and HEAD holds ${now}`,
+            hint: 'the file changed after ruling R-001-1 was signed: rule on it again, or restore what was ruled on',
+            file: BRIEF_FILE,
+            subject: 'R-001-1 src/db/schema.ts',
+          },
+        ],
+        rulings: { verified: 1, unverified: 0, bound: 1, changed: 1 },
+      });
+      // The guard still reads the ruling: it cannot know a write's content before the write.
+      expect(await decision(other, 'src/db/schema.ts')).toMatchObject({ verdict: 'allow', reason: 'ruled' });
+      other.git('rm', '-q', 'src/db/schema.ts');
+      other.commit('gone');
+      expect((await audited(other)).changed.map((f) => f.message)).toEqual([`ruling R-001-1 was signed for src/db/schema.ts as ${blob}, and HEAD holds no such file`]);
+    });
+
+    it('says each file a ruling is bound to, and reads no content of a ruling that does not verify', async () => {
+      const other = cloned(round({ '.github/allowed_signers': signers }));
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\n');
+      other.write('src/db/other.ts', 'other;\n');
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--path', 'src/db/other.ts', '--reason', 'r'], other.root);
+      expect((await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'Both.'], other.root)).code).toBe(0);
+      const blobs = ['src/db/schema.ts', 'src/db/other.ts'].map((path) => other.git('hash-object', '--', path));
+      // Committed without a signature, the ruling allows nothing, and what it is bound to is not compared.
+      other.commit('ruling R-001-1: allow, bound, unsigned');
+      other.write('src/db/schema.ts', 'table;\nrotated_at;\ndropped;\n');
+      other.commit('one more change');
+      expect(await audited(other)).toMatchObject({ changed: [], rulings: { verified: 0, bound: 0, changed: 0 } });
+      expect((await cli(['rulings'], other.root)).stdout).toContain(`  bound to ${blobs[0]}, ${blobs[1]}\n`);
+      // HEAD holds a blob at a file, and none at a directory or a path it does not hold.
+      expect(await blobAt('HEAD', 'src/db/other.ts', other.root)).toBe(blobs[1]);
+      expect(await blobAt('HEAD', 'src/db', other.root)).toBeNull();
+      expect(await blobAt('HEAD', 'src/db/none.ts', other.root)).toBeNull();
+    });
+
+    it('binds what git would store, through the attributes, so a CRLF checkout of `* text eol=crlf` binds the blob a commit holds', async () => {
+      const other = cloned(round({ '.github/allowed_signers': signers, '.gitattributes': '* text eol=crlf\n' }));
+      other.write('src/db/schema.ts', 'table;\r\nrotated_at;\r\n');
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
+      const content = parsed<{ content: string[] }>(await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'n', '--format', 'json'], other.root)).content;
+      // Not the bytes on disk, but what git stores of them: the file with LF.
+      const stored = 'table;\nrotated_at;\n';
+      expect(content).toEqual([createHash('sha1').update(`blob ${stored.length}\0${stored}`).digest('hex')]);
+      expect(content).not.toEqual([other.git('hash-object', '--no-filters', '--', 'src/db/schema.ts')]);
+      commitSigned(other, key, 'ruling R-001-1: allow, bound');
+      expect(other.git('rev-parse', 'HEAD:src/db/schema.ts')).toBe(content[0]);
+      expect(await audited(other)).toEqual({ changed: [], rulings: { verified: 1, unverified: 0, bound: 1, changed: 0 } });
+    });
+
+    it('refuses to bind a deny, a pattern and a path the work tree holds no file at, and writes nothing for it', async () => {
+      const other = round({ '.github/allowed_signers': signers });
+      const before = other.read(BRIEF_FILE);
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
+      expect(await cli(['rule', 'E-001-1', '--deny', '--bind', '--note', 'n'], other.root)).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: 'spec-harness: rule --bind binds what --allow allows to the files as they stand; --deny allows nothing to bind\n',
+      });
+      await cli(['escalate', '--path', 'src/db/*.ts', '--reason', 'r'], other.root);
+      expect(await cli(['rule', 'E-001-2', '--allow', '--bind', '--note', 'n'], other.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: rule --bind binds files alone, and src/db/*.ts is a pattern\n' });
+      await cli(['escalate', '--path', 'src/db/new.ts', '--path', 'src/db', '--reason', 'r'], other.root);
+      expect(await cli(['rule', 'E-001-3', '--allow', '--bind', '--note', 'n'], other.root)).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: 'spec-harness: rule --bind cannot bind src/db/new.ts: the work tree holds no file there that git can read\n',
+      });
+      expect(other.read(BRIEF_FILE)).toBe(before);
+      expect(escalations(other)).toEqual(['E-001-1.json', 'E-001-2.json', 'E-001-3.json']);
+    });
   });
 
   it('counts a signer the base lists only where the merge base listed it too', async () => {
