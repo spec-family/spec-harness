@@ -104,6 +104,10 @@ const AGENT_FIELDS: readonly (readonly [string, string])[] = [
   ['cursor_version', 'Cursor'],
   ['toolName', 'GitHub Copilot'],
   ['toolArgs', 'GitHub Copilot'],
+  // Devin's, by its hooks reference (docs.devin.ai/cli/extensibility/hooks,
+  // read 2026-12-05): Devin runs the hooks of .claude/settings.json too.
+  ['prompt_id', 'Devin'],
+  ['tool_provenance', 'Devin'],
 ];
 
 /** Events of another agent's hooks, by the agent whose they are: Cursor's in camelCase, and Gemini CLI's. */
@@ -113,6 +117,31 @@ const AGENT_EVENTS: readonly (readonly [string, string])[] = [
   ['BeforeTool', 'Gemini CLI'],
   ['AfterTool', 'Gemini CLI'],
 ];
+
+/**
+ * The hook that guards each agent another agent's question names, and the
+ * file `init` writes it into where the agent's directory is (ADR-0012,
+ * amended 2026-12-05).
+ */
+const ADAPTERS: Readonly<Record<string, string>> = {
+  Cursor: 'hook cursor, from .cursor/hooks.json',
+  'GitHub Copilot': 'hook copilot, from .github/hooks/spec-harness.json',
+  'Gemini CLI': 'hook gemini, from .gemini/settings.json',
+  Devin: 'hook devin, from .devin/hooks.v1.json',
+  Codex: 'hook codex, from .codex/hooks.json',
+};
+
+/** The agent a question is another's, said, and the hook that guards that agent where one does. */
+export interface OtherAgent {
+  readonly said: string;
+  readonly adapter: string | null;
+}
+
+/** The line for a question of another agent's, with the hook that checks its writes, where one does. */
+export function otherAgentLine(agent: OtherAgent): string {
+  const checked = `the hook input is not one hook claude checks: ${agent.said}; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked`;
+  return agent.adapter === null ? checked : `${checked}: ${agent.adapter}, checks that agent's, and spec-harness init --write writes it where the directory is`;
+}
 
 /**
  * Claude Code's tools that name a file they read and write none, which a
@@ -131,7 +160,7 @@ const OTHER_PATH_FIELDS: readonly string[] = ['filePath', 'TargetFile', 'target_
  * `hook claude` guards Claude Code's writes alone, so such a write goes
  * ahead unchecked, and the person is told (ADR-0012).
  */
-export function otherAgent(raw: string): string | null {
+export function otherAgent(raw: string): OtherAgent | null {
   let value: unknown = null;
   try {
     value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
@@ -140,16 +169,16 @@ export function otherAgent(raw: string): string | null {
   }
   if (!isObject(value)) return null;
   const field = AGENT_FIELDS.find(([name]) => name in value);
-  if (field !== undefined) return `it carries ${field[0]}, as ${field[1]}'s does`;
+  if (field !== undefined) return { said: `it carries ${field[0]}, as ${field[1]}'s does`, adapter: ADAPTERS[field[1]] ?? null };
   const event = AGENT_EVENTS.find(([name]) => value['hook_event_name'] === name);
-  if (event !== undefined) return `its event is ${event[0]}, ${event[1]}'s`;
+  if (event !== undefined) return { said: `its event is ${event[0]}, ${event[1]}'s`, adapter: ADAPTERS[event[1]] ?? null };
   const tool = value['tool_name'];
   const input = value['tool_input'];
   if (typeof tool !== 'string' || WRITING_TOOLS.includes(tool) || READING_TOOLS.includes(tool) || !isObject(input)) return null;
   const named = [...PATH_FIELDS, ...OTHER_PATH_FIELDS].find((name) => typeof input[name] === 'string');
-  if (named !== undefined) return `its tool ${tool}, which the guard does not know, names a file in ${named}`;
+  if (named !== undefined) return { said: `its tool ${tool}, which the guard does not know, names a file in ${named}`, adapter: null };
   const command = input['command'];
-  if (typeof command === 'string' && command.includes('*** Begin Patch')) return `its tool ${tool} carries a patch, as Codex's apply_patch does`;
+  if (typeof command === 'string' && command.includes('*** Begin Patch')) return { said: `its tool ${tool} carries a patch, as Codex's apply_patch does`, adapter: ADAPTERS['Codex'] ?? null };
   return null;
 }
 
@@ -305,10 +334,25 @@ export function warningsOf(decisions: readonly Decision[]): Warning[] {
 /**
  * The agents besides Claude Code whose hooks spec-harness answers, each in
  * its own language and with the guard's one decision (ADR-0012, amended
- * 2026-11-12): OpenAI's Codex CLI and GitHub Copilot, its cloud agent and
- * its CLI.
+ * 2026-11-12 and 2026-12-05): OpenAI's Codex CLI, GitHub Copilot, its
+ * cloud agent and its CLI, Cursor, Gemini CLI, and Devin's CLI and Devin
+ * Local.
  */
-export type Agent = 'codex' | 'copilot';
+export type Agent = 'codex' | 'copilot' | 'cursor' | 'gemini' | 'devin';
+
+/** Every agent besides Claude Code whose hooks spec-harness answers. */
+const AGENTS: readonly Agent[] = ['codex', 'copilot', 'cursor', 'gemini', 'devin'];
+
+/** An agent that cannot be asked through a hook: Copilot asks through its own (`permissionDecision` `ask`). */
+type Unasking = Exclude<Agent, 'copilot'>;
+
+/** Each agent that cannot be asked through a hook by its name, for the words of a refusal. */
+const AGENT_NAMES = { codex: 'Codex', cursor: 'Cursor', gemini: 'Gemini CLI', devin: 'Devin' } satisfies Record<Unasking, string>;
+
+/** Whether a word names an agent whose hooks spec-harness answers, by the list, never by a key an object answers to besides, such as `constructor`. */
+export function isAgent(word: string | undefined): word is Agent {
+  return AGENTS.some((agent) => agent === word);
+}
 
 /**
  * A line of a patch in the form Codex's `apply_patch` takes, that names a
@@ -424,7 +468,100 @@ export function parseCopilotHook(raw: string): HookRequest | { readonly error: s
   return { ...request, paths };
 }
 
-/** What an answer to Codex or Copilot reads of a decision: its verdict, its message and its next step. */
+/**
+ * The files a tool's arguments name: each field a file is named under, in
+ * order, and each file a patch in apply_patch's form in any argument names.
+ */
+function filesIn(args: Json, fields: readonly string[]): string[] {
+  const paths: string[] = [];
+  for (const field of fields) {
+    const path = args[field];
+    if (typeof path === 'string' && path !== '' && !paths.includes(path)) paths.push(path);
+  }
+  for (const text of Object.values(args)) {
+    if (typeof text === 'string' && holdsPatch(text)) for (const path of patchPaths(text)) if (!paths.includes(path)) paths.push(path);
+  }
+  return paths;
+}
+
+/** A hook input read as a JSON object, or why it is not one. */
+function questionOf(raw: string): { readonly question: Json } | { readonly error: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+  } catch {
+    return { error: 'the hook input is not JSON' };
+  }
+  return isObject(value) ? { question: value } : { error: 'the hook input is not a JSON object' };
+}
+
+/** How an agent's question before a tool is read: its event's name there, the tools that write a file, where each names it, and the fields of its directory and session. */
+interface Reading {
+  readonly before: string;
+  readonly tools: readonly string[];
+  readonly fields: readonly string[];
+  readonly session: string;
+}
+
+/**
+ * Reads a question in the shape of Claude Code's, `hook_event_name`,
+ * `tool_name` and `tool_input`, by an agent's own names. A question
+ * before another event, or about a tool that writes no file, asks nothing
+ * of the guard; one about a tool that writes and names no file it reads is
+ * an error, which the agent's answer refuses.
+ */
+function readQuestion(raw: string, reading: Reading): HookRequest | { readonly error: string } {
+  const read = questionOf(raw);
+  if ('error' in read) return read;
+  const value = read.question;
+  const event = value['hook_event_name'];
+  const tool = value['tool_name'];
+  if (typeof event !== 'string' || typeof tool !== 'string') return { error: 'the hook input names no event or tool' };
+  const text = (field: string): string | null => {
+    const found = value[field];
+    return typeof found === 'string' ? found : null;
+  };
+  const request = { event: event === reading.before ? 'PreToolUse' : event, tool, cwd: text('cwd'), session: text(reading.session), call: text('tool_use_id') };
+  if (event !== reading.before || !reading.tools.includes(tool)) return { ...request, paths: [] };
+  const paths = filesIn(isObject(value['tool_input']) ? value['tool_input'] : {}, reading.fields);
+  if (paths.length === 0) return { error: `the hook input names ${tool} and no file it writes` };
+  return { ...request, paths };
+}
+
+/**
+ * Cursor's `preToolUse` (docs.grok.com/build/agents-window/hooks, read
+ * 2026-12-05; Cursor is Grok Build since 2026-11-30, its names on disk
+ * unchanged): every edit comes as `Write`. Its reference gives no field
+ * for the file; `file_path` is from Cursor's forum alone (2026-07 and
+ * 2026-08), so every name a file is given by an editing tool of the agents
+ * read is read, and a write that names none of them is refused.
+ */
+export function parseCursorHook(raw: string): HookRequest | { readonly error: string } {
+  return readQuestion(raw, { before: 'preToolUse', tools: ['Write'], fields: COPILOT_PATH_FIELDS, session: 'conversation_id' });
+}
+
+/**
+ * Gemini CLI's `BeforeTool` (google-gemini/gemini-cli, docs/hooks and
+ * packages/core/src/tools, read 2026-12-05): `write_file` and `replace`
+ * name their file in `file_path`, which may be relative to the session's
+ * directory, `cwd`.
+ */
+export function parseGeminiHook(raw: string): HookRequest | { readonly error: string } {
+  return readQuestion(raw, { before: 'BeforeTool', tools: ['write_file', 'replace'], fields: ['file_path'], session: 'session_id' });
+}
+
+/**
+ * Devin's `PreToolUse` (docs.devin.ai/cli/extensibility/hooks, read
+ * 2026-12-05): its tools that write are `write`, `edit`, `apply_patch` and
+ * `notebook_edit`, whose arguments its reference does not give, so every
+ * name a file is given under is read, and the files of a patch in
+ * apply_patch's form.
+ */
+export function parseDevinHook(raw: string): HookRequest | { readonly error: string } {
+  return readQuestion(raw, { before: 'PreToolUse', tools: ['write', 'edit', 'apply_patch', 'notebook_edit'], fields: [...COPILOT_PATH_FIELDS, 'notebook_path'], session: 'session_id' });
+}
+
+/** What an answer to another agent reads of a decision: its verdict, its message and its next step. */
 export type Held = Pick<Decision, 'verdict' | 'message' | 'hint'>;
 
 /** The decisions that hold a write, the refusals before the questions, or `null` where none does. */
@@ -436,12 +573,22 @@ function holding(decisions: readonly Held[]): { readonly verdict: 'deny' | 'ask'
 }
 
 /**
- * What Codex is told where the guard would put a write to the person:
- * Codex reads an `ask` as a hook that failed and runs the tool (its hooks
- * reference, and codex-rs/hooks/src/engine/output_parser.rs at c0cc9fc),
- * so the write is refused, and the reason says the person was to decide.
+ * What an agent is told where the guard would put a write to the person
+ * and the agent cannot be asked through a hook, so the write is refused,
+ * and the reason says the person was to decide. Codex reads an `ask` as a
+ * hook that failed and runs the tool (its hooks reference, and
+ * codex-rs/hooks/src/engine/output_parser.rs at c0cc9fc); Cursor does not
+ * enforce one before a tool; Gemini CLI's documentation gives none, and
+ * Devin's none before a tool.
  */
-const NO_ASKING = 'spec-harness: this write is the person\'s to decide, and Codex cannot ask them through a hook, so it is refused: approve it outside the session, or run it in Claude Code, which asks';
+function noAsking(agent: Unasking): string {
+  return `spec-harness: this write is the person's to decide, and ${AGENT_NAMES[agent]} cannot ask them through a hook, so it is refused: approve it outside the session, or run it in Claude Code, which asks`;
+}
+
+/** The reason a refusal gives an agent that cannot ask: what was to be asked is said as the person's to decide. */
+function refusedReason(agent: Unasking, held: { readonly verdict: 'deny' | 'ask'; readonly list: readonly Held[] }): string {
+  return held.verdict === 'ask' ? `${noAsking(agent)}\n${reasonOf(held.list)}` : reasonOf(held.list);
+}
 
 /**
  * The answer to Codex before a write: a refusal, in Claude Code's words,
@@ -451,7 +598,7 @@ const NO_ASKING = 'spec-harness: this write is the person\'s to decide, and Code
 export function codexResponse(decisions: readonly Held[]): HookResponse {
   const held = holding(decisions);
   if (held === null) return NONE;
-  const reason = held.verdict === 'ask' ? `${NO_ASKING}\n${reasonOf(held.list)}` : reasonOf(held.list);
+  const reason = refusedReason('codex', held);
   return { stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })}\n`, exitCode: 0 };
 }
 
@@ -469,16 +616,70 @@ export function copilotResponse(decisions: readonly Held[]): HookResponse {
 }
 
 /**
+ * The answer to Cursor before a write: `permission` `deny`, with the reason
+ * for the person, `user_message`, and for the agent, `agent_message`; or
+ * nothing (its hooks reference, above). Cursor does not enforce an `ask`
+ * before a tool, so a write the guard would put to the person is refused.
+ * Exit 0: Cursor reads its answer from the output.
+ */
+export function cursorResponse(decisions: readonly Held[]): HookResponse {
+  const held = holding(decisions);
+  if (held === null) return NONE;
+  const reason = refusedReason('cursor', held);
+  return { stdout: `${JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason })}\n`, exitCode: 0 };
+}
+
+/**
+ * The answer to Gemini CLI before a write: `decision` `deny`, with the
+ * reason, which it hands the model; or nothing (its hooks reference,
+ * above). An `ask` is refused. Exit 0.
+ */
+export function geminiResponse(decisions: readonly Held[]): HookResponse {
+  const held = holding(decisions);
+  if (held === null) return NONE;
+  return { stdout: `${JSON.stringify({ decision: 'deny', reason: refusedReason('gemini', held) })}\n`, exitCode: 0 };
+}
+
+/**
+ * The answer to Devin before a write: `decision` `block`, with the reason,
+ * which it hands the agent; or nothing (its hooks reference, above). An
+ * `ask` is refused. Exit 0.
+ */
+export function devinResponse(decisions: readonly Held[]): HookResponse {
+  const held = holding(decisions);
+  if (held === null) return NONE;
+  return { stdout: `${JSON.stringify({ decision: 'block', reason: refusedReason('devin', held) })}\n`, exitCode: 0 };
+}
+
+/** Each agent's answer before a write, in its own language. */
+export const AGENT_RESPONSES = {
+  codex: codexResponse,
+  copilot: copilotResponse,
+  cursor: cursorResponse,
+  gemini: geminiResponse,
+  devin: devinResponse,
+} satisfies Record<Agent, (decisions: readonly Held[]) => HookResponse>;
+
+/** Each agent's question before a write, read into the tool and the files it writes. */
+export const AGENT_QUESTIONS = {
+  codex: parseCodexHook,
+  copilot: parseCopilotHook,
+  cursor: parseCursorHook,
+  gemini: parseGeminiHook,
+  devin: parseDevinHook,
+} satisfies Record<Agent, (raw: string) => HookRequest | { readonly error: string }>;
+
+/**
  * The answer, in the agent's language, before a write the hook could not
  * check or whose question it could not read: a refusal, with why. Each of
- * the two runs the tool where a hook fails, times out or says nothing it
+ * them runs the tool where a hook fails, times out or says nothing it
  * reads, so a write the guard cannot see is held, where `hook claude`,
  * whose question Claude Code's own hooks shape, says it and passes
  * (ADR-0012).
  */
 export function heldResponse(agent: Agent, why: string, next = 'run spec-harness doctor, and fix what it says'): HookResponse {
   const held: Held = { verdict: 'deny', message: why, hint: next };
-  return agent === 'codex' ? codexResponse([held]) : copilotResponse([held]);
+  return AGENT_RESPONSES[agent]([held]);
 }
 
 /**

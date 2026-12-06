@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Decision, Verdict } from '../../src/guard.js';
-import { afterResponse, CALL_VARIABLES, CALLABLE_TOOLS, callFile, callRecord, claudeResponse, codexResponse, COPILOT_WRITING_TOOLS, copilotResponse, gitResponse, heldResponse, keptCall, mendResponse, otherAgent, parseClaudeHook, parseCodexHook, parseCopilotHook, patchPaths, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningsKept, warningsOf, WRITING_TOOLS, type HookRequest } from '../../src/hooks.js';
+import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, CALL_VARIABLES, CALLABLE_TOOLS, callFile, callRecord, claudeResponse, codexResponse, COPILOT_WRITING_TOOLS, copilotResponse, cursorResponse, devinResponse, geminiResponse, gitResponse, heldResponse, isAgent, keptCall, mendResponse, otherAgent, otherAgentLine, parseClaudeHook, parseCodexHook, parseCopilotHook, parseCursorHook, parseDevinHook, parseGeminiHook, patchPaths, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningsKept, warningsOf, WRITING_TOOLS, type HookRequest } from '../../src/hooks.js';
 
 function hook(fields: Record<string, unknown>): string {
   return JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: '/repo', ...fields });
@@ -105,7 +105,7 @@ describe('reading a Claude Code hook', () => {
 });
 
 describe("another agent's question (ADR-0012)", () => {
-  const ask = (fields: Record<string, unknown>): string | null => otherAgent(JSON.stringify(fields));
+  const ask = (fields: Record<string, unknown>): string | null => otherAgent(JSON.stringify(fields))?.said ?? null;
 
   it("names the field or the event of another agent's hooks", () => {
     expect(ask({ cursor_version: '1.7', hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: 'a.ts' } })).toBe("it carries cursor_version, as Cursor's does");
@@ -142,7 +142,22 @@ describe("another agent's question (ADR-0012)", () => {
     // JSON that is no object: a field is looked for in an object alone.
     for (const text of ['null', '"toolName"', '7']) expect(otherAgent(text), text).toBeNull();
     expect(otherAgent('[{"cursor_version":"1"}]')).toBeNull();
-    expect(otherAgent(`${String.fromCharCode(0xfeff)}{"toolName":"edit"}`)).toBe("it carries toolName, as GitHub Copilot's does");
+    expect(otherAgent(`${String.fromCharCode(0xfeff)}{"toolName":"edit"}`)?.said).toBe("it carries toolName, as GitHub Copilot's does");
+  });
+
+  it("knows Devin's question by its fields, and names the hook that guards each agent", () => {
+    expect(ask({ hook_event_name: 'PreToolUse', tool_name: 'write', prompt_id: 'p' })).toBe("it carries prompt_id, as Devin's does");
+    expect(ask({ hook_event_name: 'PreToolUse', tool_name: 'write', tool_provenance: 'builtin' })).toBe("it carries tool_provenance, as Devin's does");
+    const adapter = (fields: Record<string, unknown>): string | null => otherAgent(JSON.stringify(fields))?.adapter ?? null;
+    expect(adapter({ cursor_version: '1' })).toBe('hook cursor, from .cursor/hooks.json');
+    expect(adapter({ toolName: 'edit' })).toBe('hook copilot, from .github/hooks/spec-harness.json');
+    expect(adapter({ hook_event_name: 'BeforeTool' })).toBe('hook gemini, from .gemini/settings.json');
+    expect(adapter({ prompt_id: 'p' })).toBe('hook devin, from .devin/hooks.v1.json');
+    expect(adapter({ hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Add File: a.ts\n*** End Patch' } })).toBe('hook codex, from .codex/hooks.json');
+    expect(adapter({ hook_event_name: 'PreToolUse', tool_name: 'x', tool_input: { path: 'a.ts' } })).toBeNull();
+    const checked = "the hook input is not one hook claude checks: it carries prompt_id, as Devin's does; hook claude checks the writes of Claude Code's Edit, Write, MultiEdit and NotebookEdit alone, so this one is not checked";
+    expect(otherAgentLine({ said: "it carries prompt_id, as Devin's does", adapter: 'hook devin, from .devin/hooks.v1.json' })).toBe(`${checked}: hook devin, from .devin/hooks.v1.json, checks that agent's, and spec-harness init --write writes it where the directory is`);
+    expect(otherAgentLine({ said: "it carries prompt_id, as Devin's does", adapter: null })).toBe(checked);
   });
 });
 
@@ -236,6 +251,64 @@ describe("Copilot's question (ADR-0012)", () => {
   });
 });
 
+describe("Cursor's, Gemini CLI's and Devin's questions (ADR-0012)", () => {
+  it("reads Cursor's preToolUse: every edit as Write, its file under any name an editing tool gives one", () => {
+    const cursor = (fields: Record<string, unknown>) => JSON.stringify({ conversation_id: 'c1', cursor_version: '1.7', hook_event_name: 'preToolUse', cwd: '/repo', ...fields });
+    expect(parseCursorHook(cursor({ tool_name: 'Write', tool_use_id: 't1', tool_input: { file_path: 'src/a.ts', content: 'x' } }))).toEqual({ event: 'PreToolUse', tool: 'Write', cwd: '/repo', paths: ['src/a.ts'], session: 'c1', call: 't1' });
+    expect(parseCursorHook(cursor({ tool_name: 'Write', tool_input: { path: 'b.ts', filePath: 'c.ts', filename: 'e.ts', file: 'd.ts' } }))).toMatchObject({ paths: ['b.ts', 'c.ts', 'e.ts', 'd.ts'] });
+    expect(parseCursorHook(cursor({ tool_name: 'Write', tool_input: { content: 'x' } }))).toEqual({ error: 'the hook input names Write and no file it writes' });
+    expect(parseCursorHook(cursor({ tool_name: 'Write' }))).toEqual({ error: 'the hook input names Write and no file it writes' });
+    // A tool that writes no file, and another event, ask nothing.
+    expect(parseCursorHook(cursor({ tool_name: 'Shell', tool_input: { command: 'ls' } }))).toEqual({ event: 'PreToolUse', tool: 'Shell', cwd: '/repo', paths: [], session: 'c1', call: null });
+    expect(parseCursorHook(cursor({ hook_event_name: 'postToolUse', tool_name: 'Write', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ event: 'postToolUse', paths: [] });
+    expect(parseCursorHook(cursor({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ event: 'PreToolUse', paths: [] });
+    expect(parseCursorHook(cursor({ tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ paths: [] });
+  });
+
+  it("reads Gemini CLI's BeforeTool: write_file and replace, by file_path", () => {
+    const gemini = (fields: Record<string, unknown>) => JSON.stringify({ session_id: 'g1', hook_event_name: 'BeforeTool', cwd: '/repo', ...fields });
+    expect(parseGeminiHook(gemini({ tool_name: 'write_file', tool_input: { file_path: 'a.ts', content: 'x' } }))).toEqual({ event: 'PreToolUse', tool: 'write_file', cwd: '/repo', paths: ['a.ts'], session: 'g1', call: null });
+    expect(parseGeminiHook(gemini({ tool_name: 'replace', tool_input: { file_path: '/repo/b.ts', path: 'c.ts' } }))).toMatchObject({ tool: 'replace', paths: ['/repo/b.ts'] });
+    expect(parseGeminiHook(gemini({ tool_name: 'replace', tool_input: { path: 'c.ts' } }))).toEqual({ error: 'the hook input names replace and no file it writes' });
+    expect(parseGeminiHook(gemini({ tool_name: 'read_file', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ tool: 'read_file', paths: [] });
+    expect(parseGeminiHook(gemini({ hook_event_name: 'AfterTool', tool_name: 'write_file', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ event: 'AfterTool', paths: [] });
+  });
+
+  it("reads Devin's PreToolUse: write, edit, apply_patch and notebook_edit, every name a file is given and a patch's files", () => {
+    const devin = (fields: Record<string, unknown>) => JSON.stringify({ session_id: 'd1', prompt_id: 'p', hook_event_name: 'PreToolUse', cwd: '/repo', ...fields });
+    expect(parseDevinHook(devin({ tool_name: 'write', tool_input: { file_path: 'a.ts' } }))).toEqual({ event: 'PreToolUse', tool: 'write', cwd: '/repo', paths: ['a.ts'], session: 'd1', call: null });
+    expect(parseDevinHook(devin({ tool_name: 'edit', tool_input: { path: 'b.ts' } }))).toMatchObject({ paths: ['b.ts'] });
+    expect(parseDevinHook(devin({ tool_name: 'notebook_edit', tool_input: { notebook_path: 'n.ipynb' } }))).toMatchObject({ paths: ['n.ipynb'] });
+    expect(parseDevinHook(devin({ tool_name: 'apply_patch', tool_input: { patch: '*** Begin Patch\n*** Update File: c.ts\n*** Move to: d.ts\n*** End Patch' } }))).toMatchObject({ paths: ['c.ts', 'd.ts'] });
+    expect(parseDevinHook(devin({ tool_name: 'apply_patch', tool_input: { patch: 'not one' } }))).toEqual({ error: 'the hook input names apply_patch and no file it writes' });
+    expect(parseDevinHook(devin({ tool_name: 'exec', tool_input: { command: 'ls' } }))).toMatchObject({ tool: 'exec', paths: [] });
+    expect(parseDevinHook(devin({ tool_name: 'Write', tool_input: { file_path: 'a.ts' } }))).toMatchObject({ paths: [] });
+  });
+
+  it('reads the session and the call where they are strings alone, and refuses what it cannot read', () => {
+    for (const parse of [parseCursorHook, parseGeminiHook, parseDevinHook]) {
+      expect(parse('{'), parse.name).toEqual({ error: 'the hook input is not JSON' });
+      for (const text of ['[]', 'null', '7']) expect(parse(text), text).toEqual({ error: 'the hook input is not a JSON object' });
+      expect(parse(JSON.stringify({ tool_name: 'x' })), parse.name).toEqual({ error: 'the hook input names no event or tool' });
+      expect(parse(JSON.stringify({ hook_event_name: 'x', tool_name: 3 })), parse.name).toEqual({ error: 'the hook input names no event or tool' });
+    }
+    expect(parseGeminiHook(`${String.fromCharCode(0xfeff)}${JSON.stringify({ hook_event_name: 'BeforeTool', tool_name: 'write_file', tool_input: { file_path: 'a.ts' } })}`)).toMatchObject({ paths: ['a.ts'] });
+    expect(parseGeminiHook(JSON.stringify({ session_id: 7, cwd: 3, tool_use_id: 4, hook_event_name: 'BeforeTool', tool_name: 'write_file', tool_input: { file_path: 'a.ts' } }))).toEqual({ event: 'PreToolUse', tool: 'write_file', cwd: null, paths: ['a.ts'], session: null, call: null });
+    expect(parseGeminiHook(JSON.stringify({ hook_event_name: 'BeforeTool', tool_name: 'write_file', tool_input: 'a.ts' }))).toEqual({ error: 'the hook input names write_file and no file it writes' });
+    expect(parseGeminiHook(JSON.stringify({ hook_event_name: 'BeforeTool', tool_name: 'write_file', tool_input: { file_path: '' } }))).toEqual({ error: 'the hook input names write_file and no file it writes' });
+  });
+});
+
+describe('the files an agent\'s question names (ADR-0012, amended 2026-12-05)', () => {
+  it('reads a patch only from a string that holds one, passes over an argument that is no string, and names each file once', () => {
+    const question = (input: Record<string, unknown>): string => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'apply_patch', session_id: 's', tool_input: input });
+    const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch\n';
+    // A file named in a field and again in the patch is one file; a number, an object and a string that only looks like a patch's line name none.
+    expect(parseDevinHook(question({ file_path: 'a.ts', patch, count: 5, options: { x: 1 }, note: '*** Add File: b.ts' }))).toMatchObject({ paths: ['a.ts'] });
+    expect(parseDevinHook(question({ patch, also: '*** Begin Patch\n*** Add File: c.ts\n*** Update File: a.ts\n*** End Patch\n' }))).toMatchObject({ paths: ['a.ts', 'c.ts'] });
+  });
+});
+
 describe("answering Codex and Copilot (ADR-0012)", () => {
   it('refuses for Codex in the words Claude Code reads, and refuses where the guard would ask, saying why', () => {
     expect(codexResponse([decision('allow'), decision('warn')])).toEqual({ stdout: '', exitCode: 0 });
@@ -257,7 +330,32 @@ describe("answering Codex and Copilot (ADR-0012)", () => {
     expect(JSON.parse(copilotResponse([decision('ask', 'y.ts')]).stdout)).toEqual({ permissionDecision: 'ask', permissionDecisionReason: 'spec-harness: y.ts is ask. Next: fix y.ts.' });
   });
 
+  it('refuses for Cursor, Gemini CLI and Devin in their words, where the guard refuses or would ask, and says nothing where it allows', () => {
+    for (const answer of [cursorResponse, geminiResponse, devinResponse]) expect(answer([decision('allow'), decision('warn')])).toEqual({ stdout: '', exitCode: 0 });
+    const denied = 'spec-harness: x.ts is deny. Next: fix x.ts.';
+    expect(cursorResponse([decision('ask', 'y.ts'), decision('deny', 'x.ts')])).toEqual({ stdout: `${JSON.stringify({ permission: 'deny', user_message: denied, agent_message: denied })}\n`, exitCode: 0 });
+    expect(geminiResponse([decision('deny', 'x.ts')])).toEqual({ stdout: `${JSON.stringify({ decision: 'deny', reason: denied })}\n`, exitCode: 0 });
+    expect(devinResponse([decision('deny', 'x.ts')])).toEqual({ stdout: `${JSON.stringify({ decision: 'block', reason: denied })}\n`, exitCode: 0 });
+    const asked = (name: string) => `spec-harness: this write is the person's to decide, and ${name} cannot ask them through a hook, so it is refused: approve it outside the session, or run it in Claude Code, which asks\nspec-harness: y.ts is ask. Next: fix y.ts.`;
+    expect(JSON.parse(cursorResponse([decision('ask', 'y.ts')]).stdout)).toEqual({ permission: 'deny', user_message: asked('Cursor'), agent_message: asked('Cursor') });
+    expect(JSON.parse(geminiResponse([decision('ask', 'y.ts')]).stdout)).toEqual({ decision: 'deny', reason: asked('Gemini CLI') });
+    expect(JSON.parse(devinResponse([decision('ask', 'y.ts')]).stdout)).toEqual({ decision: 'block', reason: asked('Devin') });
+  });
+
+  it('answers and reads each agent by its own name, and no other word', () => {
+    expect(AGENT_RESPONSES).toEqual({ codex: codexResponse, copilot: copilotResponse, cursor: cursorResponse, gemini: geminiResponse, devin: devinResponse });
+    expect(AGENT_QUESTIONS).toEqual({ codex: parseCodexHook, copilot: parseCopilotHook, cursor: parseCursorHook, gemini: parseGeminiHook, devin: parseDevinHook });
+    for (const word of ['codex', 'copilot', 'cursor', 'gemini', 'devin']) expect(isAgent(word), word).toBe(true);
+    for (const word of ['claude', 'git', 'constructor', 'toString', '', undefined]) expect(isAgent(word), String(word)).toBe(false);
+    // One agent named is one, whatever the others are.
+    expect(['codex', 'nope'].map((word) => isAgent(word))).toEqual([true, false]);
+  });
+
   it('holds a write it cannot check, in each agent\'s words', () => {
+    const why = 'spec-harness: why. Next: run spec-harness doctor, and fix what it says.';
+    expect(JSON.parse(heldResponse('cursor', 'why').stdout)).toEqual({ permission: 'deny', user_message: why, agent_message: why });
+    expect(JSON.parse(heldResponse('gemini', 'why').stdout)).toEqual({ decision: 'deny', reason: why });
+    expect(JSON.parse(heldResponse('devin', 'why').stdout)).toEqual({ decision: 'block', reason: why });
     expect(JSON.parse(heldResponse('copilot', 'why').stdout)).toEqual({ permissionDecision: 'deny', permissionDecisionReason: 'spec-harness: why. Next: run spec-harness doctor, and fix what it says.' });
     expect(JSON.parse(heldResponse('codex', 'why', 'mend it').stdout).hookSpecificOutput).toEqual({ hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'spec-harness: why. Next: mend it.' });
   });

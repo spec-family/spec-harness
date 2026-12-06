@@ -4,7 +4,11 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_HOOKS,
+  agentGuarded,
   arrayMatcher,
+  describeAgentUnguarded,
+  mergeAgentHooks,
   chooseBase,
   COMMA_SINCE,
   describeArrayMatcher,
@@ -57,6 +61,7 @@ import {
   readsOnFailure,
   startsSessions,
   withOnFailure,
+  withPassOver,
   withSessionStart,
   withTurnReport,
   reportsTurns,
@@ -142,7 +147,16 @@ describe('the file an exports target names for an import, as Node resolves it', 
     expect(exportedFile({ import: 'a.mjs', default: './a.js' })).toBeNull();
   });
 });
-const HOOK = { type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], timeout: 60 };
+/**
+ * What has GitHub Copilot, which reads Claude Code's project settings, pass
+ * over init's line where its own guard is there, and hold the edit with a
+ * word where it is not, byte for byte (ADR-0012, amended 2026-12-06).
+ */
+const PASS = {
+  bash: `if [ -f .github/hooks/spec-harness.json ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.github/hooks/spec-harness.json" ]; }; then exit 0; fi; echo 'spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)' >&2; exit 2`,
+  powershell: `if ((Test-Path -LiteralPath '.github/hooks/spec-harness.json') -or (($r = git rev-parse --show-toplevel 2>$null) -and (Test-Path -LiteralPath "$r/.github/hooks/spec-harness.json"))) { exit 0 }; [Console]::Error.WriteLine('spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add .github/hooks/spec-harness.json)'); exit 2`,
+};
+const HOOK = { type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], ...PASS, timeout: 60 };
 const GUARD = { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [HOOK] };
 const LEGACY = 'npx --no-install spec-harness hook claude';
 
@@ -197,8 +211,8 @@ describe('Claude Code settings', () => {
     const merged = mergeClaudeSettings({ hooks: { PreToolUse: [old], PostToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: LEGACY }] }] } });
     expect(merged).toEqual({
       hooks: {
-        PreToolUse: [{ matcher: 'Edit|Write', hooks: [lint, { type: 'command', command: 'node', args: HOOK.args, timeout: 30 }] }],
-        PostToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'node', args: HOOK.args }] }],
+        PreToolUse: [{ matcher: 'Edit|Write', hooks: [lint, { type: 'command', command: 'node', args: HOOK.args, ...PASS, timeout: 30 }] }],
+        PostToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'node', args: HOOK.args, ...PASS }] }],
       },
     });
     expect(mergeClaudeSettings(merged ?? {})).toBeNull();
@@ -211,7 +225,7 @@ describe('Claude Code settings', () => {
   it('replaces 0.1\'s guard in the one event that still has it, and changes nothing in the other', () => {
     const pre = [GUARD];
     const merged = mergeClaudeSettings({ hooks: { PreToolUse: pre, PostToolUse: [{ hooks: [{ command: LEGACY }] }] } });
-    expect(merged).toEqual({ hooks: { PreToolUse: [GUARD], PostToolUse: [{ hooks: [{ command: 'node', args: HOOK.args }] }] } });
+    expect(merged).toEqual({ hooks: { PreToolUse: [GUARD], PostToolUse: [{ hooks: [{ command: 'node', args: HOOK.args, ...PASS }] }] } });
     expect((merged?.['hooks'] as Record<string, unknown>)['PreToolUse']).toBe(pre);
   });
 
@@ -253,7 +267,7 @@ describe('Claude Code settings', () => {
     // init's own line under one event is completed as it was, whatever the hook's reading knows.
     expect(mergeClaudeSettings({ hooks: { PostToolUse: [GUARD] } }, isHook)).toEqual({ hooks: { PostToolUse: [GUARD], PreToolUse: [GUARD] } });
     expect(mergeClaudeSettings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: LEGACY }] }] } }, isHook)).toEqual({
-      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node', args: HOOK.args }] }], PostToolUse: [GUARD] },
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node', args: HOOK.args, ...PASS }] }], PostToolUse: [GUARD] },
     });
     // Another command's line is not the hook's.
     const git = { hooks: [{ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'git'] }] };
@@ -300,6 +314,39 @@ describe('Claude Code settings', () => {
     withOnFailure(given);
     expect(given).toEqual({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [HOOK] }] } });
     expect(HOOK).not.toHaveProperty('onFailure');
+  });
+
+  it('writes what has GitHub Copilot pass over its line where its own guard is there, bash and powershell, beside command and args, which Claude Code runs', () => {
+    expect(GUARD_HOOK).toEqual({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude'], ...PASS, timeout: 60 });
+    expect(TURN_HOOK).toMatchObject({ ...PASS, async: true });
+  });
+
+  it('gives the keys to init\'s own entries an earlier release wrote, under every event it writes one under, and to no other', () => {
+    const { bash: _bash, powershell: _powershell, ...released } = HOOK;
+    const old = { matcher: GUARD.matcher, hooks: [released] };
+    expect(withPassOver({ hooks: { PreToolUse: [old], PostToolUse: [old], SessionStart: [{ hooks: [released] }], Stop: [{ hooks: [{ ...released, async: true }] }] } })).toEqual({
+      hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD], SessionStart: [{ hooks: [HOOK] }], Stop: [{ hooks: [{ ...HOOK, async: true }] }] },
+    });
+    // Its other fields are kept.
+    expect(withPassOver({ hooks: { PreToolUse: [{ ...old, hooks: [{ ...released, onFailure: 'block' }] }] } })).toEqual({ hooks: { PreToolUse: [{ ...GUARD, hooks: [{ ...HOOK, onFailure: 'block' }] }] } });
+    // Where every one has them, nothing is to be written.
+    expect(withPassOver({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD], SessionStart: [{ hooks: [HOOK] }] } })).toBeNull();
+    // One that sets either key is the person's, whatever it says; a person's line, another program's, and an entry with no type are as they were.
+    const theirs = { type: 'command', command: 'node', args: [...HOOK.args, '--brief', '001'] };
+    const lint = { type: 'command', command: 'npm run lint' };
+    for (const hooks of [[{ ...released, bash: 'node x' }], [{ ...released, powershell: 'exit 1' }], [theirs], [lint], [{ command: 'node', args: HOOK.args }]]) {
+      expect(withPassOver({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks }] } }), JSON.stringify(hooks)).toBeNull();
+    }
+    expect(withPassOver({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [lint] }, { ...old, hooks: [lint, released, theirs] }] }, model: 'x' })).toEqual({
+      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [lint] }, { ...old, hooks: [lint, HOOK, theirs] }] },
+      model: 'x',
+    });
+    for (const none of [{}, { hooks: null }, { hooks: { PreToolUse: 'x', PostToolUse: [null, { hooks: 'y' }] } }]) expect(withPassOver(none), JSON.stringify(none)).toBeNull();
+    // What it is handed is not changed.
+    const given = { hooks: { PreToolUse: [old] } };
+    withPassOver(given);
+    expect(given.hooks.PreToolUse[0]?.hooks[0]).toBe(released);
+    expect(released).not.toHaveProperty('bash');
   });
 });
 
@@ -948,7 +995,7 @@ describe('an entry Claude Code runs as a command, and one it may not (ADR-0005)'
         after: ['Edit', 'Write', 'NotebookEdit'],
         cover: null,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     expect(reported(under({ type: 'cmd', command: 'node', args: ARGS }))[0]?.detail).toBe(
@@ -974,7 +1021,7 @@ describe('a root on the line that is a directory outside any work tree (ADR-0005
 
   it('is a guard that is off, said in the words for the hook there', () => {
     expect(reported(under(GUARD.matcher, entry()))).toEqual([
-      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '/elsewhere'], state: 'off', onFailure: null, detail: OFF, before: ['Edit', 'Write', 'NotebookEdit'], after: ['Edit', 'Write', 'NotebookEdit'], cover: null, note: null, timeout: null, cutShort: false },
+      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '/elsewhere'], state: 'off', onFailure: null, detail: OFF, before: ['Edit', 'Write', 'NotebookEdit'], after: ['Edit', 'Write', 'NotebookEdit'], cover: null, note: null, timeout: null, cutShort: false, copilot: null },
     ]);
     // Waited on before some writes, or before writes that cannot be told, it is off for those.
     expect(reported(under('Edit', entry()))[0]).toMatchObject({ state: 'off', detail: OFF, before: ['Edit'] });
@@ -986,7 +1033,7 @@ describe('a root on the line that is a directory outside any work tree (ADR-0005
       state: 'off',
       onFailure: 'block',
       note: `${W} sets onFailure to "block", so Claude Code 2.1.295 or later holds a write when the hook fails, where it lets the write go ahead without it: by not starting, as where the script on its line is not there, or by running past its timeout`,
-      timeout: null, cutShort: false,
+      timeout: null, cutShort: false, copilot: null,
     });
   });
 
@@ -1010,7 +1057,7 @@ describe('a root on the line that is in another work tree than the project\'s (A
 
   it('is a guard that is off where that work tree does not hold the project, said with whose work tree it is and what the hook checks there', () => {
     expect(reported(under(GUARD.matcher, entry()), elsewhereHookLine('../other', THEIRS))).toEqual([
-      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '../other'], state: 'off', onFailure: null, detail: off('the work tree of another repository'), before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false },
+      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '../other'], state: 'off', onFailure: null, detail: off('the work tree of another repository'), before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false, copilot: null },
     ]);
     // A linked worktree of the project's own repository is named as that, and checks no more of the project.
     expect(reported(under(GUARD.matcher, entry()), elsewhereHookLine('../other', OURS))[0]).toMatchObject({ state: 'off', detail: off('another work tree of this repository') });
@@ -1031,7 +1078,7 @@ describe('a root on the line that is in another work tree than the project\'s (A
     const guards = (whose: string, path: string): string =>
       `${W} is more than init writes, and guards: the hook reads the line, and its root, /work, is a directory in /work, ${whose}, which holds this project: the hook checks a write here by that work tree's briefs and its branch, as a file under ${path}/ there`;
     expect(reported(under(GUARD.matcher, entry()), line)).toEqual([
-      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '../other'], state: 'guards', onFailure: null, detail: guards('the work tree of another repository', 'app'), before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false },
+      { file: FILE, events: ['PreToolUse', 'PostToolUse'], line: ['hook', 'claude', '--root', '../other'], state: 'guards', onFailure: null, detail: guards('the work tree of another repository', 'app'), before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false, copilot: null },
     ]);
     // The main work tree around a linked one is the project's own repository.
     const main = holderHookLine({ state: 'guards', root: '/work', brief: '001' }, { top: '/work', ours: true }, '.claude/worktrees/x');
@@ -1486,7 +1533,51 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
   const DIRECTORIES = [PROJECT, `${PROJECT}/packages/app`];
   /** The hook's own reading, in a session started at the project. */
   const read = (words: readonly string[]) => claudeHookLine(words, parseOptions, PROJECT, (path) => DIRECTORIES.includes(path));
-  const reported = (hooks: unknown, file = FILE) => reportHooks([{ file, settings: hooks }], PROJECT, read);
+  const reported = (hooks: unknown, file = FILE, copilotHere?: boolean) => reportHooks([{ file, settings: hooks }], PROJECT, read, undefined, undefined, undefined, undefined, copilotHere);
+
+  it('says of init\'s entry without the keys, in a file GitHub Copilot reads, that Copilot holds every edit by it, and nothing of one with them', () => {
+    const { bash: _bash, powershell: _powershell, ...released } = HOOK;
+    const old = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [released] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [released] }] } };
+    const said = (file: string) =>
+      `"hook claude" in ${file}: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line where .github/hooks/spec-harness.json is there, so that hook copilot guards its edits`;
+    expect(reported(old)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
+    expect(reported(old, '.claude/settings.local.json')[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.local.json') });
+    // One entry of the line without them is one Copilot runs as node alone, whatever the others carry.
+    const half = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [HOOK] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [released] }] } };
+    expect(reported(half)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
+    // Copilot reads no settings of the person's home directory.
+    expect(reported(old, '~/.claude/settings.json')[0]).toMatchObject({ copilot: null });
+    expect(reported({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD] } })[0]).toMatchObject({ copilot: null });
+    // One that sets either key is the person's, and a line with more on it is too.
+    const theirs = { ...released, bash: 'node x' };
+    expect(reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [theirs] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [theirs] }] } })[0]).toMatchObject({ copilot: null });
+    const more = { ...released, args: [...HOOK.args, '--brief', '001'] };
+    expect(reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [more] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [more] }] } })[0]).toMatchObject({ copilot: null });
+    // Without Copilot's own guard as well, the entry without the keys is said as before.
+    expect(reported(old, FILE, false)[0]).toMatchObject({ copilot: said('.claude/settings.json') });
+  });
+
+  it('says of init\'s entry with the keys, where Copilot has no guard of its own, that Copilot holds every edit until it is there (ADR-0012, amended 2026-12-06)', () => {
+    const both = (pre: unknown, post: unknown = pre) => ({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [pre] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [post] }] } });
+    const said = (file: string) =>
+      `"hook claude" in ${file}: GitHub Copilot, which reads this file, holds every edit until .github/hooks/spec-harness.json is there, its own guard: spec-harness init --write writes it where .github/hooks is a directory`;
+    expect(reported(both(HOOK), FILE, false)[0]).toMatchObject({ state: 'guards', copilot: said('.claude/settings.json') });
+    expect(reported(both(HOOK), '.claude/settings.local.json', false)[0]).toMatchObject({ copilot: said('.claude/settings.local.json') });
+    // One entry of the line with init's keys is enough, whatever the person put on the other.
+    const { bash: _bash, powershell: _powershell, ...released } = HOOK;
+    const theirs = { ...released, bash: 'node x' };
+    expect(reported(both(HOOK, theirs), FILE, false)[0]).toMatchObject({ copilot: said('.claude/settings.json') });
+    // With the file there, or in a file Copilot does not read, nothing is said.
+    expect(reported(both(HOOK), FILE, true)[0]).toMatchObject({ copilot: null });
+    expect(reported(both(HOOK))[0]).toMatchObject({ copilot: null });
+    expect(reported(both(HOOK), '~/.claude/settings.json', false)[0]).toMatchObject({ copilot: null });
+    // Keys of the person's, one of init's alone, or init's keys on a line with more on it, are the person's.
+    expect(reported(both(theirs), FILE, false)[0]).toMatchObject({ copilot: null });
+    expect(reported(both({ ...released, bash: PASS.bash }), FILE, false)[0]).toMatchObject({ copilot: null });
+    expect(reported(both({ ...released, powershell: PASS.powershell }), FILE, false)[0]).toMatchObject({ copilot: null });
+    const more = { ...HOOK, args: [...HOOK.args, '--brief', '001'] };
+    expect(reported(both(more), FILE, false)[0]).toMatchObject({ copilot: null });
+  });
   const OFF = "so the guard is off and no write is checked; mend it in Claude Code's settings, where init writes \"hook claude\" and nothing after it";
   const NO_ROOT = "so the guard is off and no write is checked; give the hook's line a directory that exists, or leave --root out for the project Claude Code names";
 
@@ -1500,8 +1591,8 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
     const off = (script: string, where = W) => `${where}: the script it runs, ${script}, is not there, so the hook cannot start, the guard is off and Claude Code lets each write it is started for go ahead without it; ${MEND}`;
 
     it('is a guard that is off, said with the script, and one that guards where the script is there or nothing is looked for', () => {
-      expect(at(looked([]), settings(HOOK))).toEqual([{ file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'off', onFailure: null, detail: off(INSTALLED), ...EVERY, note: null, timeout: null, cutShort: false }]);
-      expect(at(looked([INSTALLED]), settings(HOOK))).toEqual([{ file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: null, timeout: null, cutShort: false }]);
+      expect(at(looked([]), settings(HOOK))).toEqual([{ file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'off', onFailure: null, detail: off(INSTALLED), ...EVERY, note: null, timeout: null, cutShort: false, copilot: null }]);
+      expect(at(looked([INSTALLED]), settings(HOOK))).toEqual([{ file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: null, timeout: null, cutShort: false, copilot: null }]);
       // init asks nothing of the script, which the project installs after it.
       expect(reported(settings(HOOK))[0]).toMatchObject({ state: 'guards', detail: null });
       // By a path of its own, with or without a shell, and with a space in the project's.
@@ -1571,7 +1662,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
   });
 
   it('has nothing to say of the line a release wrote, which guards', () => {
-    const released = { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: null, timeout: null, cutShort: false };
+    const released = { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: null, timeout: null, cutShort: false, copilot: null };
     expect(reported(settings(HOOK))).toEqual([released]);
     expect(reported(settings(shell(LEGACY)))).toEqual([released]);
     expect(reported(mergeClaudeSettings({}))).toEqual([released]);
@@ -1618,7 +1709,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
         detail: '"hook claude --root ${CLAUDE_PROJECT_DIR}" in .claude/settings.json is more than init writes, and guards: the hook reads the line, and its root, /the/project, is a directory',
         ...EVERY,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     const said = (...rest: string[]) => reported(settings(exec(...rest)))[0];
@@ -1640,7 +1731,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
         detail: `"hook claude --format xml" in .claude/settings.json: the hook's line cannot be read (--format must be pretty or human, json, gitlab, sarif or github, not "xml"), ${OFF}`,
         ...EVERY,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     expect(reported(settings(exec('--nope')))[0]).toMatchObject({ state: 'off', detail: expect.stringMatching(/^"hook claude --nope" in \.claude\/settings\.json: the hook's line cannot be read \(Unknown option '--nope'/) });
@@ -1680,7 +1771,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
           '"hook claude --root "${CLAUDE_PROJECT_DIR}"" in .claude/settings.json is a shell\'s to read before the hook is handed it, so what the hook does with it cannot be told here: written with "args", each word reaches the hook as it stands',
         ...EVERY,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     // Read as it stands it would be a root that is no directory, or a line that cannot be read: neither is said of it.
@@ -1731,7 +1822,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
         detail: null,
         ...EVERY,
         note: `"hook claude" in .claude/settings.json ${HOLDS}, where it lets the write go ahead without it: by not starting, as where the script on its line is not there, or by running past its timeout`,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     // The hook says such a line with exit 0, which is no failure: the field holds no write for it.
@@ -1739,20 +1830,20 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       state: 'off',
       onFailure: 'block',
       note: `"hook claude --root /nowhere" in .claude/settings.json ${HOLDS}, where it lets the write go ahead without it: by not starting, as where the script on its line is not there, or by running past its timeout`,
-      timeout: null, cutShort: false,
+      timeout: null, cutShort: false, copilot: null,
     });
     expect(reported(settings({ ...exec('--format', 'xml'), onFailure: 'block' }))[0]?.note).not.toContain('every write');
     // A line with more on it that guards is told as the line a release wrote is.
     expect(reported(settings({ ...exec('--brief', '001'), onFailure: 'block' }))[0]).toMatchObject({
       state: 'guards',
       note: expect.stringMatching(/^"hook claude --brief 001" in \.claude\/settings\.json sets onFailure to "block", .* where it lets the write go ahead without it: /),
-      timeout: null, cutShort: false,
+      timeout: null, cutShort: false, copilot: null,
     });
     // Under one event alone, the note names the event as the line's own sentence does.
     expect(reported({ hooks: { PreToolUse: [{ hooks: [{ ...HOOK, onFailure: 'block' }] }] } })[0]?.note?.startsWith('"hook claude" in .claude/settings.json (under PreToolUse alone) sets onFailure to "block", ')).toBe(true);
     expect(reported(settings({ ...shell(`${LEGACY} --root "$PWD"`), onFailure: 'block' }))[0]).toMatchObject({ state: 'unknown', onFailure: 'block', note: expect.stringContaining('where it lets the write go ahead without it') });
     // Any other value is Claude Code's default, or not one it reads.
-    for (const value of ['continue', 'Block', true, undefined]) expect(reported(settings({ ...HOOK, onFailure: value }))[0], String(value)).toMatchObject({ onFailure: null, note: null, timeout: null, cutShort: false });
+    for (const value of ['continue', 'Block', true, undefined]) expect(reported(settings({ ...HOOK, onFailure: value }))[0], String(value)).toMatchObject({ onFailure: null, note: null, timeout: null, cutShort: false, copilot: null });
   });
 
   it('advises onFailure "block" for a line that guards without it, where the Claude Code here reads the field', () => {
@@ -1760,7 +1851,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
     const ADVICE = `sets no onFailure, so Claude Code lets a write go ahead where the hook cannot start, as where the script on its line is not there, or runs past its timeout: where every Claude Code that reads the file is 2.1.295 or later, as the one here is, "onFailure": "block" holds the write instead, and `;
     // init's own entries, in the file init writes: the option that writes it.
     expect(here(settings(HOOK))).toEqual([
-      { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: `${W} ${ADVICE}spec-harness init --write --block-on-failure writes it on these entries`, timeout: null, cutShort: false },
+      { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'guards', onFailure: null, detail: null, ...EVERY, note: `${W} ${ADVICE}spec-harness init --write --block-on-failure writes it on these entries`, timeout: null, cutShort: false, copilot: null },
     ]);
     // A line a person wrote, or init's in a file init does not write: theirs to give it.
     expect(here(settings(exec('--brief', '001')))[0]?.note).toBe(`"hook claude --brief 001" in .claude/settings.json ${ADVICE}it is written on each of its entries`);
@@ -1773,7 +1864,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
     // A line that sets it is said as before.
     expect(here(settings({ ...HOOK, onFailure: 'block' }))[0]?.note).toContain('sets onFailure to "block"');
     // Nothing for a line that is no guard: off, holding every write, waited on before no write, or one whose reading cannot be told.
-    expect(here(settings(exec('--root', '/nowhere')))[0]).toMatchObject({ state: 'off', note: null, timeout: null, cutShort: false });
+    expect(here(settings(exec('--root', '/nowhere')))[0]).toMatchObject({ state: 'off', note: null, timeout: null, cutShort: false, copilot: null });
     expect(here(both('Bash'))[0]).toMatchObject({ state: 'unstarted', note: null, timeout: null, cutShort: false });
     expect(here(settings(shell(`${LEGACY} --root "$PWD"`)))[0]).toMatchObject({ state: 'unknown', note: null, timeout: null, cutShort: false });
     const holding = reportHooks([{ file: FILE, settings: settings(exec('--brief', '404')) }], PROJECT, () => heldHookLine('the flag names brief 404'), undefined, undefined, true);
@@ -1882,7 +1973,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
         after: TOOLS,
         cover: `${W} (under PostToolUse alone): Claude Code waits on it before no write, so it is not the guard and refuses none (it stands under no PreToolUse)`,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     expect(reported(both('Bash'))[0]).toMatchObject({
@@ -2079,7 +2170,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
           after: [],
           cover: `${W}: Claude Code waits on it before no write, so it is not the guard and refuses none (under PreToolUse it has the matcher "Edit, Write"${aside}); it is started after no write, so it warns of none (under PostToolUse it has the matcher "Edit, Write"${aside})`,
           note: null,
-          timeout: null, cutShort: false,
+          timeout: null, cutShort: false, copilot: null,
         },
       ]);
       for (const matcher of ['Edit,Write', 'Edit, Write ,NotebookEdit', 'Edit, Write, MultiEdit, NotebookEdit', 'NotebookEdit,', ',Edit']) expect(startedUnder(both(matcher), OLD), matcher).toEqual([[], []]);
@@ -2195,7 +2286,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
           after: [],
           cover: `${W}: it is started after no write, so it warns of none (under PostToolUse it has the matcher ["Edit","Write"], an array, which Claude Code lists as an invalid setting and loads no hook under)`,
           note: null,
-          timeout: null, cutShort: false,
+          timeout: null, cutShort: false, copilot: null,
         },
       ]);
       // An entry beside it under the same event is started as its own matcher has it.
@@ -2233,7 +2324,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       const array = (event: string): string => `${FILE} has an array for a matcher under ${event}, ["Bash"], which Claude Code lists as an invalid setting, and beside one under PreToolUse or PermissionRequest it loads none of the file's other hooks`;
       const off = (event: string): string => `${W}: ${array(event)}, so the guard is off and no write is checked; write the matcher as one string, its names between "|"`;
       expect(reported({ hooks: { PreToolUse: [GUARD, group(['Bash'], other)], PostToolUse: [GUARD] } })).toEqual([
-        { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'off', onFailure: null, detail: off('PreToolUse'), before: [], after: [], cover: null, note: null, timeout: null, cutShort: false },
+        { file: FILE, events: BOTH, line: ['hook', 'claude'], state: 'off', onFailure: null, detail: off('PreToolUse'), before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, copilot: null },
       ]);
       expect(reported({ hooks: { PreToolUse: [GUARD], PostToolUse: [GUARD], PermissionRequest: [group(['Bash'], other)] } })[0]).toMatchObject({ state: 'off', detail: off('PermissionRequest'), before: [], after: [] });
       // The hook's own entry under an array: whatever the array holds, someone meant a matcher by it.
@@ -2260,7 +2351,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
           after: [],
           cover: null,
           note: null,
-          timeout: null, cutShort: false,
+          timeout: null, cutShort: false, copilot: null,
         },
       ]);
       // Whatever the hook would do with the line, and whatever its entry holds: it is never started, so that is what is said, and onFailure changes nothing.
@@ -2294,7 +2385,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
         detail: `"hook claude --brief 404" in .claude/settings.json: ${wrong}, so the hook holds every write until the line is mended: name a brief spec-brief lists, or take --brief off the line`,
         ...EVERY,
         note: null,
-        timeout: null, cutShort: false,
+        timeout: null, cutShort: false, copilot: null,
       },
     ]);
     // The hook holds the write itself there, so onFailure adds what it adds to a line that guards.
@@ -2405,6 +2496,69 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
       after: TOOLS,
       cover: `${W}: which writes Claude Code waits on it before cannot be told here (under PreToolUse it has the matcher ${JSON.stringify(slow)})`,
     });
+  });
+});
+
+describe("Cursor's, Gemini CLI's and Devin's hooks files (ADR-0012, amended 2026-12-05)", () => {
+  const [cursor, gemini, devin] = AGENT_HOOKS;
+  const line = (agent: string) => `node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook ${agent}`;
+
+  it('writes each agent its own line, under its own event, with its timeout in its own unit', () => {
+    expect(AGENT_HOOKS.map((agent) => [agent.agent, agent.name, agent.directory, agent.file, agent.under, agent.event])).toEqual([
+      ['cursor', 'Cursor', '.cursor', '.cursor/hooks.json', 'hooks', 'preToolUse'],
+      ['gemini', 'Gemini CLI', '.gemini', '.gemini/settings.json', 'hooks', 'BeforeTool'],
+      ['devin', 'Devin', '.devin', '.devin/hooks.v1.json', null, 'PreToolUse'],
+    ]);
+    expect(mergeAgentHooks({}, cursor!)).toEqual({ version: 1, hooks: { preToolUse: [{ command: line('cursor'), matcher: 'Write', timeout: 60 }] } });
+    expect(mergeAgentHooks({}, gemini!)).toEqual({ hooks: { BeforeTool: [{ matcher: 'write_file|replace', hooks: [{ type: 'command', name: 'spec-harness', command: line('gemini'), timeout: 60_000 }] }] } });
+    expect(mergeAgentHooks({}, devin!)).toEqual({ PreToolUse: [{ matcher: 'write|edit|apply_patch|notebook_edit', hooks: [{ type: 'command', command: line('devin'), timeout: 60 }] }] });
+  });
+
+  it("adds the guard beside what a file holds, keeps one that runs it, and leaves a shape the agent does not read", () => {
+    const theirs = { command: 'npm run lint', matcher: 'Write' };
+    expect(mergeAgentHooks({ version: 1, hooks: { preToolUse: [theirs], stop: [{ command: 'x' }] } }, cursor!)).toEqual({
+      version: 1,
+      hooks: { preToolUse: [theirs, cursor!.item], stop: [{ command: 'x' }] },
+    });
+    // A file that holds something is not given what a fresh one is.
+    expect(mergeAgentHooks({ theme: 'dark' }, gemini!)).toEqual({ theme: 'dark', hooks: { BeforeTool: [gemini!.item] } });
+    expect(mergeAgentHooks({ theme: 'dark' }, cursor!)).toEqual({ theme: 'dark', hooks: { preToolUse: [cursor!.item] } });
+    expect(mergeAgentHooks({ PostToolUse: [] }, devin!)).toEqual({ PostToolUse: [], PreToolUse: [devin!.item] });
+    for (const agent of AGENT_HOOKS) {
+      const merged = mergeAgentHooks({}, agent);
+      expect(mergeAgentHooks(merged === null || merged === 'unread' ? {} : merged, agent), agent.agent).toBeNull();
+    }
+    // A line the person wrote that runs the hook is theirs, and kept.
+    expect(mergeAgentHooks({ hooks: { preToolUse: [{ command: 'npx --no-install spec-harness hook cursor' }] } }, cursor!)).toBeNull();
+    expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook devin --brief 001' }] }] }, devin!)).toBeNull();
+    // A group that runs it beside another program runs it, as does a list where another item stands before it.
+    expect(mergeAgentHooks({ hooks: { BeforeTool: [{ matcher: 'replace', hooks: [{ command: 'npm run lint' }, { command: 'spec-harness hook gemini' }] }] } }, gemini!)).toBeNull();
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }, gemini!.item] } }, gemini!)).toBe(true);
+    expect(agentGuarded({ hooks: { BeforeTool: [{ hooks: [{ command: 'npm run lint' }] }] } }, gemini!)).toBe(false);
+    // Another agent's line, or another program's, is not the guard.
+    expect(mergeAgentHooks({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }] }, devin!)).toEqual({ PreToolUse: [{ hooks: [{ command: 'spec-harness hook cursor' }] }, devin!.item] });
+    expect(mergeAgentHooks({ PreToolUse: [{ command: 'other hook devin' }] }, devin!)).toEqual({ PreToolUse: [{ command: 'other hook devin' }, devin!.item] });
+    for (const shape of [{ hooks: [] }, { hooks: 'x' }, { hooks: { preToolUse: {} } }, { hooks: { preToolUse: 'x' } }]) expect(mergeAgentHooks(shape, cursor!), JSON.stringify(shape)).toBe('unread');
+    expect(mergeAgentHooks({ PreToolUse: 'x' }, devin!)).toBe('unread');
+    // What it is handed is not changed.
+    const given = { hooks: { BeforeTool: [] } };
+    mergeAgentHooks(given, gemini!);
+    expect(given).toEqual({ hooks: { BeforeTool: [] } });
+  });
+
+  it("says where an agent's file runs no hook of the guard's under its event", () => {
+    for (const agent of AGENT_HOOKS) {
+      const merged = mergeAgentHooks({}, agent);
+      expect(agentGuarded(merged, agent), agent.agent).toBe(true);
+      expect(agentGuarded({}, agent), agent.agent).toBe(false);
+    }
+    expect(agentGuarded({ hooks: { postToolUse: [cursor!.item] } }, cursor!)).toBe(false);
+    expect(agentGuarded({ PreToolUse: [gemini!.item] }, devin!)).toBe(false);
+    expect(agentGuarded({ hooks: { BeforeTool: 'x' } }, gemini!)).toBe(false);
+    for (const nothing of [null, 'unreadable', [], 7]) expect(agentGuarded(nothing, cursor!), String(nothing)).toBe(false);
+    expect(describeAgentUnguarded(gemini!)).toBe(
+      ".gemini is here, and .gemini/settings.json runs no spec-harness hook under BeforeTool, so no hook of its own guards Gemini CLI's writes: spec-harness init --write adds hook gemini",
+    );
   });
 });
 
@@ -2779,7 +2933,7 @@ describe("the lines 0.21.0 and earlier wrote, with the script of the scope the f
     const off = (where: string, mend: string) => `${where}: the script it runs, ${THERE}, is not there, so the hook cannot start, the guard is off and Claude Code lets each write it is started for go ahead without it; ${mend}`;
 
     it('guards where the script is there, and says how init moves it; is off where it is not, with the same', () => {
-      const report = { file: FILE, events: BOTH, line: ['hook', 'claude'], onFailure: null, before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false };
+      const report = { file: FILE, events: BOTH, line: ['hook', 'claude'], onFailure: null, before: TOOLS, after: TOOLS, cover: null, note: null, timeout: null, cutShort: false, copilot: null };
       expect(at(both(OLD), looked([THERE]))).toEqual([{ ...report, state: 'guards', detail: `${runs(W)}; ${INIT}` }]);
       expect(at(both(OLD), looked([]))).toEqual([{ ...report, state: 'off', detail: off(W, INIT) }]);
       // init asks of no script, and rewrites the line: nothing is said of it there.

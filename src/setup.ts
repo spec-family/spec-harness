@@ -46,12 +46,15 @@ import {
   measuresArchive,
   mergeClaudeSettings,
   withOnFailure,
+  withPassOver,
   withSessionStart,
   withTurnReport,
   reportsTurns,
   TURN_HOOK,
   mergeMcp,
   mergeCodexHooks,
+  mergeAgentHooks,
+  AGENT_HOOKS,
   CODEX_GROUP,
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
@@ -390,21 +393,27 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     // background, where the hooks reference gives the field no effect, and
     // is left without it (ADR-0012).
     const blocked = options.blockOnFailure && (merged !== null || !broken) ? withOnFailure(merged ?? settings ?? {}) : null;
-    const written = blocked ?? merged;
+    // What has GitHub Copilot, which reads this file too, pass over init's
+    // entries an earlier release wrote, which it ran as node alone and held
+    // every edit by (ADR-0012, amended 2026-12-05).
+    const passed = merged !== null || !broken ? withPassOver(blocked ?? merged ?? settings ?? {}) : null;
+    const written = passed ?? blocked ?? merged;
+    const passes = `bash and powershell on init's entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where ${COPILOT_HOOKS_FILE} is there, and holds every edit with a word saying so where it is not`;
     const holds = `onFailure "block" on init's PreToolUse, PostToolUse and SessionStart entries, so that Claude Code ${ON_FAILURE_SINCE} or later holds a write where the hook cannot start or runs past its timeout`;
     if (written === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
     else {
-      // What onFailure adds is said after what else is written, and alone where nothing else is.
+      // What onFailure and the keys for Copilot add are said after what else
+      // is written, and alone where nothing else is.
       const what =
         merged === null
-          ? holds
+          ? null
           : guarded === null
             ? `beside the guard hooks, ${beside.join('; ')}`
             : `${holdsEarlierGuard(settings) ? `${GUARD_MOVED}; ` : ''}the guard hooks, run with node from the project's install: a PreToolUse hook refuses writes to protected files; a PostToolUse hook warns about writes outside the scope${beside.map((part) => `; ${part}`).join('')}${left === '' ? '' : `; ${left}`}`;
       steps.push({
         file: SETTINGS,
         action: settings === null ? 'create' : 'update',
-        detail: blocked === null || merged === null ? what : `${what}; ${holds}`,
+        detail: [what, blocked === null ? null : holds, passed === null ? null : passes].filter((part): part is string => part !== null).join('; '),
         apply: () => writeAtomic(settingsFile, stringify(written)),
       });
     }
@@ -467,6 +476,26 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       steps.push({ file: COPILOT_HOOKS_FILE, action: 'keep', detail: 'Copilot runs the guard, hook copilot' });
     } else {
       steps.push({ file: COPILOT_HOOKS_FILE, action: 'advise', detail: `holds what init did not write; make it ${JSON.stringify(COPILOT_HOOKS)}, or keep the guard's entry in a file of its own there` });
+    }
+  }
+
+  // Cursor's, Gemini CLI's and Devin's, the same way: where the repository
+  // keeps the agent's directory, and none made (ADR-0012, amended 2026-12-05).
+  for (const agent of AGENT_HOOKS) {
+    if (!isDirectory(join(root, agent.directory))) continue;
+    const agentFile = join(root, ...agent.file.split('/'));
+    const current = await readJson(agentFile);
+    const merged = current === 'unreadable' ? 'unread' : mergeAgentHooks(current ?? {}, agent);
+    const where = agent.under === null ? `"${agent.event}"` : `"${agent.under}"."${agent.event}"`;
+    if (merged === 'unread') steps.push({ file: agent.file, action: 'advise', detail: `${current === 'unreadable' ? 'cannot be read as JSON' : `it is not in the shape ${agent.name} reads`}; add ${JSON.stringify(agent.item)} under ${where} by hand` });
+    else if (merged === null) steps.push({ file: agent.file, action: 'keep', detail: `${agent.name} runs the guard, hook ${agent.agent}` });
+    else {
+      steps.push({
+        file: agent.file,
+        action: current === null ? 'create' : 'update',
+        detail: `${agent.name} runs the guard before it writes a file, hook ${agent.agent}`,
+        apply: () => writeAtomic(agentFile, stringify(merged)),
+      });
     }
   }
 

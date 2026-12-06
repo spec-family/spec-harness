@@ -749,6 +749,132 @@ read 2026-11-12.
   write for either agent, so a write outside the scope is not warned of
   there; a live test in either agent, which nothing here can run.
 
+*Amended 2026-12-05.* **Copilot passes over init's line in Claude Code's
+settings.** By Copilot's hooks reference (read 2026-12-05), its CLI reads
+`.claude/settings.json` and `.claude/settings.local.json`, runs an
+entry's `bash` or `powershell` as a shell line, copies `command` to both
+where they are absent, and reads `args` only beside `exec`. So it ran
+init's line as `node` with no script, which exits 1, and held every edit.
+`exec` with `args` would run node directly, with
+`${CLAUDE_PROJECT_DIR}` left as it is in an argument, the script not found
+and every edit held all the same. And under the event names Claude Code
+uses, Copilot sends fields in another shape, and no page says which answer
+it reads there, so a guard run from those keys would be guessed at. Each
+entry init writes there now carries `"bash": "exit 0"` and
+`"powershell": "exit 0"`: Copilot runs them, nothing is answered, and the
+tool runs, guarded by `hook copilot` from Copilot's own file where init
+wrote one. (That line passed over the guard in a repository with no
+`.github/hooks` as well; the amendment of 2026-12-06 has it hold the edit
+there.)
+
+- Claude Code runs `command` and `args` and drops the two keys. Measured
+  on 2.1.335, `claude -p` in a scratch repository: an entry with them ran
+  under `SessionStart` and `UserPromptSubmit`, and a control entry with
+  `"timeout": "abc"` was reported invalid and ignored, so the schema is
+  checked and the keys pass it. On 2.1.139, the minimum, read and not run
+  (this laptop's permission check refused running the downloaded binary):
+  its command hook's schema is an object that is not strict, `type`,
+  `command`, `args`, `if`, `shell`, `timeout`, `statusMessage`,
+  `once`, `async`, `asyncRewake`, `rewakeMessage`, `rewakeSummary`, so
+  keys outside it are dropped, not refused. The releases between were
+  neither run nor read.
+- An entry is init's whether or not it carries the keys, so lines of 0.26.0
+  and before are read as before. `init --write` adds them to such an entry;
+  one that sets either key is the person's, and left as it is. `doctor`
+  notes an entry of init's without them in either file, and fails nothing.
+- `hook claude` answers as it did, byte for byte; only the entry changes.
+  The plugin's `hooks/hooks.json` is unchanged: Copilot reads no Claude
+  Code plugin.
+
+*Amended 2026-12-06.* **Copilot passes over init's line only to its own
+guard.** An unconditional `exit 0` left Copilot unguarded in a
+repository with no `.github/hooks/spec-harness.json`, where every edit
+had been held: a guard that failed closed failed open, where the harness
+holds by default everywhere else (`protectHarness` `deny`). So each key
+looks for that file first, and exits 0 only where it is there. Where it is
+not, the line writes one line to standard error, "spec-harness: Copilot has
+no guard here; run `npx --no-install @spec-family/spec-harness init --write` (or add
+.github/hooks/spec-harness.json)", and exits 2, which Copilot's hooks
+reference (read 2026-12-06) gives as a refusal of the tool call under
+`preToolUse`, as any exit but 0 is: Copilot holds the edit as it did up to
+0.26.0, and says why.
+
+- The reference gives a `cwd` relative to the top of the repository, and
+  no directory for an entry without one, as init's in Claude Code's settings
+  are. So the file is looked for where the line runs, then at the top of the
+  work tree `git rev-parse --show-toplevel` names, which is the same from
+  any directory under it and a linked worktree's own. Outside a work tree,
+  or with no git, only the directory the line runs in is looked in, and a
+  file not found holds the edit. `bash` is POSIX `sh` and quotes the
+  message, backticks included, in single quotes; `powershell` uses
+  `Test-Path -LiteralPath` and `[Console]::Error`, and runs alike in
+  PowerShell 7 and Windows PowerShell 5.1. Where git is not found there,
+  the condition fails and the line goes on to hold the edit.
+- The tests spell both lines byte for byte, and run them: `bash` where it
+  is not Windows, `pwsh` where it is installed and Windows PowerShell on
+  Windows, at the top of a work tree, in a directory under it, and outside
+  one, with the file and without, for exit 0 and for exit 2 with the line.
+  Neither was run inside Copilot.
+- `doctor` notes an entry of init's with the keys in either file Copilot
+  reads where `.github/hooks/spec-harness.json` is not there: Copilot holds
+  every edit until it is, and `init --write` writes it where
+  `.github/hooks` is a directory. It fails nothing: Claude Code is guarded
+  as before, and nothing is let through.
+
+*Amended 2026-12-05.* **Three more ways in: Cursor, Gemini CLI and Devin.**
+Each has hooks before a tool that can hold a write, each in a language of
+its own, read from its reference on 2026-12-05 (Cursor's from its forum as
+well). `hook cursor`, `hook gemini` and `hook devin` take the path
+`hook codex` and `hook copilot` share: a reader per agent turns the
+question into the tool and the files it writes, the one decision runs, and
+an answer per agent says it. `hook claude` is unchanged, byte for byte, for
+every question of Claude Code's.
+
+- Cursor: `preToolUse` in `.cursor/hooks.json`, every edit as `Write`;
+  a refusal is `permission` `deny` with `user_message` and
+  `agent_message`. Its reference names no field for the file: `file_path`
+  is from its forum alone, so every name an editing tool of the agents read
+  gives a file is read, and `guard.md` labels the field so and asks a user
+  whose every edit is refused to file an issue.
+- Gemini CLI: `BeforeTool` in `.gemini/settings.json`, `write_file` and
+  `replace` by `file_path`; a refusal is `decision` `deny` with
+  `reason`. Its timeout is in milliseconds.
+- Devin: `PreToolUse` in `.devin/hooks.v1.json`, `write`, `edit`,
+  `apply_patch` and `notebook_edit`, whose arguments its reference does
+  not give, so every name a file is given under, and a patch's files, are
+  read; a refusal is `decision` `block` with `reason`.
+- **An `ask` is refused** on all three, and the reason says the person was
+  to decide: Cursor does not enforce one before a tool, Gemini CLI's
+  reference gives none, and Devin's none before a tool. A guess that one
+  asks would let the write through where it does not.
+- **They fail closed in words, exit 0**, as Codex and Copilot: each runs the
+  tool where a hook fails, times out or says nothing it reads, so a question
+  the hook cannot read, a writing tool that names no file, and a write the
+  guard cannot check are refused, in the agent's language.
+- **The line is one string**, `node "$(git rev-parse --show-toplevel)/…"
+  hook <agent>`, which bash and PowerShell both run: neither Cursor nor
+  Gemini CLI documents a list of arguments, and each documents one shell or
+  the other.
+- **The double run under Cursor and Devin.** Both run the hooks of
+  `.claude/settings.json` as well. `hook claude` knows their question, by
+  `cursor_version`, or Devin's `prompt_id` or `tool_provenance`, says in
+  one line that it checks nothing for it and names the hook that does, and
+  passes it; the agent's own hook checks the write. Both let a write through
+  for a hook that exits otherwise than they read, so the Claude line, which
+  they run as best they can, holds nothing there, and needs no change of the
+  kind Copilot's did.
+- `init` writes each file where the repository keeps the agent's directory,
+  beside what the file holds, and makes no directory; `doctor` notes a
+  directory whose file runs no hook of the guard's, and fails nothing. No
+  key is added to the configuration.
+- **Antigravity is left out.** Its hooks are in a format of its own, and its
+  references give neither its exit codes nor what it does when a hook fails,
+  so whether a refusal would hold anything cannot be told from them.
+- Tested against: Claude Code, the real agent; Codex, its reference and its
+  source; Gemini CLI, its reference and its source; Copilot, Cursor and
+  Devin, their documentation alone. No run of any agent but Claude Code has
+  sent the hook a question.
+
 ## Consequences
 
 - A plugin turned on by managed settings or `--settings` is invisible to

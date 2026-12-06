@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { CODEX_GROUP, COPILOT_HOOKS, GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PRE_COMMIT, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
+import { AGENT_HOOKS, CODEX_GROUP, COPILOT_HOOKS, GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PRE_COMMIT, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
 import { stateDirectory, StateError } from '../../src/fs.js';
 import { claudeCodeWiring, claudeSettingsFiles, pluginDirectories } from '../../src/round.js';
 import { gitHook, NOT_INSTALLED } from '../../src/setup.js';
@@ -91,6 +91,50 @@ describe('init', () => {
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), `${JSON.stringify({ hooks: { Stop: [stop] } })}\n`);
     expect((await cli(['init', '--write'], repo.root)).stdout).toContain('update  .codex/hooks.json\n');
     expect(JSON.parse(readFileSync(join(repo.root, '.codex', 'hooks.json'), 'utf8'))).toEqual({ hooks: { Stop: [stop], PreToolUse: [CODEX_GROUP] } });
+  });
+
+  it("writes Cursor's, Gemini CLI's and Devin's hooks where the repository keeps their directories, and doctor notes one that runs none (ADR-0012, amended 2026-12-05)", async () => {
+    const without = installed();
+    const plain = await cli(['init', '--write'], without.root);
+    for (const agent of AGENT_HOOKS) expect(plain.stdout, agent.agent).not.toContain(agent.file);
+    for (const agent of AGENT_HOOKS) expect(existsSync(join(without.root, agent.directory)), agent.agent).toBe(false);
+    const repo = installed();
+    for (const agent of AGENT_HOOKS) mkdirSync(join(repo.root, agent.directory));
+    writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{"theme":"dark"}\n');
+    const unguarded = await cli(['doctor', '--format', 'json'], repo.root);
+    const agents = parsed<{ agents: { agent: string; file: string; guarded: boolean; note: string | null }[] }>(unguarded).agents;
+    expect(agents.map(({ agent, file, guarded }) => ({ agent, file, guarded }))).toEqual([
+      { agent: 'cursor', file: '.cursor/hooks.json', guarded: false },
+      { agent: 'gemini', file: '.gemini/settings.json', guarded: false },
+      { agent: 'devin', file: '.devin/hooks.v1.json', guarded: false },
+    ]);
+    expect(agents[1]?.note).toBe(".gemini is here, and .gemini/settings.json runs no spec-harness hook under BeforeTool, so no hook of its own guards Gemini CLI's writes: spec-harness init --write adds hook gemini");
+    const pretty = await cli(['doctor'], repo.root);
+    expect(pretty.stdout).toContain("\nagents  .devin is here, and .devin/hooks.v1.json runs no spec-harness hook under PreToolUse, so no hook of its own guards Devin's writes: spec-harness init --write adds hook devin\n");
+    const written = await cli(['init', '--write'], repo.root);
+    expect(written.stdout).toContain('create  .cursor/hooks.json\n        Cursor runs the guard before it writes a file, hook cursor\n');
+    expect(written.stdout).toContain('update  .gemini/settings.json\n        Gemini CLI runs the guard before it writes a file, hook gemini\n');
+    expect(written.stdout).toContain('create  .devin/hooks.v1.json\n        Devin runs the guard before it writes a file, hook devin\n');
+    const [cursor, gemini, devin] = AGENT_HOOKS;
+    expect(JSON.parse(readFileSync(join(repo.root, '.cursor', 'hooks.json'), 'utf8'))).toEqual({ version: 1, hooks: { preToolUse: [cursor!.item] } });
+    expect(JSON.parse(readFileSync(join(repo.root, '.gemini', 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', hooks: { BeforeTool: [gemini!.item] } });
+    expect(JSON.parse(readFileSync(join(repo.root, '.devin', 'hooks.v1.json'), 'utf8'))).toEqual({ PreToolUse: [devin!.item] });
+    const again = await cli(['init'], repo.root);
+    expect(again.stdout).toContain('keep    .cursor/hooks.json\n        Cursor runs the guard, hook cursor\n');
+    const guarded = parsed<{ agents: { guarded: boolean; note: string | null }[] }>(await cli(['doctor', '--format', 'json'], repo.root)).agents;
+    expect(guarded.map(({ guarded: on, note }) => [on, note])).toEqual([[true, null], [true, null], [true, null]]);
+    expect((await cli(['doctor'], repo.root)).stdout).not.toContain('\nagents  ');
+    // A file it cannot read, or in a shape the agent does not read, is left to the person.
+    writeFileSync(join(repo.root, '.devin', 'hooks.v1.json'), '{ not json');
+    writeFileSync(join(repo.root, '.cursor', 'hooks.json'), '{"version":1,"hooks":[]}\n');
+    writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{ not json');
+    const advised = await cli(['init'], repo.root);
+    expect(advised.stdout).toContain(`advise  .devin/hooks.v1.json\n        cannot be read as JSON; add ${JSON.stringify(devin!.item)} under "PreToolUse" by hand\n`);
+    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
+    // One under a key, read as JSON or not, is said as one that cannot be read, and left as it is.
+    expect(advised.stdout).toContain(`advise  .gemini/settings.json\n        cannot be read as JSON; add ${JSON.stringify(gemini!.item)} under "hooks"."BeforeTool" by hand\n`);
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    expect(readFileSync(join(repo.root, '.gemini', 'settings.json'), 'utf8')).toBe('{ not json');
   });
 
   it('applies the plan with --write, and a second run changes nothing', async () => {
@@ -207,6 +251,80 @@ describe('init', () => {
     const before = broken.read('.claude/settings.json');
     expect((await cli(['init', '--write', '--block-on-failure'], broken.root)).stdout).toContain('advise  .claude/settings.json\n');
     expect(broken.read('.claude/settings.json')).toBe(before);
+  });
+
+  it('gives init\'s entries an earlier release wrote what has GitHub Copilot pass over them, alone or with the rest, and leaves a file the person is to mend (ADR-0012)', async () => {
+    const PASSES = 'bash and powershell on init\'s entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where .github/hooks/spec-harness.json is there, and holds every edit with a word saying so where it is not';
+    const { bash: _bash, powershell: _powershell, ...released } = GUARD_HOOK;
+    const matcher = 'Edit|Write|MultiEdit|NotebookEdit';
+    const step = async (repo: Repository): Promise<{ action: string; detail: string } | undefined> =>
+      parsed<{ steps: { file: string; action: string; detail: string }[] }>(await cli(['init', '--write', '--format', 'json'], repo.root)).steps.find((found) => found.file === '.claude/settings.json');
+    // Every entry init writes is there, without the keys: they are all it adds, and said alone.
+    const whole = installed();
+    whole.write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [released] }], PostToolUse: [{ matcher, hooks: [released] }], SessionStart: [{ hooks: [released] }] } }));
+    expect(await step(whole)).toEqual({ file: '.claude/settings.json', action: 'update', detail: PASSES });
+    expect(JSON.parse(whole.read('.claude/settings.json'))).toEqual({ hooks: { PreToolUse: [{ matcher, hooks: [GUARD_HOOK] }], PostToolUse: [{ matcher, hooks: [GUARD_HOOK] }], SessionStart: [{ hooks: [GUARD_HOOK] }] } });
+    expect(await step(whole)).toEqual({ file: '.claude/settings.json', action: 'keep', detail: 'the guard hooks are installed' });
+    // A file that guards no write, its entry after a write without the keys: the guard is written, and that entry given them too.
+    const after = installed();
+    after.write('.claude/settings.json', JSON.stringify({ hooks: { PostToolUse: [{ matcher, hooks: [released] }] } }));
+    expect((await step(after))?.action).toBe('update');
+    const { hooks } = JSON.parse(after.read('.claude/settings.json')) as { hooks: Record<string, { hooks: unknown[] }[]> };
+    expect(['PreToolUse', 'PostToolUse'].map((event) => hooks[event]?.[0]?.hooks)).toEqual([[GUARD_HOOK], [GUARD_HOOK]]);
+    // A line that turns the guard off is the person's to mend: init's own entries beside it are left without the keys.
+    const off = { ...released, args: [...(GUARD_HOOK['args'] as string[]), '--nope'] };
+    const broken = installed();
+    broken.write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ hooks: [off, released] }], PostToolUse: [{ hooks: [off, released] }] } }));
+    const before = broken.read('.claude/settings.json');
+    expect((await step(broken))?.action).toBe('advise');
+    expect(broken.read('.claude/settings.json')).toBe(before);
+  });
+
+  it('has GitHub Copilot pass over init\'s line where its own guard is there, found from any directory of the work tree, and hold the edit with a word where it is not (ADR-0012, amended 2026-12-06)', () => {
+    const UNGUARDED = 'spec-harness: Copilot has no guard here; run `npx --no-install @spec-family/spec-harness init --write` (or add .github/hooks/spec-harness.json)\n';
+    const runs = (program: string): boolean => spawnSync(program, program === 'bash' ? ['-c', 'exit 0'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { stdio: 'ignore' }).status === 0;
+    // Copilot runs bash where it is not Windows, and a bash on Windows may be WSL's.
+    const shells = [...(process.platform !== 'win32' && runs('bash') ? ['bash'] : []), ...['pwsh', ...(process.platform === 'win32' ? ['powershell'] : [])].filter(runs)];
+    // A work tree with a directory under its top, Copilot's file there or not.
+    const tree = (guarded: boolean): string => {
+      const root = temp();
+      git(root, 'init', '-q');
+      mkdirSync(join(root, 'src', 'deep'), { recursive: true });
+      if (guarded) write(root, '.github/hooks/spec-harness.json', '{}\n');
+      return root;
+    };
+    const guarded = tree(true);
+    const unguarded = tree(false);
+    // Outside any work tree, the file is looked for where the line runs, and nowhere else.
+    const bare = temp();
+    write(bare, '.github/hooks/spec-harness.json', '{}\n');
+    const cases: [string, number][] = [
+      [guarded, 0],
+      [join(guarded, 'src', 'deep'), 0],
+      [unguarded, 2],
+      [join(unguarded, 'src', 'deep'), 2],
+      [bare, 0],
+      [join(bare, '.github'), 2],
+    ];
+    for (const shell of shells) {
+      const line = GUARD_HOOK[shell === 'bash' ? 'bash' : 'powershell'] as string;
+      const args = shell === 'bash' ? ['-c', line] : ['-NoProfile', '-NonInteractive', '-Command', line];
+      for (const [cwd, code] of cases) {
+        const ran = spawnSync(shell, args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(bare) } });
+        expect({ shell, cwd, code: ran.status, stdout: ran.stdout, stderr: ran.stderr.replace(/\r\n/g, '\n') }).toEqual({ shell, cwd, code, stdout: '', stderr: code === 0 ? '' : UNGUARDED });
+      }
+    }
+  });
+
+  it('says in doctor that Copilot holds every edit where init\'s line has the keys and Copilot\'s own file is not there, and nothing once it is', async () => {
+    const repo = installed();
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    const said = async (): Promise<(string | null)[]> => parsed<{ claudeCode: { lines: { copilot: string | null }[] } }>(await cli(['doctor', '--format', 'json'], repo.root)).claudeCode.lines.map((line) => line.copilot);
+    const lines = await said();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((note) => note?.endsWith('GitHub Copilot, which reads this file, holds every edit until .github/hooks/spec-harness.json is there, its own guard: spec-harness init --write writes it where .github/hooks is a directory'))).toBe(true);
+    repo.write('.github/hooks/spec-harness.json', '{}\n');
+    expect(await said()).toEqual(lines.map(() => null));
   });
 
   it('merges into settings that exist, keeping the person\'s own hooks and servers', async () => {

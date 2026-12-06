@@ -57,6 +57,53 @@ cannot turn a run red. The family's policy is
   gains `cutShort` (ADR-0002, amended 2026-12-05). Upgrading: give the
   entry `"timeout": 60`, as `init` writes it, or no `timeout`.
 
+### Changed
+
+- **GitHub Copilot passes over `init`'s line in `.claude/settings.json`
+  to its own guard**: it reads that file too, and ran the line as `node`
+  alone, holding every edit without a word. Each entry `init` writes there
+  carries `bash` and `powershell`, which Copilot runs in place of the
+  line: they exit 0 where `.github/hooks/spec-harness.json` is there, at
+  the top of the work tree, so `hook copilot` guards its edits, and where
+  it is not, say so in one line and exit 2, which still holds the edit.
+  Claude Code runs the line as before. `init --write` adds the keys to
+  entries an earlier release wrote, and `doctor` notes one without them,
+  and one with them where Copilot's file is not there;
+  `claudeCode.lines[]` in `--format json` gains `copilot` (ADR-0012,
+  amended 2026-12-05 and 2026-12-06).
+- **The `gitlab`, `sarif` and `github` formats are written by spec-core's
+  `report`**, the module every tool of the family moves to, copied at
+  spec-core ff7a508 with the rest of the vendored modules. Every issue,
+  result and command reads as before, and GitLab fingerprints are hashed as
+  before, so no issue reopens; the SARIF driver names the release as
+  `semanticVersion` too, beside `version`.
+  Upgrading: nothing to do.
+
+### Added
+
+- **`hook cursor`, `hook gemini` and `hook devin`** guard the writes of
+  Cursor, Gemini CLI and Devin, each answered in its own language, as
+  `hook codex` and `hook copilot` guard Codex's and Copilot's. `init`
+  writes `.cursor/hooks.json`, `.gemini/settings.json` or
+  `.devin/hooks.v1.json` where the repository keeps the agent's directory,
+  and `doctor` notes one whose file runs no hook of the guard's;
+  `--format json` gains `agents[]`. Where the guard would ask, the write
+  is refused, since none of the three asks through a hook; a question the
+  hook cannot read is refused too. `hook claude` now names, for another
+  agent's question, the hook that guards that agent, and knows Devin's.
+  Built from each agent's documentation, not run against any; Cursor's file
+  field is from its forum alone ([guard](docs/reference/guard.md);
+  ADR-0012, amended 2026-12-05).
+- **A ruling can be bound to the content the person approved.** `rule <id>
+  --allow --bind` writes a fifth column, `Content`, with the blob git
+  would store for each path (`git hash-object --path`), and the audit
+  reports a bound file HEAD holds otherwise as `ruling-content-changed`, a
+  warning. A Content cell that cannot be read makes its row
+  `ruling-unreadable`. `measured.rulings` in `--format json` gains
+  `bound` and `changed`, and each row of `rulings --format json` gains
+  `content` ([rulings](docs/reference/rulings.md#a-ruling-bound-to-content);
+  ADR-0006, amended 2026-12-06).
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

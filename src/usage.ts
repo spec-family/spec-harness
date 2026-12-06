@@ -182,7 +182,7 @@ const SHAPE = literal({
     limit: null,
     argument: { role: 'a path', instead: 'give it the paths the round would write' },
   },
-  hook: { options: ['brief', 'base', 'root'], limit: { most: 1, takes: 'one argument, "claude", "codex", "copilot" or "git"' } },
+  hook: { options: ['brief', 'base', 'root'], limit: { most: 1, takes: 'one argument, "claude", "codex", "copilot", "cursor", "gemini", "devin" or "git"' } },
   // `--list` and `--show` print what waits and raise nothing: neither reads
   // the parts of a request, nor a brief, since what waits is every round's.
   escalate: {
@@ -194,7 +194,7 @@ const SHAPE = literal({
     ],
   },
   rule: {
-    options: ['root', 'format', 'allow', 'deny', 'note'],
+    options: ['root', 'format', 'allow', 'deny', 'note', 'bind'],
     limit: { most: 1, takes: "one argument, the escalation's id" },
     argument: { role: 'the escalation', instead: 'give it an id, as spec-harness escalate --list prints them' },
   },

@@ -37,6 +37,23 @@ A ruling is a row in the brief's `## Rulings` table. It **counts** when the comm
 - `doctor` says whether spec-brief loads the spec-brief plugin, and `audit` names it as the reason for such a refusal.
 - spec-brief loads a plugin by a path as well, one that starts with `.` or is absolute: a path to this package's spec-brief plugin file counts as loading it.
 
+## A ruling bound to content
+
+A signed `allow` allows its paths for the rest of the round, so the agent may change a file again after the person looked at it. `rule <id> --allow --bind` binds the ruling to the files as the work tree holds them when the person rules: it writes a fifth cell, `Content`, with one git object id for each path, in the order of `Paths`, and adds the column to a table that has none.
+
+```markdown
+| Ruling | Paths | Decision | Note | Content |
+| --- | --- | --- | --- | --- |
+| R-012-1 | `src/db/schema.ts` | allow | Add rotated_at only. | `9f2c1e...` |
+```
+
+- Each id is the blob git would store for the file, `git hash-object --path`: its attributes, a clean filter or `text eol=crlf` among them, are applied as `git add` applies them, so a CRLF checkout binds the id the commit of the file holds.
+- The signature on the row's commit covers the cell, as it covers the rest of the row: an agent that rewrites it moves the row to a commit that must be signed again.
+- `--bind` binds files alone: a pattern in the paths, a path the work tree holds no file at, and `--deny` are refused, exit 2, and nothing is written.
+- The audit compares each id with the blob HEAD holds at the path, and reports one that differs, or a file HEAD holds no longer, as `ruling-content-changed`, a warning ([`audit`](audit.md#what-it-could-not-measure)). The guard and the archive still read the ruling.
+- A Content cell that cannot be read is `ruling-unreadable`, and the row allows nothing: beside a pattern in `Paths`, with another count of ids than of paths, or with an id that is not 40 or 64 lower-case hex digits. An empty cell, and a table without the column, bind nothing, as before.
+- `rulings` lists each id after the signer, `bound to 9f2c1e...`, and `--format json` has `content` on each row, `null` where it is bound to none ([ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md), amended 2026-12-06).
+
 ## Merge a round with a merge commit
 
 A squash or a rebase writes new commits: the forge signs them with its own key or not at all, so on the base branch a ruling's row blames to a commit no allowed signer signed, and it no longer counts. Rulings are verified on the round's branch, before the merge; keep them verifiable after it:

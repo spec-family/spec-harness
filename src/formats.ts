@@ -2,15 +2,17 @@
  * Findings in the formats a forge reads beside a change: GitLab Code Quality,
  * SARIF 2.1.0 and GitHub workflow commands (spec-core ADR-0005).
  *
- * The shapes are the siblings': spec-brief's severities and its hint in the
- * text, spec-guard's fingerprint of a finding's identity. Pure: the command
- * prints what these return.
+ * The shapes are the family's, written by spec-core's `report` since
+ * 2026-12-06: spec-brief's severities and its hint in the text, spec-guard's
+ * fingerprint of a finding's identity. Pure: the command prints what these
+ * return.
  */
 
 import { createHash } from 'node:crypto';
 
 import { RULES } from './audit.js';
-import type { Finding, Severity } from './types.js';
+import type { Finding } from './types.js';
+import { findingText, type FingerprintEncoding, fingerprintKeys, githubCommand, gitlabIssues, gitlabSeverity, sarifLog } from './vendor/spec-core/report/index.js';
 
 /** The formats that place findings, which `audit` and `premises` print. */
 export type FindingFormat = 'gitlab' | 'sarif' | 'github';
@@ -26,41 +28,35 @@ export interface FormatOptions {
   readonly summary?: string | undefined;
 }
 
-/**
- * GitLab's severities. An error fails the run, but it is not the crash or the
- * security hole `critical` and `blocker` say in GitLab's own reports, so the
- * scale tops out at `major`, as spec-brief's does.
- */
-const GITLAB_SEVERITY: Readonly<Record<Severity, string>> = { error: 'major', warning: 'minor', note: 'info' };
-const SARIF_LEVEL: Readonly<Record<Severity, string>> = { error: 'error', warning: 'warning', note: 'note' };
-const GITHUB_COMMAND: Readonly<Record<Severity, string>> = { error: 'error', warning: 'warning', note: 'notice' };
-
 interface Placed {
   readonly finding: Finding;
   readonly file: string;
   readonly line: number;
-  readonly fingerprint: string;
+}
+
+/** Each finding with its place: a finding about a whole brief is placed on the brief's first line. */
+function place(findings: readonly Finding[], fallback: string): Placed[] {
+  return findings.map((finding) => ({ finding, file: finding.file ?? fallback, line: Math.max(finding.line ?? 1, 1) }));
 }
 
 /**
- * Each finding with its place and its fingerprint. A finding about a whole
- * brief is placed on the brief's first line. The fingerprint is the SHA-256
- * of the finding's identity - its rule, its file and its subject - and never
- * of its message, hint or line: GitLab tells a new finding from one it has
- * seen by it, so a reworded message or a line added above must not read as
- * one problem fixed and another found. Two findings with one identity are
- * told apart by the order they come in.
+ * A finding's fingerprint, the SHA-256 of its identity - its rule, its file
+ * and its subject - and never of its message, hint or line: GitLab tells a
+ * new finding from one it has seen by it, so a reworded message or a line
+ * added above must not read as one problem fixed and another found. Two
+ * findings with one identity are told apart by the order they come in, the
+ * parts joined by U+0000 as spec-guard joins them (spec-core's `nul`).
  */
-function place(findings: readonly Finding[], fallback: string): Placed[] {
-  const seen = new Map<string, number>();
-  return findings.map((finding) => {
-    const file = finding.file ?? fallback;
-    const identity = [finding.rule, file, finding.subject ?? ''].join('\u0000');
-    const repeat = seen.get(identity) ?? 0;
-    seen.set(identity, repeat + 1);
-    const fingerprint = createHash('sha256').update(repeat === 0 ? identity : `${identity}\u0000${repeat}`).digest('hex');
-    return { finding, file, line: Math.max(finding.line ?? 1, 1), fingerprint };
-  });
+// spec-core writes every encoding but "json" as "nul", so the mutant that
+// empties this name writes the same keys: equivalent.
+const ENCODING: FingerprintEncoding = 'nul';
+
+function sha256(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+function identity({ finding, file }: Placed): string[] {
+  return [finding.rule, file, finding.subject ?? ''];
 }
 
 /**
@@ -68,18 +64,23 @@ function place(findings: readonly Finding[], fallback: string): Placed[] {
  * ADR-0005). A message a sibling ended with a full stop keeps one.
  */
 function text(finding: Finding): string {
-  return `${finding.message.replace(/\.$/, '')}. ${finding.hint}`;
+  return findingText(finding.message, finding.hint);
 }
 
 /** GitLab Code Quality: a JSON array of issues, which a merge request shows beside the lines they are on. */
 export function formatGitlab(findings: readonly Finding[], options: FormatOptions): string {
-  const issues = place(findings, options.file).map(({ finding, file, line, fingerprint }) => ({
-    description: text(finding),
-    check_name: finding.rule,
-    fingerprint,
-    severity: GITLAB_SEVERITY[finding.severity],
-    location: { path: file, lines: { begin: line } },
-  }));
+  const issues = gitlabIssues(
+    place(findings, options.file).map((placed) => ({
+      rule: placed.finding.rule,
+      severity: gitlabSeverity(placed.finding.severity),
+      text: text(placed.finding),
+      file: placed.file,
+      line: placed.line,
+      identity: identity(placed),
+    })),
+    sha256,
+    ENCODING,
+  );
   return `${JSON.stringify(issues, null, 2)}\n`;
 }
 
@@ -98,53 +99,30 @@ function describeRule(id: string): string {
  */
 export function formatSarif(findings: readonly Finding[], options: FormatOptions): string {
   const placed = place(findings, options.file);
-  const ids = [...new Set(findings.map((finding) => finding.rule))].sort();
-  const document = {
-    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
-    version: '2.1.0',
-    runs: [
-      {
-        ...(options.summary === undefined
-          ? {}
-          : { invocations: [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'note', message: { text: options.summary } }] }] }),
-        tool: {
-          driver: {
-            name: 'spec-harness',
-            version: options.version,
-            informationUri: 'https://github.com/spec-family/spec-harness',
-            rules: ids.map((id) => ({ id, shortDescription: { text: describeRule(id) } })),
-          },
-        },
-        results: placed.map(({ finding, file, line, fingerprint }) => ({
-          ruleId: finding.rule,
-          level: SARIF_LEVEL[finding.severity],
-          message: { text: text(finding) },
-          locations: [{ physicalLocation: { artifactLocation: { uri: file, uriBaseId: '%SRCROOT%' }, region: { startLine: line } } }],
-          partialFingerprints: { specHarnessFinding: fingerprint },
-        })),
-      },
-    ],
-  };
-  return `${JSON.stringify(document, null, 2)}\n`;
-}
-
-/** A workflow command's message: `%`, and the line breaks that would end the command. */
-function escapeData(value: string): string {
-  return value.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-}
-
-/** A workflow command's property: as a message, and the `:` and `,` that would end the property. */
-function escapeProperty(value: string): string {
-  return escapeData(value).replace(/:/g, '%3A').replace(/,/g, '%2C');
+  const keys = fingerprintKeys(placed.map(identity), ENCODING);
+  const log = sarifLog({
+    name: 'spec-harness',
+    version: options.version,
+    informationUri: 'https://github.com/spec-family/spec-harness',
+    rules: [...new Set(findings.map((finding) => finding.rule))].sort().map((id) => ({ id, text: describeRule(id) })),
+    results: placed.map(({ finding, file, line }, index) => ({
+      rule: finding.rule,
+      level: finding.severity,
+      text: text(finding),
+      file,
+      region: { line },
+      fingerprints: { specHarnessFinding: sha256(keys[index]!) },
+    })),
+    sourceRoot: true,
+    notes: options.summary === undefined ? [] : [options.summary],
+  });
+  return `${JSON.stringify(log, null, 2)}\n`;
 }
 
 /** GitHub Actions workflow commands, one line each, which a job's log turns into annotations on the diff. */
 export function formatGithub(findings: readonly Finding[], options: FormatOptions): string {
   return place(findings, options.file)
-    .map(({ finding, file, line }) => {
-      const properties = `file=${escapeProperty(file)},line=${line},title=${escapeProperty(`spec-harness ${finding.rule}`)}`;
-      return `::${GITHUB_COMMAND[finding.severity]} ${properties}::${escapeData(text(finding))}\n`;
-    })
+    .map(({ finding, file, line }) => githubCommand({ level: finding.severity, file, line, title: `spec-harness ${finding.rule}`, text: text(finding) }))
     .join('');
 }
 
