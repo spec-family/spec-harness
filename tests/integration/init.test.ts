@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -210,7 +210,7 @@ describe('init', () => {
   });
 
   it('gives init\'s entries an earlier release wrote what has GitHub Copilot pass over them, alone or with the rest, and leaves a file the person is to mend (ADR-0012)', async () => {
-    const PASSES = 'bash and powershell "exit 0" on init\'s entries, which GitHub Copilot runs in place of the line, so that it passes over them and hook copilot guards its edits';
+    const PASSES = 'bash and powershell on init\'s entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where .github/hooks/spec-harness.json is there, and holds every edit with a word saying so where it is not';
     const { bash: _bash, powershell: _powershell, ...released } = GUARD_HOOK;
     const matcher = 'Edit|Write|MultiEdit|NotebookEdit';
     const step = async (repo: Repository): Promise<{ action: string; detail: string } | undefined> =>
@@ -234,6 +234,53 @@ describe('init', () => {
     const before = broken.read('.claude/settings.json');
     expect((await step(broken))?.action).toBe('advise');
     expect(broken.read('.claude/settings.json')).toBe(before);
+  });
+
+  it('has GitHub Copilot pass over init\'s line where its own guard is there, found from any directory of the work tree, and hold the edit with a word where it is not (ADR-0012, amended 2026-12-06)', () => {
+    const UNGUARDED = 'spec-harness: Copilot has no guard here; run `npx --no-install spec-harness init --write` (or add .github/hooks/spec-harness.json)\n';
+    const runs = (program: string): boolean => spawnSync(program, program === 'bash' ? ['-c', 'exit 0'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { stdio: 'ignore' }).status === 0;
+    // Copilot runs bash where it is not Windows, and a bash on Windows may be WSL's.
+    const shells = [...(process.platform !== 'win32' && runs('bash') ? ['bash'] : []), ...['pwsh', ...(process.platform === 'win32' ? ['powershell'] : [])].filter(runs)];
+    // A work tree with a directory under its top, Copilot's file there or not.
+    const tree = (guarded: boolean): string => {
+      const root = temp();
+      git(root, 'init', '-q');
+      mkdirSync(join(root, 'src', 'deep'), { recursive: true });
+      if (guarded) write(root, '.github/hooks/spec-harness.json', '{}\n');
+      return root;
+    };
+    const guarded = tree(true);
+    const unguarded = tree(false);
+    // Outside any work tree, the file is looked for where the line runs, and nowhere else.
+    const bare = temp();
+    write(bare, '.github/hooks/spec-harness.json', '{}\n');
+    const cases: [string, number][] = [
+      [guarded, 0],
+      [join(guarded, 'src', 'deep'), 0],
+      [unguarded, 2],
+      [join(unguarded, 'src', 'deep'), 2],
+      [bare, 0],
+      [join(bare, '.github'), 2],
+    ];
+    for (const shell of shells) {
+      const line = GUARD_HOOK[shell === 'bash' ? 'bash' : 'powershell'] as string;
+      const args = shell === 'bash' ? ['-c', line] : ['-NoProfile', '-NonInteractive', '-Command', line];
+      for (const [cwd, code] of cases) {
+        const ran = spawnSync(shell, args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(bare) } });
+        expect({ shell, cwd, code: ran.status, stdout: ran.stdout, stderr: ran.stderr.replace(/\r\n/g, '\n') }).toEqual({ shell, cwd, code, stdout: '', stderr: code === 0 ? '' : UNGUARDED });
+      }
+    }
+  });
+
+  it('says in doctor that Copilot holds every edit where init\'s line has the keys and Copilot\'s own file is not there, and nothing once it is', async () => {
+    const repo = installed();
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    const said = async (): Promise<(string | null)[]> => parsed<{ claudeCode: { lines: { copilot: string | null }[] } }>(await cli(['doctor', '--format', 'json'], repo.root)).claudeCode.lines.map((line) => line.copilot);
+    const lines = await said();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((note) => note?.endsWith('GitHub Copilot, which reads this file, holds every edit until .github/hooks/spec-harness.json is there, its own guard: spec-harness init --write writes it where .github/hooks is a directory'))).toBe(true);
+    repo.write('.github/hooks/spec-harness.json', '{}\n');
+    expect(await said()).toEqual(lines.map(() => null));
   });
 
   it('merges into settings that exist, keeping the person\'s own hooks and servers', async () => {

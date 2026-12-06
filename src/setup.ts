@@ -396,7 +396,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     // every edit by (ADR-0012, amended 2026-12-05).
     const passed = merged !== null || !broken ? withPassOver(blocked ?? merged ?? settings ?? {}) : null;
     const written = passed ?? blocked ?? merged;
-    const passes = 'bash and powershell "exit 0" on init\'s entries, which GitHub Copilot runs in place of the line, so that it passes over them and hook copilot guards its edits';
+    const passes = `bash and powershell on init's entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where ${COPILOT_HOOKS_FILE} is there, and holds every edit with a word saying so where it is not`;
     const holds = `onFailure "block" on init's PreToolUse, PostToolUse and SessionStart entries, so that Claude Code ${ON_FAILURE_SINCE} or later holds a write where the hook cannot start or runs past its timeout`;
     if (written === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
     else {

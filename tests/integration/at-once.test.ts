@@ -21,7 +21,7 @@ import { basename, join } from 'node:path';
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mergeClaudeSettings } from '../../src/configure.js';
+import { GUARD_HOOK, mergeClaudeSettings } from '../../src/configure.js';
 import { openWorkspace } from '../../src/workspace.js';
 import { brief, BRIEF_FILE, cleanup, cli, installHarness, parsed, repository, temp, withEnvironment, type Repository } from './helpers.js';
 
@@ -143,7 +143,7 @@ const RELEASE = 'claude --version';
 
 const WIRED = JSON.stringify(mergeClaudeSettings({}));
 const SCRIPT = '${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js';
-const line = (...rest: string[]): unknown => ({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude', ...rest], bash: 'exit 0', powershell: 'exit 0', timeout: 60 });
+const line = (...rest: string[]): unknown => ({ type: 'command', command: 'node', args: [SCRIPT, 'hook', 'claude', ...rest], bash: GUARD_HOOK['bash'], powershell: GUARD_HOOK['powershell'], timeout: 60 });
 
 /** A repository on the branch of its one brief, so that spec-brief is asked which brief the branch names. */
 function onBrief(files: Readonly<Record<string, string>> = {}): Repository {
