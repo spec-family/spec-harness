@@ -81,11 +81,40 @@ const AT_START = 'SessionStart';
 const AT_TURN_END = 'Stop';
 const GUARD_ARGS: readonly string[] = Object.freeze([`${PROJECT_DIR}/${BIN}`, 'hook', 'claude']);
 
+/** Where init writes Copilot's hooks, beside any others a repository keeps there. */
+export const COPILOT_HOOKS_FILE = '.github/hooks/spec-harness.json';
+/** What Copilot is told where it runs init's line in Claude Code's settings and has no guard of its own. */
+const COPILOT_UNGUARDED = `spec-harness: Copilot has no guard here; run \`npx --no-install @spec-family/spec-harness init --write\` (or add ${COPILOT_HOOKS_FILE})`;
+
+/**
+ * What GitHub Copilot's CLI runs of an entry in Claude Code's project
+ * settings, which it reads as well. By its hooks reference (read
+ * 2026-12-05), an entry's `bash` and `powershell` are the line it runs,
+ * and `command` is copied to both where they are absent; `args` belong to
+ * its `exec` alone. So it ran init's `command`, `node`, as a shell line
+ * with no script, which reads the question as one and exits 1, and Copilot
+ * held every edit. Where Copilot's own file is there, each line exits 0,
+ * answers nothing, and the tool runs, guarded by `hook copilot` from that
+ * file. Where it is not, the line says so and exits 2, which Copilot reads
+ * as a refusal, as it read any exit but 0, so the edit is held as before.
+ * The reference gives no directory a line runs in without `cwd`, so the
+ * file is looked for where it runs, then at the top of the work tree git
+ * names; with no git, it is not found. Claude Code runs `command` and
+ * `args` and drops the two keys: measured on 2.1.335, and read in the
+ * command hook's schema of 2.1.139, an object that is not strict
+ * (ADR-0012, amended 2026-12-05 and 2026-12-06).
+ */
+const PASS_OVER = Object.freeze({
+  bash: `if [ -f ${COPILOT_HOOKS_FILE} ] || { r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/${COPILOT_HOOKS_FILE}" ]; }; then exit 0; fi; echo '${COPILOT_UNGUARDED}' >&2; exit 2`,
+  powershell: `if ((Test-Path -LiteralPath '${COPILOT_HOOKS_FILE}') -or (($r = git rev-parse --show-toplevel 2>$null) -and (Test-Path -LiteralPath "$r/${COPILOT_HOOKS_FILE}"))) { exit 0 }; [Console]::Error.WriteLine('${COPILOT_UNGUARDED}'); exit 2`,
+});
+
 /**
  * The guard as a Claude Code hook: exec form, `args` given, so the project's
- * path is one argument whatever it holds, and no shell is involved.
+ * path is one argument whatever it holds, and no shell is involved; and
+ * {@link PASS_OVER}, for Copilot.
  */
-export const GUARD_HOOK: Readonly<Json> = Object.freeze({ type: 'command', command: 'node', args: GUARD_ARGS, timeout: 60 });
+export const GUARD_HOOK: Readonly<Json> = Object.freeze({ type: 'command', command: 'node', args: GUARD_ARGS, ...PASS_OVER, timeout: 60 });
 
 /**
  * The hook's entry at the end of a turn: the guard's line, run in the
@@ -144,7 +173,8 @@ function hooksOf(group: unknown): unknown[] {
 function upgraded(group: unknown, replaced: (hook: unknown) => boolean): unknown {
   const hooks = hooksOf(group);
   if (!hooks.some(replaced)) return group;
-  return { ...(group as Json), hooks: hooks.map((hook) => (replaced(hook) ? { ...(hook as Json), command: 'node', args: [...GUARD_ARGS] } : hook)) };
+  // Put in as init writes it now, with what has Copilot pass over it, where the entry set neither of its keys.
+  return { ...(group as Json), hooks: hooks.map((hook) => (replaced(hook) ? { ...(hook as Json), command: 'node', args: [...GUARD_ARGS], ...(passedOverByNone(hook as Json) ? PASS_OVER : {}) } : hook)) };
 }
 
 /** Whether settings hold an entry init wrote before 0.22.0, which runs the script of the earlier scope, under any event init writes one under. */
@@ -466,6 +496,58 @@ export function withOnFailure(settings: Json): Json | null {
   return changed ? { ...settings, hooks: next } : null;
 }
 
+/** Whether an entry is init's own and has Copilot run its line, `node` alone: one with neither key of {@link PASS_OVER}. */
+function runByCopilot(hook: unknown): boolean {
+  return isGuard(hook) && isObject(hook) && hook['type'] === 'command' && passedOverByNone(hook);
+}
+
+/** Whether an entry sets neither key of {@link PASS_OVER}: one that sets either is the person's, whatever it says. */
+function passedOverByNone(hook: Json): boolean {
+  return hook['bash'] === undefined && hook['powershell'] === undefined;
+}
+
+/**
+ * Settings with {@link PASS_OVER} on each of init's own entries that has
+ * neither of its keys, under every event init writes one under, or `null`
+ * where none lacks them: entries an earlier release wrote. One with either
+ * key set is the person's, and is left as it is (ADR-0012).
+ */
+export function withPassOver(settings: Json): Json | null {
+  const hooks = isObject(settings['hooks']) ? settings['hooks'] : {};
+  const next: Json = { ...hooks };
+  let changed = false;
+  for (const event of [...INIT_EVENTS, AT_TURN_END]) {
+    const groups = hooks[event];
+    if (!Array.isArray(groups) || !groups.some((group) => hooksOf(group).some(runByCopilot))) continue;
+    next[event] = groups.map((group) => (hooksOf(group).some(runByCopilot) ? { ...(group as Json), hooks: hooksOf(group).map((hook) => (runByCopilot(hook) ? { ...(hook as Json), ...PASS_OVER } : hook)) } : group));
+    changed = true;
+  }
+  return changed ? { ...settings, hooks: next } : null;
+}
+
+/** The settings files of the repository that GitHub Copilot's CLI reads as well as Claude Code. */
+const COPILOT_READS: readonly string[] = ['.claude/settings.json', '.claude/settings.local.json'];
+
+/** Whether an entry is init's own and carries {@link PASS_OVER} as init writes it. */
+function passedOverByInit(hook: unknown): boolean {
+  return isGuard(hook) && isObject(hook) && hook['bash'] === PASS_OVER.bash && hook['powershell'] === PASS_OVER.powershell;
+}
+
+/**
+ * What is said of a line in a file Copilot reads, where an entry of it is
+ * init's own without {@link PASS_OVER}, or with it and no file of
+ * Copilot's own to pass over to, or `null`. A note: Claude Code is guarded
+ * as before, and the edits Copilot holds are not let through.
+ */
+function describeCopilot(where: string, file: string, entries: readonly HarnessEntry[], copilotHere: boolean): string | null {
+  if (!COPILOT_READS.includes(file)) return null;
+  if (entries.some((entry) => runByCopilot(entry.hook))) {
+    return `${where}: GitHub Copilot, which reads this file, runs the line as node alone and holds every edit: spec-harness init --write adds what has it pass over the line where ${COPILOT_HOOKS_FILE} is there, so that hook copilot guards its edits`;
+  }
+  if (copilotHere || !entries.some((entry) => passedOverByInit(entry.hook))) return null;
+  return `${where}: GitHub Copilot, which reads this file, holds every edit until ${COPILOT_HOOKS_FILE} is there, its own guard: spec-harness init --write writes it where .github/hooks is a directory`;
+}
+
 /**
  * Whether settings have Claude Code start the hook as a session starts: an
  * entry under `SessionStart` whose line is init's, or one `isHook` knows
@@ -654,9 +736,6 @@ export const COPILOT_HOOKS: Readonly<Json> = Object.freeze({
     ],
   },
 });
-
-/** Where init writes Copilot's hooks, beside any others a repository keeps there. */
-export const COPILOT_HOOKS_FILE = '.github/hooks/spec-harness.json';
 
 /** A key of a file read as JSON; a file that is missing, or is not a JSON object, holds nothing. */
 function field(file: unknown, key: string): unknown {
@@ -906,6 +985,8 @@ export interface HookReport {
    * lets a write the hook would have held go ahead: doctor fails for it.
    */
   readonly cutShort: boolean;
+  /** What is said of an entry of init's that GitHub Copilot runs as `node` alone, or `null`. */
+  readonly copilot: string | null;
 }
 
 /**
@@ -1137,6 +1218,10 @@ export function handedLines(sources: readonly ClaudeSettings[], project: string)
  * not there is a hook Claude Code cannot start, which it lets each write
  * go ahead without, or holds every write for where the entry sets
  * `onFailure` to `"block"` and the release here reads it.
+ *
+ * `copilotHere` is whether {@link COPILOT_HOOKS_FILE} is there, which
+ * init's line has Copilot pass over to; without it, Copilot holds every
+ * edit, and the line is noted.
  */
 export function reportHooks(
   sources: readonly ClaudeSettings[],
@@ -1146,6 +1231,7 @@ export function reportHooks(
   matching: Matching = TODAY,
   onFailureHere = false,
   scripts: ScriptPlaces | null = null,
+  copilotHere = true,
 ): HookReport[] {
   const reading: Reading = { pattern, matching };
   return sources.flatMap(({ file, settings }) => {
@@ -1168,14 +1254,14 @@ export function reportHooks(
         // someone meant a matcher, is a guard set up that checks nothing;
         // one that stood to be started for none leaves no write unchecked
         // that it was ever asked about.
-        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false } satisfies Partial<HookReport>;
+        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, copilot: null } satisfies Partial<HookReport>;
         const said = `${where}: ${describeArrayMatcher(file, array)}`;
         if (isStarted(before) || isStarted(after) || mine.some((entry) => Array.isArray(entry.matcher))) {
           return [{ ...unloaded, state: 'off', detail: `${said}, so the guard is off and no write is checked; ${ONE_STRING}` }];
         }
         return [{ ...unloaded, state: 'unstarted', detail: `${said}: the line is not started, and stood to be started for no write as it is, so no guard is switched off` }];
       }
-      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine) } satisfies Partial<HookReport>;
+      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine), copilot: describeCopilot(where, file, mine, copilotHere) } satisfies Partial<HookReport>;
       const note = describeOnFailure(where, hook.blocks);
       // Where the release here reads the field, a line that guards without it is advised it.
       const own = file === PROJECT_SETTINGS && mine.every((entry) => isGuard(entry.hook));
