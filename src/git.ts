@@ -319,6 +319,32 @@ export async function stagedChanges(cwd: string): Promise<FileChange[]> {
   return parseNameStatus(run.stdout);
 }
 
+/**
+ * The blob git would store for a file of the work tree, `path` from its
+ * top: `git hash-object --path`, so that the file's attributes, a clean
+ * filter or a line-ending conversion among them, are applied as `git add`
+ * applies them, and the id is the one a commit of the file holds. `null`
+ * where git cannot read it (ADR-0006, amended 2026-12-06).
+ */
+export async function storedBlob(path: string, cwd: string): Promise<string | null> {
+  return value(['hash-object', `--path=${path}`, '--', path], cwd);
+}
+
+/**
+ * The id of the blob a revision holds at `path`, from the top of its tree,
+ * or `null` where it holds no file there: ls-tree's line for it is
+ * `<mode> blob <id>`, a tab and the path, read with no pattern in the
+ * path, as {@link holdsPath} reads it. A revision of the form `HEAD:<path>`
+ * cannot be peeled to a blob: what follows the colon is all path.
+ */
+export async function blobAt(ref: string, path: string, cwd: string): Promise<string | null> {
+  const run = await git(['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref, '--', path], cwd);
+  // git prints no line for a path the revision does not hold, and none
+  // where it fails, so the line alone says it; a blob's line has its id.
+  const [, type, id] = run.stdout.split(String.fromCharCode(9))[0]!.split(' ');
+  return type === 'blob' ? id! : null;
+}
+
 /** A file's content at a revision, or `null` when it does not exist there. */
 export async function show(ref: string, path: string, cwd: string): Promise<string | null> {
   const run = await git(['show', `${ref}:${path}`], cwd);

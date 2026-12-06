@@ -104,6 +104,8 @@ export interface Options {
   readonly allow: boolean;
   readonly deny: boolean;
   readonly note: string | undefined;
+  /** rule: bind an allow ruling to the blobs of its paths as the work tree holds them. */
+  readonly bind: boolean;
   /** probe: which probe, and at which commit. */
   readonly id: string | undefined;
   readonly at: 'base' | 'head' | 'both' | undefined;
@@ -134,6 +136,7 @@ export function parseOptions(argv: readonly string[]): Options {
     allow: { type: 'boolean' },
     deny: { type: 'boolean' },
     note: { type: 'string' },
+    bind: { type: 'boolean' },
     id: { type: 'string' },
     at: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -211,6 +214,7 @@ export function parseOptions(argv: readonly string[]): Options {
     allow: values.allow === true,
     deny: values.deny === true,
     note: values.note,
+    bind: values.bind === true,
     id: values.id,
     at,
   };

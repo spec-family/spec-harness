@@ -13,6 +13,7 @@ import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { GUARD_HOOK } from '../../src/configure.js';
 import { brief, BRIEF_FILE, cleanup, cli, install, installFake, parsed, repository, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
@@ -189,8 +190,16 @@ describe('doctor, of the hook as a session starts', () => {
     const repo = repository({ '.claude/settings.json': JSON.stringify({ hooks: TWO }) });
     const step = async (): Promise<{ action: string; detail: string } | undefined> =>
       parsed<{ steps: { file: string; action: string; detail: string }[] }>(await cli(['init', '--write', '--format', 'json'], repo.root)).steps.find((found) => found.file === '.claude/settings.json');
-    expect(await step()).toEqual({ file: '.claude/settings.json', action: 'update', detail: 'beside the guard hooks, a SessionStart hook says, as a session starts, what would hold every write of it' });
-    expect(JSON.parse(repo.read('.claude/settings.json'))).toEqual({ hooks: { ...TWO, SessionStart: [{ hooks: [LINE] }] } });
+    expect(await step()).toEqual({
+      file: '.claude/settings.json',
+      action: 'update',
+      detail:
+        'beside the guard hooks, a SessionStart hook says, as a session starts, what would hold every write of it; bash and powershell on init\x27s entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where .github/hooks/spec-harness.json is there, and holds every edit with a word saying so where it is not',
+    });
+    // The two the earlier release wrote are given what has Copilot pass over them, as the new one has it.
+    const now = { ...LINE, bash: GUARD_HOOK['bash'], powershell: GUARD_HOOK['powershell'] };
+    const matcher = 'Edit|Write|MultiEdit|NotebookEdit';
+    expect(JSON.parse(repo.read('.claude/settings.json'))).toEqual({ hooks: { PreToolUse: [{ matcher, hooks: [now] }], PostToolUse: [{ matcher, hooks: [now] }], SessionStart: [{ hooks: [now] }] } });
     expect(await step()).toEqual({ file: '.claude/settings.json', action: 'keep', detail: 'the guard hooks are installed' });
     expect((await cli(['doctor'], repo.root)).stdout).not.toContain(NOTE);
   });

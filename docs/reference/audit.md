@@ -39,6 +39,8 @@ A part that could not be measured is a finding, never a silence. Each of these i
 - `protection-rooted` and `ruling-path-rooted`: a pattern in `protectedFiles`, or a path of a signed ruling, that a leading `/` roots, alone or on a brace alternative, such as `/src/db/schema.ts`. It protects no path, so the round could change the file it meant to protect, or allows nothing, so the file is still refused. Write the protection without the slash; a ruling's path is fixed by a new ruling.
 - `manifest-name-rooted`: a name a leading `/` roots at the filesystem's root, alone or on a brace alternative, such as `/package.json` or `{/Gemfile,Cargo.toml}`. Every path the audit reads is repository-relative, so the rooted part names no manifest; write the name without the slash, since a name is matched at any depth.
 
+- `ruling-content-changed`: a file a verified ruling is [bound to](rulings.md#a-ruling-bound-to-content) that HEAD holds otherwise than the person ruled on, or holds no longer, with both blob ids: `ruling R-012-1 was signed for src/db/schema.ts as 9f2c..., and HEAD holds 41a0...`. The file changed after the person looked at it: have them rule on it again, or restore what they ruled on. The guard and the archive still read the ruling, since a hook cannot know a write's content before the write.
+
 One is a note, which fails nothing: `history-shallow`, where the merge base was read in a history cut short, as a clone with `--depth` leaves it. git can find an older merge base there than the whole history has, and the round's changes then read as more than it made; fetch the whole history, as `fetch-depth: 0` or `GIT_DEPTH: 0` does in CI.
 
 ## What the round is measured by
@@ -81,7 +83,7 @@ A brief that declares no assertion says `goals: none declared`, and draws no war
 | `goals` | counts: `held`, `failed` |
 | `premises` | counts: `retired`, `holding` |
 | `unreadableAssertions` | a count |
-| `rulings` | counts: `verified`, `unverified` |
+| `rulings` | counts: `verified`, `unverified`; of the verified, `bound` to content and `changed` since |
 | `dependencies` | counts: `changed`, `unread` |
 | `installScripts` | a count: `changed` |
 
