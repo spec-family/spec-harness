@@ -19,7 +19,7 @@
  */
 
 import { SiblingOutputError, type ActiveBrief } from './briefs.js';
-import { CONFIG_FILE, ConfigError, SIBLINGS, SPEC_BRIEF_CONFIGS } from './config.js';
+import { BUILT_IN_TOOLS, CONFIG_FILE, ConfigError, SIBLINGS, SPEC_BRIEF_CONFIGS } from './config.js';
 import type { ClaudeCodeWiring } from './configure.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -28,7 +28,7 @@ import { dotsOutside, gitDirectories, isDirectory, isFile, keepCall, loadConfig,
 import { changedPaths, GitError, show, signingConfig, stagedChanges, withBudget } from './git.js';
 import type { DocumentReader } from './document.js';
 import type { Decision } from './guard.js';
-import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, callFile, callRecord, claudeResponse, gitResponse, heldResponse, HOOK_BUDGET_MS, keptCall, mendResponse, NONE, isAgent, otherAgent, otherAgentLine, parseClaudeHook, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningResponse, warningsKept, warningsOf, type Agent, type CallRecord, type HookRequest, type HookResponse } from './hooks.js';
+import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, callFile, callRecord, claudeResponse, gitResponse, heldResponse, HOOK_BUDGET_MS, keptCall, mendResponse, NONE, isAgent, otherAgent, otherAgentLine, parseClaudeHook, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningResponse, warningsKept, warningsOf, writtenBy, type Agent, type CallRecord, type HookRequest, type HookResponse } from './hooks.js';
 import type { Base } from './round.js';
 import type { BriefRow } from './types.js';
 import { declaredVersion, SiblingError } from './siblings.js';
@@ -41,6 +41,7 @@ import {
   EXIT_ERROR,
   EXIT_FAILED,
   EXIT_OK,
+  findTree,
   json,
   MAIN_INSTALL,
   mayBeElsewhere,
@@ -271,14 +272,47 @@ async function readStdin(io: CliIO): Promise<string> {
 }
 
 /**
+ * The fields `writingTools` gives `tool` in the configuration of the work
+ * tree `root` is in, or `null` where it names none: a tool some hook reads
+ * a path from is never one it names (config.ts). The work tree is the one
+ * the files git keeps name, with no process started, where they name it as
+ * git would, and the one git names anywhere else (fs.ts, gitDirectories). A
+ * configuration that does not load, and a work tree that cannot be found,
+ * leave the tool one that cannot be known to write, which passes as before
+ * (ADR-0005, amended 2026-12-06).
+ */
+async function writingFields(tool: string, root: string, env: CliIO['env']): Promise<readonly string[] | null> {
+  // A configuration names no such tool, so the mutant that reads one for
+  // it answers the same, at a file's cost.
+  if (BUILT_IN_TOOLS.includes(tool)) return null;
+  try {
+    const found = gitDirectories(root, env);
+    // Asked of git where the files name the work tree as well, git names
+    // the same one: the mutant that always asks is equivalent, at a
+    // process's cost.
+    const tree = found !== null && found.exact ? { root: found.top } : await findTree(root);
+    // Read past, a work tree that is not found is a TypeError, which is
+    // answered below as this is: that mutant is equivalent.
+    if (tree === null) return null;
+    const { writingTools } = (await loadConfig(tree.root)).config;
+    return Object.hasOwn(writingTools, tool) ? writingTools[tool]! : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The write Claude Code asks the hook about, or the session that starts, or
  * the exit code that answers already, 0: for a question that cannot be read,
  * said to the person, and for a tool that writes no file. Asked before
- * anything on the hook's own line is, so that a line that is wrong is said
- * where there is a write it leaves unchecked, or a session whose every write
- * it leaves so.
+ * anything on the hook's own line is acted on, so that a line that is wrong
+ * is said where there is a write it leaves unchecked, or a session whose
+ * every write it leaves so. A tool no hook reads a path from is looked up in
+ * `writingTools`, in the configuration of the work tree the hook would
+ * decide the write in: the line's root, where it gives one that guards, the
+ * project Claude Code names, or the question's directory.
  */
-async function writeAsked(io: CliIO): Promise<HookRequest | number> {
+async function writeAsked(io: CliIO, lineRoot: string | undefined): Promise<HookRequest | number> {
   let question: string;
   try {
     question = await readStdin(io);
@@ -287,12 +321,18 @@ async function writeAsked(io: CliIO): Promise<HookRequest | number> {
     // it cannot parse is, below: it has no event to hold a write by.
     return answer(io, warningResponse(`the hook input could not be read: ${(error as Error).message}, so nothing it asks about is checked`));
   }
+  const parsed = parseClaudeHook(question);
+  // A question that cannot be read names no event, and is read as one
+  // before or after no tool where the mutant drops the test of it: that
+  // mutant is equivalent.
+  const asked = 'error' in parsed || (parsed.event !== 'PreToolUse' && parsed.event !== 'PostToolUse') ? null : parsed;
+  const fields = asked === null ? null : await writingFields(asked.tool, lineRoot ?? io.env['CLAUDE_PROJECT_DIR'] ?? asked.cwd ?? io.cwd, io.env);
   // Another agent that runs the line Claude Code's settings hold asks in a
   // language of its own, and is told that its write is not checked, where
   // it went ahead with no word (ADR-0012).
-  const agent = otherAgent(question);
+  const agent = otherAgent(question, fields !== null);
   if (agent !== null) return answer(io, warningResponse(otherAgentLine(agent)));
-  const request = parseClaudeHook(question);
+  const request = fields === null ? parsed : writtenBy(asked!, question, fields);
   // A hook that cannot read its question refuses nothing it cannot see, and
   // says so where the person reads it.
   if ('error' in request) return answer(io, warningResponse(`${request.error}, so nothing it asks about is checked`));
@@ -451,7 +491,7 @@ async function turnReport(options: Options, io: CliIO, root: string, cwd: string
  * to say as well, of a line it finds in a settings file (usage.ts).
  */
 async function unreadLine(said: string, io: CliIO): Promise<number> {
-  const request = await writeAsked(io);
+  const request = await writeAsked(io, undefined);
   if (typeof request === 'number') return request;
   return guardOff(io, unreadHookLine(said).fault, request.event);
 }
@@ -537,9 +577,15 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
   } catch (error) {
     return answer(io, heldResponse(agent, `the hook input could not be read: ${(error as Error).message}, so this write is held`));
   }
-  const asked = AGENT_QUESTIONS[agent](question);
+  const parsed = AGENT_QUESTIONS[agent](question);
+  if ('error' in parsed) return answer(io, heldResponse(agent, `${parsed.error}, so this write is held`));
+  if (parsed.event !== 'PreToolUse') return EXIT_OK;
+  // A tool no hook reads a path from, looked up in `writingTools` of the
+  // work tree the write would be decided in, as for hook claude.
+  const fields = await writingFields(parsed.tool, options.root ?? parsed.cwd ?? io.cwd, io.env);
+  const asked = fields === null ? parsed : writtenBy(parsed, question, fields);
   if ('error' in asked) return answer(io, heldResponse(agent, `${asked.error}, so this write is held`));
-  if (asked.event !== 'PreToolUse' || asked.paths.length === 0) return EXIT_OK;
+  if (asked.paths.length === 0) return EXIT_OK;
   // A share on this machine is read as the drive it names, as for hook claude.
   const request = { ...asked, paths: asked.paths.map((path) => localSpelling(path, io.platform) ?? path) };
   const cwd = request.cwd ?? io.cwd;
@@ -577,7 +623,13 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
 async function answerHook(options: Options, io: CliIO): Promise<number> {
   const kind = options.positionals[0];
   if (kind === 'claude') {
-    const asked = await writeAsked(io);
+    // The root the line gives, or what is wrong with it: read as `doctor`
+    // reads the line where it finds it in a settings file (usage.ts), and
+    // acted on once the question is read.
+    const line = readHookLine(options.root, io.cwd, isDirectory);
+    // A line that is off gives no root, which the mutant that reads one of
+    // it reads as none: that mutant is equivalent.
+    const asked = await writeAsked(io, line.state === 'guards' ? line.root : undefined);
     if (typeof asked === 'number') return asked;
     // A share on this machine is read as the drive it names, before
     // anything decides where the path is; one that names no drive is kept
@@ -585,9 +637,6 @@ async function answerHook(options: Options, io: CliIO): Promise<number> {
     // be the repository by another name. The platform is the one the paths
     // are read as, the process's where the caller names none.
     const request = { ...asked, paths: asked.paths.map((path) => localSpelling(path, io.platform) ?? path) };
-    // The root the line gives, or what is wrong with it: read as `doctor`
-    // reads the line where it finds it in a settings file (usage.ts).
-    const line = readHookLine(options.root, io.cwd, isDirectory);
     if (line.state === 'off') return guardOff(io, line.fault, request.event);
     const cwd = request.cwd ?? io.cwd;
     const root = line.root ?? io.env['CLAUDE_PROJECT_DIR'] ?? cwd;
@@ -752,22 +801,25 @@ function harnessRelease(root: string): string | null {
  * release as well (round.ts); the two are told apart here for the report,
  * which has a place of its own for the release. The script each line runs
  * is looked for in `places`, where `${CLAUDE_PROJECT_DIR}` can point.
+ * And the tools `writingTools` names, `tools`, that no line of the guard
+ * is started for, which have a place of their own in the report too.
  */
 async function wiringAndRelease(
   { claudeCodeWiring }: Pick<typeof import('./round.js'), 'claudeCodeWiring'>,
   root: string,
   io: CliIO,
   places: readonly string[],
-): Promise<{ readonly wiring: Omit<ClaudeCodeWiring, 'release'>; readonly release: ClaudeCodeCheck | null }> {
-  const { release, ...wiring } = await claudeCodeWiring(root, io, undefined, true, places);
-  return { wiring, release };
+  tools: readonly string[],
+): Promise<{ readonly wiring: Omit<ClaudeCodeWiring, 'release' | 'unguarded'>; readonly release: ClaudeCodeCheck | null; readonly unguarded: readonly string[] }> {
+  const { release, unguarded, ...wiring } = await claudeCodeWiring(root, io, undefined, true, places, tools);
+  return { wiring, release, unguarded };
 }
 
 async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // What doctor alone runs of them, loaded before anything is asked: the
   // five things below are asked at once, and none waits on a module.
   const [configure, round, setup, signing] = await Promise.all([import('./configure.js'), import('./round.js'), import('./setup.js'), import('./signers.js')]);
-  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
+  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, describeUnguarded, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
   const { closedRound, describeClosedRound, diagnoseBrief, specBriefPlugin } = round;
   const { gitHook } = setup;
   const { notFido2, readAllowedSigners } = signing;
@@ -810,7 +862,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
     diagnoseBrief(workspace, options, io.env),
     baseAndSigners(round, workspace, options.base, configuredSigners),
     specBriefPlugin(workspace.root),
-    wiringAndRelease(round, workspace.root, io, main === null ? [workspace.root] : [workspace.root, main]),
+    wiringAndRelease(round, workspace.root, io, main === null ? [workspace.root] : [workspace.root, main], Object.keys(workspace.config.writingTools)),
     gitHook(workspace.root),
   ]);
   const named = answerOf(briefAsked);
@@ -835,7 +887,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const plugin = answerOf(pluginAsked);
   // The plugin and init's entries both on: Claude Code runs every guard twice
   // and registers the server twice (ADR-0012).
-  const { wiring, release } = answerOf(claudeAsked);
+  const { wiring, release, unguarded } = answerOf(claudeAsked);
   const claude = wiringState(wiring);
   // What the hook does with each line the settings hold for it, where there
   // is something to say: more on it than init writes, a line that turns the
@@ -853,6 +905,14 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // And whether the report the configuration asks for at a turn's end is
   // made at all: a note, failing nothing, and `turnEnd` in the document.
   const atEnd = workspace.config.turnReport && !wiring.turnEnd ? NO_TURN_END : null;
+  // And each tool writingTools names that no line of the guard is started
+  // for: a note, failing nothing, and `writingTools` in the document
+  // (ADR-0005, amended 2026-12-06).
+  const writers = Object.keys(workspace.config.writingTools).map((tool) => {
+    const note = unguarded.includes(tool) ? describeUnguarded(tool, wiring) : null;
+    return { tool, guarded: note === null, note };
+  });
+  const writerNotes = unguarded.map((tool) => describeUnguarded(tool, wiring));
   // And, in a linked worktree where something wires the guard, the release
   // the hook's line runs where it is not this work tree's own: a note. In
   // the main work tree both are read from one install, and are one.
@@ -914,6 +974,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
               : { state: release.state, version: 'version' in release ? release.version : null, minimum: CLAUDE_CODE_MINIMUM, detail: describeClaudeRelease(release) },
         },
         gitHook: { state: hook.state, file: 'file' in hook ? hook.file : null, detail: describeGitHook(hook), note: hookNote },
+        writingTools: writers,
         agents: agents.map(({ agent, file, guarded, hooks }) => ({ agent, file, guarded, note: guarded ? null : describeAgentUnguarded(hooks) })),
         siblings: rows,
       }),
@@ -937,6 +998,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         ...more(release === null ? [] : [describeClaudeRelease(release)]),
         ...more(atStart === null ? [] : [atStart]),
         ...more(atEnd === null ? [] : [atEnd]),
+        ...more(writerNotes),
         `git     ${describeGitHook(hook)}`,
         ...more(hookNote === null ? [] : [hookNote]),
         ...agentNotes.map((note) => `agents  ${note}`),
