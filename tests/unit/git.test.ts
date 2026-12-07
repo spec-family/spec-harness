@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isUncommitted, parseNameStatus, parseStatus } from '../../src/git.js';
+import { isUncommitted, parseNameStatus, parseStatus, timeFor } from '../../src/git.js';
 
 // `git diff --name-status -z` separates fields with NUL; written as escapes so the file holds none.
 const NUL = '\u0000';
@@ -70,5 +70,15 @@ describe('git status --porcelain=v2 -z', () => {
     expect(parseStatus(['# stash 3', 'x y', '1 .M', '?', ''].join(NUL))).toEqual([]);
     // A rename at the end with no path it came from names its own.
     expect(parseStatus(`2 R. N... 100644 100644 100644 ${H} ${H} R100 b.md`)).toEqual(['b.md']);
+  });
+});
+
+describe('the time a process is given', () => {
+  it('is its own limit outside a run of the hook, said in seconds', () => {
+    // tests/integration/edges.test.ts holds the limit against a hook's run
+    // and a git held at it; this answers for the words before that slow file
+    // comes up.
+    expect(timeFor(20_000)).toEqual({ ms: 20_000, said: '20 seconds' });
+    expect(timeFor(1_500).said).toBe('1.5 seconds');
   });
 });
