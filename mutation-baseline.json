@@ -491,6 +491,14 @@
   },
   {
    "file": "src/git.ts",
+   "mutator": "AssignmentOperator",
+   "original": "i += 1",
+   "replacement": "i -= 1",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
    "mutator": "BlockStatement",
    "original": "{ return value(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd); }",
    "replacement": "{}",
@@ -588,6 +596,14 @@
   {
    "file": "src/git.ts",
    "mutator": "StringLiteral",
+   "original": "'--literal-pathspecs'",
+   "replacement": "\"\"",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "StringLiteral",
    "original": "'number'",
    "replacement": "\"\"",
    "kind": "clock",
@@ -623,6 +639,14 @@
    "original": "{ // Read as an empty object, a text that is not JSON holds no record // either: that mutant is equivalent. return null; }",
    "replacement": "{}",
    "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "BooleanLiteral",
+   "original": "!isObject(value)",
+   "replacement": "isObject(value)",
+   "kind": "clock",
    "count": 1
   },
   {
@@ -952,6 +976,14 @@
    "replacement": "\"\"",
    "count": 1,
    "kind": "clock"
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "StringLiteral",
+   "original": "\"'\"",
+   "replacement": "\"\"",
+   "kind": "clock",
+   "count": 1
   },
   {
    "file": "src/plugin.ts",
@@ -1351,6 +1383,14 @@
    "original": "{ // Reached when the group is already gone, and the command's shell with // it, as when the command left something outside the group holding its // output; on Windows when the shell has only just ended, which taskkill // sees before Node does; and there when taskkill cannot be run, where // stopping the shell is what is left. No test takes that last path. // `kill` goes through Node's own hold on the shell, and does nothing // once that is gone. child.kill('SIGKILL'); }",
    "replacement": "{}",
    "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/sandbox.ts",
+   "mutator": "BlockStatement",
+   "original": "{ rmSync(directory, { recursive: true, force: true }); return null; }",
+   "replacement": "{}",
+   "kind": "clock",
    "count": 1
   },
   {
