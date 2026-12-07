@@ -9,7 +9,19 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
-## Unreleased
+## 0.27.0
+
+The guard refuses a round's write to a file it runs on or takes its trust
+from unless a signed ruling allows it, `audit` fails a round it could not
+measure, and a brief spec-brief cannot read whole holds every write.
+`hook cursor`, `hook gemini` and `hook devin` guard the writes of Cursor,
+Gemini CLI and Devin, Copilot passes over `init`'s line in
+`.claude/settings.json` to `hook copilot`, a ruling can be bound to the
+content the person approved, and `writingTools` names the tools that write
+a file through a field no hook reads. Every `--format json` document names
+the release `toolVersion` and has no `version`, and on Azure Pipelines and
+Jenkins the branch names the brief. Each breaking change says how to
+upgrade. The minimum spec-brief is 0.15.0; a later one is not required.
 
 ### Breaking
 

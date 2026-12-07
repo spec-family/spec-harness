@@ -281,6 +281,17 @@ having run no test. The core sweep of d917d7e (run 43470502318) read
 suite killed the one it had added, `--require-measured` in audit's options
 (#184).
 
+For 0.27.0, the first release under the family's gate, with
+`hook cursor`, `hook gemini` and `hook devin`, rulings bound to content,
+`writingTools` and the harness's own files protected by default, the full
+run of 604efb6 (run 47779324955) read 98.27% over 14,748 mutants, 97.97%
+with every timeout lost, in shards of 16m08s to 35m28s against their 120,
+and the score holds nothing. Its 250 undetected mutants are the
+baseline's; of its five Timeouts of the clock, four are new against it,
+in `git.ts`, `guard.ts`, `hooks.ts` and `round.ts`, and #210 records
+them. The 27 entries the baseline held that the run no longer found are
+gone from the one it wrote.
+
 One runner took 69 to 130 minutes for the full sweep. Before any sharded
 sweep ran, the report of eb39599 was cut into shards the way Stryker writes
 them and put back by the merge: all 7,507 verdicts came back with their
