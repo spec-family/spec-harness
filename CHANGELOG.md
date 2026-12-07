@@ -160,6 +160,15 @@ cannot turn a run red. The family's policy is
   refused ([configuration](docs/reference/configuration.md); ADR-0005,
   amended 2026-12-06).
 
+### Fixed
+
+- A temporary worktree whose directory cannot be deleted for a reason no
+  wait clears, such as a read-only file system or a failed disk, is left
+  and named at once, where the sandbox tried again for three seconds
+  first. The sandbox waits only on the errors of a directory something
+  still holds: EBUSY, EPERM and ENOTEMPTY on Windows, EACCES elsewhere
+  (ADR-0003, amended 2026-12-07).
+
 ## 0.26.0
 
 A round can no longer choose its own base or allowed signers, or make an

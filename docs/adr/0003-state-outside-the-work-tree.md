@@ -488,6 +488,26 @@ committed:
   soon costs one start of spec-brief. Removing the directory changes no
   answer.
 
+*Amended 2026-12-07.* **Only a held directory is waited on.** The
+amendment of 2026-10-08 tried the deletion of what is left of a worktree's
+directory for three seconds whatever the deletion answered. Only a hold
+can end within them: a process that runs in the directory or keeps a file
+in it open, which Windows answers with EBUSY, EPERM or ENOTEMPTY, and on
+other systems a directory its owner may not write, EACCES until the mode
+is given back, as the sandbox's tests hold one. Any other error, a path no
+directory can have, a read-only file system, a failed disk, is the same at
+the end of the three seconds as at their start, and the wait only delayed
+the line that names the directory. Those are now the answer at once, and
+the directory is left and named as before. Node's own retry
+(`maxRetries`) was not taken: it waits on EBUSY, EMFILE, ENFILE, ENOTEMPTY
+and EPERM but not on EACCES, so the holds of Linux would no longer be
+waited on. The deletion is exported from `src/sandbox.ts` for its own
+test alone, which makes it fail with each held code once on every
+platform and with a NUL byte in the path, which Node refuses before any
+system call; the package's entry point does not export it. A mutation run
+had found the cost: a mutant that left the deletion doing nothing turned
+every removal into three seconds of retrying the hit counter's error.
+
 ## Consequences
 
 `git worktree add` is the one git write in the family, bounded to a directory
