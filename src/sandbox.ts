@@ -129,19 +129,33 @@ function stop(child: ChildProcess): void {
 }
 
 /**
+ * The errors of a directory something still holds, which can clear when
+ * the hold ends: Windows answers EBUSY, EPERM or ENOTEMPTY for a directory
+ * a process runs in or a file it keeps open, and elsewhere a directory its
+ * owner may not write answers EACCES until the mode is given back. Any
+ * other error, a path that names nothing a directory can be, a read-only
+ * file system, a failed disk, is the same however long it is waited on.
+ */
+const HELD: ReadonlySet<string | undefined> = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES']);
+
+/**
  * Deletes a worktree's directory, trying again for up to `SETTLE_MS` while
  * something holds it, and answers `null` once it is gone, or else why it is
- * not. On Windows a command just stopped lets go of its directory a moment
- * after taskkill returns, and an exit handler, which runs synchronously, has
- * no other way to wait; elsewhere a directory in use is deleted all the same.
+ * not, at once where nothing holds it. On Windows a command just stopped
+ * lets go of its directory a moment after taskkill returns, and an exit
+ * handler, which runs synchronously, has no other way to wait; elsewhere a
+ * directory in use is deleted all the same. Exported for its own test
+ * alone: the package's entry point does not export it (ADR-0003).
  */
-function discard(directory: string): Error | null {
+export function discard(directory: string): Error | null {
   const deadline = Date.now() + SETTLE_MS;
   for (;;) {
     try {
       rmSync(directory, { recursive: true, force: true });
       return null;
     } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!HELD.has(code)) return error as Error;
       // `>=` would differ only in the millisecond the deadline falls on, so
       // that mutant is equivalent.
       if (Date.now() > deadline) return error as Error;
