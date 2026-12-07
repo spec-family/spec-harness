@@ -27,7 +27,7 @@ on:
         description: Its commit, branch or tag
         default: main
       mutants:
-        description: 'One a line, or split by ";": <file under src/>:<line>:<Mutator>[:<part of the replacement>]'
+        description: 'One a line, or split by ";": <file under src/>:<line>[:<column>]:<Mutator>[:<part of the replacement>]'
         required: true
 
 permissions:

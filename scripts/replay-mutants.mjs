@@ -11,11 +11,12 @@
  * laptop: a mutant that leaves a test waiting can hold a process for minutes
  * (the workspace's CI-first rule, 2026-11-11).
  *
- * A mutant is named `<file>:<line>:<Mutator>[:<replacement>]`, the file
- * under `src/` and the line counted from 1, as a mutation report gives
- * them. Stryker's own instrumenter, the one the repository installs, makes
+ * A mutant is named `<file>:<line>[:<column>]:<Mutator>[:<replacement>]`,
+ * the file under `src/`, the line and the column counted from 1, as a
+ * mutation report gives them. Stryker's own instrumenter, the one the repository installs, makes
  * the file's mutants, and every one on that line by that mutator is
- * replayed; a replacement given keeps those whose replacement holds it.
+ * replayed; a column given keeps the one that starts there, and a
+ * replacement given those whose replacement holds it.
  * The test files are those whose imports reach the file, read from their
  * source: a superset of the ones Stryker's coverage would pick, since a
  * test that imports a module need not run the mutated line. They run in
@@ -43,7 +44,7 @@ export const CAP_MS = 60_000;
 /** A test this slow or slower is listed with its time. */
 const SLOW_MS = 1_000;
 
-const NAME = /^(src\/(?:[\w-]+\/)*[\w.-]+\.ts):([1-9]\d*):([A-Z][A-Za-z]*)(?::(.+))?$/;
+const NAME = /^(src\/(?:[\w-]+\/)*[\w.-]+\.ts):([1-9]\d*)(?::([1-9]\d*))?:([A-Z][A-Za-z]*)(?::(.+))?$/;
 
 /** The names in `text`, each read; a name that is not one is thrown on. */
 export function readNames(text) {
@@ -51,11 +52,11 @@ export function readNames(text) {
     .split(/[;\n]/)
     .map((name) => name.trim())
     .filter((name) => name !== '');
-  if (names.length === 0) throw new Error('No mutant is named: give $MUTANTS as <file>:<line>:<Mutator>[:<replacement>].');
+  if (names.length === 0) throw new Error('No mutant is named: give $MUTANTS as <file>:<line>[:<column>]:<Mutator>[:<replacement>].');
   return names.map((name) => {
     const match = NAME.exec(name);
-    if (match === null || match[1].split('/').includes('..')) throw new Error(`"${name}" names no mutant: write <file under src/>:<line>:<Mutator>[:<replacement>].`);
-    return { name, file: match[1], line: Number(match[2]), mutator: match[3], replacement: match[4] };
+    if (match === null || match[1].split('/').includes('..')) throw new Error(`"${name}" names no mutant: write <file under src/>:<line>[:<column>]:<Mutator>[:<replacement>].`);
+    return { name, file: match[1], line: Number(match[2]), column: match[3] === undefined ? undefined : Number(match[3]), mutator: match[4], replacement: match[5] };
   });
 }
 
@@ -196,6 +197,12 @@ export function said(run) {
   return lines;
 }
 
+/** Whether `mutant`, one of the file's by the named mutator, is the one named: Stryker counts lines and columns from 0. */
+export function picks(named, mutant) {
+  const { line, column } = mutant.location.start;
+  return line + 1 === named.line && (named.column === undefined || column + 1 === named.column) && (named.replacement === undefined || mutant.replacement.includes(named.replacement));
+}
+
 async function replay(root, names) {
   const make = await instrumenter(root);
   const lines = [];
@@ -203,7 +210,7 @@ async function replay(root, names) {
   for (const named of names) {
     const original = readFileSync(path.join(root, named.file), 'utf8');
     const mutants = (await make(named.file, original)).filter(
-      (mutant) => mutant.mutatorName === named.mutator && mutant.location.start.line + 1 === named.line && (named.replacement === undefined || mutant.replacement.includes(named.replacement)),
+      (mutant) => named.mutator === mutant.mutatorName && picks(named, mutant),
     );
     if (mutants.length === 0) {
       lines.push(`== ${named.name}: no such mutant in this checkout`);
