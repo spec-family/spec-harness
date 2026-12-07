@@ -491,6 +491,22 @@
   },
   {
    "file": "src/git.ts",
+   "mutator": "ArithmeticOperator",
+   "original": "limit / 1000",
+   "replacement": "limit * 1000",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "BlockStatement",
+   "original": "{ return args.find((arg, index) => !arg.startsWith('-') && args[index - 1] !== '-c')!; }",
+   "replacement": "{}",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
    "mutator": "BlockStatement",
    "original": "{ return value(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd); }",
    "replacement": "{}",
@@ -579,6 +595,22 @@
   },
   {
    "file": "src/git.ts",
+   "mutator": "Regex",
+   "original": "/Good \"git\" signature with (.+?)\\s*$/",
+   "replacement": "/Good \"git\" signature with (.+?)\\s$/",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
+   "mutator": "StringLiteral",
+   "original": "'--is-shallow-repository'",
+   "replacement": "\"\"",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
    "mutator": "StringLiteral",
    "original": "'number'",
    "replacement": "\"\"",
@@ -632,6 +664,14 @@
    "replacement": "decision.verdict !== 'allow'",
    "count": 1,
    "kind": "clock"
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "EqualityOperator",
+   "original": "raw.charCodeAt(0) === 0xfeff",
+   "replacement": "raw.charCodeAt(0) !== 0xfeff",
+   "kind": "clock",
+   "count": 1
   },
   {
    "file": "src/host.ts",
@@ -1551,6 +1591,14 @@
    "original": "/^---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
    "replacement": "/---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n/",
    "kind": "unexplained",
+   "count": 1
+  },
+  {
+   "file": "src/server.ts",
+   "mutator": "StringLiteral",
+   "original": "'string'",
+   "replacement": "\"\"",
+   "kind": "clock",
    "count": 1
   },
   {
