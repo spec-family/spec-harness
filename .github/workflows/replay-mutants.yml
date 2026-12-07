@@ -1,0 +1,95 @@
+name: Replay mutants
+
+# Where a mutant's time goes: each mutant named is put into the source of
+# the repository chosen, and every test file that reaches its module is run
+# alone under it, with each test's state and time, a file stopped at 60
+# seconds with its whole process group and named with the test it was held
+# in (scripts/replay-mutants.mjs). A full mutation run says that a mutant
+# was a Timeout of Stryker's clock; this says which test waited. Any
+# spec-family repository is replayed from here, one copy of the workflow
+# for all of them, from its own checkout and its own installed Stryker and
+# vitest. Run by hand and read from the log or the job summary; never on a
+# laptop (the workspace's CI-first rule, 2026-11-11).
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: The spec-family repository whose mutants are replayed
+        type: choice
+        options:
+          - spec-harness
+          - spec-guard
+          - spec-brief
+          - spec-graph
+          - spec-core
+        default: spec-harness
+      ref:
+        description: Its commit, branch or tag
+        default: main
+      mutants:
+        description: 'One a line, or split by ";": <file under src/>:<line>[:<column>]:<Mutator>[:<part of the replacement>]'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mutants: ${{ steps.plan.outputs.mutants }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The names are read before anything is installed, and one that is
+      # not a name stops the run here. They reach the script through the
+      # environment, never through the shell's text.
+      - id: plan
+        env:
+          MUTANTS: ${{ inputs.mutants }}
+        run: echo "mutants=$(node scripts/replay-mutants.mjs --plan)" >> "$GITHUB_OUTPUT"
+
+  replay:
+    needs: plan
+    # Where the mutation runs were measured (spec-core's ADR-0008).
+    runs-on: ubuntu-24.04
+    # A mutant's files, each held 60 seconds at most.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        mutant: ${{ fromJSON(needs.plan.outputs.mutants) }}
+    name: ${{ matrix.mutant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: spec-family/${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          path: target
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: target/package-lock.json
+
+      - run: npm ci --ignore-scripts
+        working-directory: target
+
+      # The tests that run the command line run its build.
+      - run: npm run build
+        working-directory: target
+
+      - name: Replay
+        env:
+          MUTANTS: ${{ matrix.mutant }}
+        run: node scripts/replay-mutants.mjs --root target
