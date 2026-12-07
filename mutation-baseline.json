@@ -364,14 +364,6 @@
   {
    "file": "src/fs.ts",
    "mutator": "ConditionalExpression",
-   "original": "!isFile(file)",
-   "replacement": "false",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/fs.ts",
-   "mutator": "ConditionalExpression",
    "original": "found === null",
    "replacement": "false",
    "kind": "unexplained",
@@ -1396,14 +1388,6 @@
   {
    "file": "src/sandbox.ts",
    "mutator": "ConditionalExpression",
-   "original": "Date.now() > deadline",
-   "replacement": "false",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/sandbox.ts",
-   "mutator": "ConditionalExpression",
    "original": "process.platform !== 'win32'",
    "replacement": "true",
    "kind": "unexplained",
@@ -1695,14 +1679,6 @@
    "original": "throw new SiblingError(error.message);",
    "replacement": ";",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/siblings.ts",
-   "mutator": "ConditionalExpression",
-   "original": "!isFile(file)",
-   "replacement": "false",
-   "kind": "clock",
    "count": 1
   },
   {

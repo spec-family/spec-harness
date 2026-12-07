@@ -1283,6 +1283,16 @@ describe('a command stopped at its timeout while something the stop cannot reach
 });
 
 // As root on Linux and macOS nothing keeps a directory from being deleted.
+/**
+ * How long the tests below keep a directory from being deleted: 20 seconds,
+ * over twice the 3 the sandbox tries a directory for (`SETTLE_MS`, ADR-0003),
+ * so that it gives up while the directory is still held. The hold ends by
+ * itself, so a sandbox that tried without end deletes the directory once it
+ * lets go, which the first of them sees. Held for ten minutes, as they were,
+ * such a sandbox ran out a mutation run's clock instead of failing a test.
+ */
+const HELD_MS = 20_000;
+
 describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be deleted', () => {
   it('is forgotten by git all the same, and its job still answers, once a bound has passed', async () => {
     const { withWorktree } = await freshSandbox();
@@ -1298,7 +1308,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
         // take its .git file and stop at this one, and git refuses a
         // worktree without its .git file.
         mkdirSync(join(directory, 'inside'));
-        pinned = await pin(directory, 600_000, join(directory, 'inside'));
+        pinned = await pin(directory, HELD_MS, join(directory, 'inside'));
         ended = Date.now();
         return 7;
       });
@@ -1320,7 +1330,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
     try {
       await expect(
         withWorktree(repo.root, 'HEAD', async (directory) => {
-          pinned = await pin(directory, 600_000);
+          pinned = await pin(directory, HELD_MS);
           throw new Error('the job failed');
         }),
       ).rejects.toThrow('the job failed');
@@ -1341,7 +1351,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
       await withWorktree(repo.root, 'HEAD', async (directory) => {
         seen = directory;
         rmSync(join(directory, '.git'));
-        pinned = await pin(directory, 600_000);
+        pinned = await pin(directory, HELD_MS);
       });
       expect(existsSync(seen)).toBe(true);
       expect(worktrees(repo)).toHaveLength(2);
@@ -1364,7 +1374,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
     try {
       await withWorktree(repo.root, 'HEAD', async (directory) => {
         seen = directory;
-        pinned = await pin(directory, 600_000);
+        pinned = await pin(directory, HELD_MS);
       });
       expect(existsSync(seen)).toBe(true);
       await pinned?.free();
@@ -1381,7 +1391,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
     const { withWorktree, handlers } = await freshSandbox();
     const repo = repository({ 'a.txt': 'a\n' });
     const directory = await midJob(withWorktree, repo);
-    const pinned = await pin(directory, 600_000);
+    const pinned = await pin(directory, HELD_MS);
     try {
       const lines = said();
       const started = Date.now();
@@ -1403,7 +1413,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
     const repo = repository({ 'a.txt': 'a\n' });
     const first = await midJob(withWorktree, repo);
     const second = await midJob(withWorktree, repo);
-    const pinned = await pin(first, 600_000);
+    const pinned = await pin(first, HELD_MS);
     try {
       const lines = said();
       only(handlers('exit'), 'exit')(0);
@@ -1419,7 +1429,7 @@ describe.skipIf(process.getuid?.() === 0)('a worktree whose directory cannot be 
     const { withWorktree, handlers } = await freshSandbox();
     const repo = repository({ 'a.txt': 'a\n' });
     const directory = await midJob(withWorktree, repo);
-    const pinned = await pin(directory, 600_000);
+    const pinned = await pin(directory, HELD_MS);
     try {
       const lines = said();
       expect((await interrupt(only(handlers('SIGINT'), 'SIGINT'), 'SIGINT')).code).toBe(130);

@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { chmodSync, closeSync, constants, openSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { ConfigError, DEFAULT_CONFIG } from '../../src/config.js';
 import { CALL_LIFE_MS, gitDirectories, holdsGit, isFile, isTop, keepCall, loadConfig, localSpelling, mainWorkTree, readJsonObject, readText, realSpelling, repositoryPath, stateDirectory, takeCall, throughShare, writeAtomic } from '../../src/fs.js';
@@ -592,11 +592,58 @@ describe('a process the harness starts, at its time limit (ADR-0002)', () => {
   });
 });
 
+/**
+ * The pipe's other end, for a reader that should never open it: it writes
+ * `text` to each reader that does, and ends when the pipe is gone or after
+ * thirty seconds. A reader that opened a pipe with no writer waited without
+ * end, inside one system call, where neither a test's bound nor a mutation
+ * run's hit counter reaches it: the run's clock ran out instead. Answered
+ * `text`, such a reader fails its test at once. Opened on libuv's pool, so
+ * the timer still runs while the open waits, the lifetime lets the open
+ * through by opening the pipe to read before the process ends, and the
+ * process never outlives its test by more than that, whatever stopped the
+ * test. It is a process of its own, spawned without a shell so that a kill
+ * reaches it: a writer in this process cannot answer a reader that holds
+ * the thread, as a synchronous read does.
+ */
+const WRITER = [
+  "const { close, constants, open, openSync, write } = require('node:fs');",
+  'const [path, text] = process.argv.slice(1);',
+  'let done = false;',
+  'setTimeout(() => {',
+  '  done = true;',
+  '  try { openSync(path, constants.O_RDONLY | constants.O_NONBLOCK); } catch { process.exit(0); }',
+  '}, 30_000);',
+  'const serve = () => open(path, constants.O_WRONLY, (error, fd) => {',
+  '  if (error || done) process.exit(0);',
+  '  write(fd, text, () => close(fd, serve));',
+  '});',
+  'serve();',
+].join('\n');
+
 describe('a file read where a file is expected, and what stands there instead (ADR-0002)', () => {
-  const fifo = (path: string): void => {
+  const writers: { path: string; writer: ChildProcess }[] = [];
+  /** A named pipe at `path`, and a writer at its other end that answers `text` to a reader that opens it. */
+  const fifo = (path: string, text?: string): void => {
     mkdirSync(join(path, '..'), { recursive: true });
     execFileSync('mkfifo', [path]);
+    if (text !== undefined) writers.push({ path, writer: spawn(process.execPath, ['-e', WRITER, path, text], { stdio: 'ignore', windowsHide: true }) });
   };
+  afterEach(async () => {
+    for (const { path, writer } of writers.splice(0)) {
+      // A reader that does not wait lets a writer still opening the pipe through.
+      try {
+        closeSync(openSync(path, constants.O_RDONLY | constants.O_NONBLOCK));
+      } catch {
+        // The pipe is gone: the writer has ended, or ends at its next open.
+      }
+      const ended = new Promise((resolve) => writer.once('exit', resolve));
+      if (writer.exitCode === null && writer.signalCode === null) {
+        writer.kill('SIGKILL');
+        await ended;
+      }
+    }
+  });
 
   it('is a regular file, links followed, and nothing else', async () => {
     const root = temp();
@@ -630,7 +677,7 @@ describe('a file read where a file is expected, and what stands there instead (A
 
   it.skipIf(process.platform === 'win32')('reads no named pipe: each reader answers as for a file that is not there, and comes back', async () => {
     const root = temp();
-    fifo(join(root, 'pipe'));
+    fifo(join(root, 'pipe'), '{"version":"0.0.1"}');
     expect(isFile(join(root, 'pipe'))).toBe(false);
     expect(await readText(join(root, 'pipe'))).toBeNull();
     expect(declaredVersion(join(root, 'pipe'))).toBeUndefined();
@@ -641,14 +688,14 @@ describe('a file read where a file is expected, and what stands there instead (A
     // The files git keeps that the hook reads with no process: its configuration, and a worktree's common directory.
     const other = repository({});
     rmSync(join(other.root, '.git', 'config'));
-    fifo(join(other.root, '.git', 'config'));
+    fifo(join(other.root, '.git', 'config'), '[core]\n\tworktree = /elsewhere\n');
     expect(gitDirectories(other.root, {})).toEqual({ top: realSpelling(other.root), git: join(realSpelling(other.root), '.git'), common: join(realSpelling(other.root), '.git'), exact: true });
     const linked = repository({});
     const worktree = join(temp(), 'w');
     linked.git('worktree', 'add', '-q', '--detach', worktree);
     const record = join(linked.root, '.git', 'worktrees', 'w');
     rmSync(join(record, 'commondir'));
-    fifo(join(record, 'commondir'));
+    fifo(join(record, 'commondir'), '..');
     expect(gitDirectories(worktree, {})?.common).toBe(join(realSpelling(linked.root), '.git', 'worktrees', 'w'));
     // This package's manifest in the project's install: no installed copy to compare.
     const project = temp();
