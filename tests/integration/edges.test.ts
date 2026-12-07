@@ -598,11 +598,14 @@ describe('a process the harness starts, at its time limit (ADR-0002)', () => {
  * thirty seconds. A reader that opened a pipe with no writer waited without
  * end, inside one system call, where neither a test's bound nor a mutation
  * run's hit counter reaches it: the run's clock ran out instead. Answered
- * `text`, such a reader fails its test at once. Opened on libuv's pool, so
- * the timer still runs while the open waits, the lifetime lets the open
- * through by opening the pipe to read before the process ends, and the
- * process never outlives its test by more than that, whatever stopped the
- * test. It is a process of its own, spawned without a shell so that a kill
+ * `text`, such a reader fails its test at once. The writer waits a moment
+ * before it opens the pipe again: back at once, it held the pipe open under
+ * a reader still reading, which then read `text` twice or more before the
+ * pipe's end, and two manifests run together read as none. Opened on
+ * libuv's pool, so the timer still runs while the open waits, the lifetime
+ * lets the open through by opening the pipe to read before the process
+ * ends, and the process never outlives its test by more than that, whatever
+ * stopped the test. It is a process of its own, spawned without a shell so that a kill
  * reaches it: a writer in this process cannot answer a reader that holds
  * the thread, as a synchronous read does.
  */
@@ -616,7 +619,7 @@ const WRITER = [
   '}, 30_000);',
   'const serve = () => open(path, constants.O_WRONLY, (error, fd) => {',
   '  if (error || done) process.exit(0);',
-  '  write(fd, text, () => close(fd, serve));',
+  '  write(fd, text, () => close(fd, () => setTimeout(serve, 200)));',
   '});',
   'serve();',
 ].join('\n');
