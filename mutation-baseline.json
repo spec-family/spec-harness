@@ -298,14 +298,6 @@
    "count": 1
   },
   {
-   "file": "src/formats.ts",
-   "mutator": "StringLiteral",
-   "original": "'nul'",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
    "file": "src/fs.ts",
    "mutator": "ArrayDeclaration",
    "original": "[]",
@@ -575,14 +567,6 @@
    "original": "typeof (error as { code?: unknown }).code === 'number'",
    "replacement": "true",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "ConditionalExpression",
-   "original": "principal !== undefined",
-   "replacement": "true",
-   "kind": "clock",
    "count": 1
   },
   {
