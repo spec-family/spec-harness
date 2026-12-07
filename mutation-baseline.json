@@ -490,6 +490,14 @@
    "count": 4
   },
   {
+   "file": "src/fs.ts",
+   "mutator": "ConditionalExpression",
+   "original": "!there.isFile()",
+   "replacement": "true",
+   "kind": "clock",
+   "count": 1
+  },
+  {
    "file": "src/git.ts",
    "mutator": "AssignmentOperator",
    "original": "i += 1",
@@ -618,6 +626,14 @@
    "count": 1
   },
   {
+   "file": "src/git.ts",
+   "mutator": "StringLiteral",
+   "original": "'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'",
+   "replacement": "\"\"",
+   "kind": "clock",
+   "count": 1
+  },
+  {
    "file": "src/guard.ts",
    "mutator": "ConditionalExpression",
    "original": "problem.field === null || GUARDED_FIELDS.includes(problem.field)",
@@ -632,6 +648,14 @@
    "replacement": "brief !== null",
    "count": 1,
    "kind": "clock"
+  },
+  {
+   "file": "src/guard.ts",
+   "mutator": "BlockStatement",
+   "original": "{ if (typeof compile(pattern) === 'string') return null; // spec-core refuses here only what its compile refuses, so a pattern the // guard reads always has its alternatives read. const { alternatives } = globAlternatives(pattern) as { readonly alternatives: readonly GlobAlternative[] }; const roots = alternatives.filter((alternative) => alternative.rooted).length; if (roots === 0) return null; return roots === alternatives.length ? 'whole' : 'part'; }",
+   "replacement": "{}",
+   "kind": "clock",
+   "count": 1
   },
   {
    "file": "src/hooks.ts",
@@ -982,6 +1006,14 @@
    "mutator": "StringLiteral",
    "original": "\"'\"",
    "replacement": "\"\"",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/manifests.ts",
+   "mutator": "Regex",
+   "original": "/^require\\s+(\\S+)\\s+(\\S+)/",
+   "replacement": "/^require\\s+(\\S)\\s+(\\S+)/",
    "kind": "clock",
    "count": 1
   },
@@ -1354,6 +1386,14 @@
    "count": 1
   },
   {
+   "file": "src/rulings.ts",
+   "mutator": "Regex",
+   "original": "/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/",
+   "replacement": "/^(?:[0-9a-f]{40}|[0-9a-f]{64})/",
+   "kind": "clock",
+   "count": 1
+  },
+  {
    "file": "src/sandbox.ts",
    "mutator": "ArrayDeclaration",
    "original": "['/pid', String(child.pid), '/T', '/F']",
@@ -1383,14 +1423,6 @@
    "original": "{ // Reached when the group is already gone, and the command's shell with // it, as when the command left something outside the group holding its // output; on Windows when the shell has only just ended, which taskkill // sees before Node does; and there when taskkill cannot be run, where // stopping the shell is what is left. No test takes that last path. // `kill` goes through Node's own hold on the shell, and does nothing // once that is gone. child.kill('SIGKILL'); }",
    "replacement": "{}",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/sandbox.ts",
-   "mutator": "BlockStatement",
-   "original": "{ rmSync(directory, { recursive: true, force: true }); return null; }",
-   "replacement": "{}",
-   "kind": "clock",
    "count": 1
   },
   {
