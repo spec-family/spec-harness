@@ -427,6 +427,14 @@
   },
   {
    "file": "src/fs.ts",
+   "mutator": "EqualityOperator",
+   "original": "env['GIT_INDEX_FILE'] !== undefined",
+   "replacement": "env['GIT_INDEX_FILE'] === undefined",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/fs.ts",
    "mutator": "MethodExpression",
    "original": "absolute.slice(root.length)",
    "replacement": "absolute",
@@ -611,6 +619,14 @@
   },
   {
    "file": "src/git.ts",
+   "mutator": "Regex",
+   "original": "/\\r?\\n/",
+   "replacement": "/\\r\\n/",
+   "kind": "clock",
+   "count": 1
+  },
+  {
+   "file": "src/git.ts",
    "mutator": "StringLiteral",
    "original": "'--literal-pathspecs'",
    "replacement": "\"\"",
@@ -704,6 +720,14 @@
    "replacement": "decision.verdict !== 'allow'",
    "count": 1,
    "kind": "clock"
+  },
+  {
+   "file": "src/hooks.ts",
+   "mutator": "EqualityOperator",
+   "original": "denied.length > 0",
+   "replacement": "denied.length >= 0",
+   "kind": "clock",
+   "count": 1
   },
   {
    "file": "src/hooks.ts",
