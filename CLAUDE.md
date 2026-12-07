@@ -54,7 +54,10 @@ is `null`, and the gate's plan refuses another.
 
 A mutant's test files run the quickest first (`vitest.mutation.config.ts`),
 and a static mutant that survives runs them all, so a second added to the
-suite is a second for each of those in every run that has one. The mutation
+suite is a second for each of those in every run that has one. A file that
+failed when the worker last ran it goes ahead of them only if it took two
+seconds or less: a slow one put first spends the clock of the next mutant
+before its killer runs (ADR-0010, amended 2026-12-07). The mutation
 suite's own bound on a test, fifteen seconds, sits under Stryker's clock of
 twenty over the covering tests' time, so a test left waiting fails, a
 kill, before the clock calls a Timeout. `tests/mutation-order.test.ts`

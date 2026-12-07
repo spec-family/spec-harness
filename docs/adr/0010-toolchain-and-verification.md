@@ -1644,3 +1644,40 @@ runner-minutes a push here.
   sources have neither today, and `tests/mutation-gate.test.ts` reads every
   comment of the mutated files with Stryker's parser and its directive
   expression, as the plan does.
+
+*Amended 2026-12-07.* **A file that failed last goes first only if it is
+quick.** The order put the file a worker last saw fail before every other,
+whatever its length. A mutant killed in `tests/integration/sandbox.test.ts`
+(41 to 60 seconds whole), the budget, audit, limits or rulings files (13 to
+29) put that file first for the worker's next mutant, which ran its covering
+tests there before reaching its own killer. Stryker's clock goes by the
+covering tests' dry-run time, about twenty seconds for a mutant whose tests
+take milliseconds, and a slow file put first spent it: the full runs of
+2026-12-06 and 07 each ended five to eight mutants on the clock, a different
+few each run, and the gate fails a clock Timeout.
+
+- **The evidence.** Round 30 replayed, one covering file at a time, the
+  seventeen mutants the baseline held as clock Timeouts with no test left
+  waiting and the two held as Timeouts or kills by run (replay run
+  47762732329 of `replay-mutants.yml`). Every one was killed within a second
+  of its killer's start, in a file that takes under two seconds whole or fails
+  in its first second. None leaves a test waiting; what ran before the killer
+  decided whether the clock held.
+- **The decision.** Rank 0 is kept for a file that failed when the worker
+  last ran it and took `QUICK_MS`, two seconds, or less; one that took longer
+  runs where its time puts it, as a file that passed would. Adjacent mutants
+  of one function often die in the same quick file, which is what the rank
+  earns and keeps. Two seconds is the low end of where today's suite gives the
+  same ranks, between its quick files and its slow ones at thirteen seconds or
+  more, so a file creeping up does not slip into rank 0.
+  `tests/mutation-order.test.ts` holds the bound at two seconds and at the
+  next millisecond.
+- **Rejected.** Raising `timeoutMS`: every genuine clock Timeout would cost
+  more. Dropping rank 0: it loses the adjacent-mutant gain spec-core measured
+  for the shared record (its ADR-0007, amended 2026-11-12).
+- **The order is the gate's as well.** `stryker.config.mjs` names
+  `vitest.mutation.config.ts` for the full run and the pull request's diff
+  gate alike, so the change applies to both.
+- **The measurement** is in the pull request: a full run of the branch and
+  one of main dispatched together, compared by the clock Timeouts of each,
+  the tests completed before each kill, and wall time.

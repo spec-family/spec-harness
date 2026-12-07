@@ -133,12 +133,22 @@ describe("the order a mutant's test files run in", () => {
     expect((await ours(TIMED)).order).toEqual(['unit/briefs', 'unit/config', 'integration/cli', 'integration/sandbox', 'unit/git', 'integration/audit']);
   });
 
-  it('runs a file that failed when the worker last ran it before any that passed, however long it takes, and of two that failed the quicker', async () => {
-    await ran(['tests/integration/sandbox.test.ts']);
-    expect((await ours(TIMED)).order).toEqual(['integration/sandbox', 'unit/briefs', 'unit/config', 'integration/cli', 'unit/git', 'integration/audit']);
+  it('runs a file that failed when the worker last ran it before any that passed, and of two that failed the quicker', async () => {
+    await ran(['tests/unit/config.test.ts']);
+    expect((await ours(TIMED)).order).toEqual(['unit/config', 'unit/briefs', 'integration/cli', 'integration/sandbox', 'unit/git', 'integration/audit']);
     // A run of one file, which fails; the other has not run since it failed.
-    await ended('tests/unit/config.test.ts', 'failed');
-    expect((await ours(TIMED)).order).toEqual(['unit/config', 'integration/sandbox', 'unit/briefs', 'integration/cli', 'unit/git', 'integration/audit']);
+    await ended('tests/unit/briefs.test.ts', 'failed');
+    expect((await ours(TIMED)).order).toEqual(['unit/briefs', 'unit/config', 'integration/cli', 'integration/sandbox', 'unit/git', 'integration/audit']);
+  });
+
+  it('puts a file that failed first only if it took two seconds or less, and runs one that took longer by its time', async () => {
+    // The sandbox file failed a mutant by a test left waiting; first, it
+    // would wait out the next mutant's clock before the unit file that kills it.
+    await ran(['tests/integration/sandbox.test.ts', 'tests/integration/cli.test.ts']);
+    expect((await ours(TIMED)).order).toEqual(['unit/briefs', 'unit/config', 'integration/cli', 'integration/sandbox', 'unit/git', 'integration/audit']);
+    const at = (duration: number) => ({ ...TIMED, 'tests/integration/cli.test.ts': { duration, failed: false } });
+    expect((await ours(at(2_000))).order).toEqual(['integration/cli', 'unit/briefs', 'unit/config', 'integration/sandbox', 'unit/git', 'integration/audit']);
+    expect((await ours(at(2_001))).order).toEqual(['unit/briefs', 'unit/config', 'integration/cli', 'integration/sandbox', 'unit/git', 'integration/audit']);
   });
 
   it("takes no failure from vitest's cache, which keeps one from a narrowed run until a run of the whole file passes", async () => {

@@ -132,7 +132,17 @@ export const lastRun = {
  * those that have, the smaller first, and has a time from then on. Vitest 5
  * asks its cache by a file's specification and keeps no sizes, reading them
  * from the disk where a file has no time; so does this.
+ *
+ * A file that failed last goes first only if it took `QUICK_MS` or less.
+ * One that took longer runs by its time: put first, its covering tests run
+ * ahead of the quicker file that kills the worker's next mutant, and
+ * Stryker's clock, which goes by the covering tests' dry-run time, can end
+ * that mutant before its killer starts. The replays of round 30 found every
+ * mutant the full runs ended on the clock killed within a second by a file
+ * the order had put after a slow one (ADR-0010, amended 2026-12-07).
  */
+const QUICK_MS = 2_000;
+
 export class QuickestFirst extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { cache } = this.ctx;
@@ -141,7 +151,7 @@ export class QuickestFirst extends BaseSequencer {
       // together. Its `failed` is not read: that is the record's.
       const last = cache.getTestSpecificationResult(file);
       if (last === undefined) return [2, statSync(file.moduleId, { throwIfNoEntry: false })?.size ?? 0];
-      return [failedLast.get(file.moduleId) === true ? 0 : 1, last.duration];
+      return [failedLast.get(file.moduleId) === true && last.duration <= QUICK_MS ? 0 : 1, last.duration];
     };
     const ranked = files.map((file) => ({ file, rank: rank(file) }));
     return ranked.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]).map(({ file }) => file);
