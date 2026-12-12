@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 
@@ -324,11 +324,24 @@ describe('init', () => {
     expect(broken.read('.claude/settings.json')).toBe(before);
   });
 
-  it('has GitHub Copilot pass over init\'s line where its own guard is there, found from any directory of the work tree, and hold the edit with a word where it is not (ADR-0012, amended 2026-12-06)', () => {
+  it('has GitHub Copilot pass over init\'s line where its own guard is there, found from any directory of the work tree, and hold the edit with a word where it is not (ADR-0012, amended 2026-12-06)', async () => {
     const UNGUARDED = 'spec-harness: Copilot has no guard here; run `npx --no-install @spec-family/spec-harness init --write` (or add .github/hooks/spec-harness.json)\n';
-    const runs = (program: string): boolean => spawnSync(program, program === 'bash' ? ['-c', 'exit 0'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { stdio: 'ignore' }).status === 0;
+    // Every shell starts at once, so the test takes about one start of
+    // PowerShell, not the sum of fourteen: one after another they took 8.5
+    // seconds on a hosted runner, and over the mutation suite's fifteen in a
+    // dry run on a slower one. A shell that hangs is stopped at ten seconds
+    // and fails its case, under that bound.
+    const shell = (program: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number | null; stdout: string; stderr: string }> =>
+      new Promise((resolve) => {
+        execFile(program, args, { ...options, encoding: 'utf8', timeout: 10_000 }, (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : null, stdout, stderr });
+        });
+      });
+    const runs = async (program: string): Promise<boolean> => (await shell(program, program === 'bash' ? ['-c', 'exit 0'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'])).code === 0;
     // Copilot runs bash where it is not Windows, and a bash on Windows may be WSL's.
-    const shells = [...(process.platform !== 'win32' && runs('bash') ? ['bash'] : []), ...['pwsh', ...(process.platform === 'win32' ? ['powershell'] : [])].filter(runs)];
+    const candidates = [...(process.platform !== 'win32' ? ['bash'] : []), 'pwsh', ...(process.platform === 'win32' ? ['powershell'] : [])];
+    const present = await Promise.all(candidates.map(runs));
+    const shells = candidates.filter((_, index) => present[index]);
     // A work tree with a directory under its top, Copilot's file there or not.
     const tree = (guarded: boolean): string => {
       const root = temp();
@@ -350,13 +363,14 @@ describe('init', () => {
       [bare, 0],
       [join(bare, '.github'), 2],
     ];
-    for (const shell of shells) {
-      const line = GUARD_HOOK[shell === 'bash' ? 'bash' : 'powershell'] as string;
-      const args = shell === 'bash' ? ['-c', line] : ['-NoProfile', '-NonInteractive', '-Command', line];
-      for (const [cwd, code] of cases) {
-        const ran = spawnSync(shell, args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(bare) } });
-        expect({ shell, cwd, code: ran.status, stdout: ran.stdout, stderr: ran.stderr.replace(/\r\n/g, '\n') }).toEqual({ shell, cwd, code, stdout: '', stderr: code === 0 ? '' : UNGUARDED });
-      }
+    const runsOf = shells.flatMap((program) => {
+      const line = GUARD_HOOK[program === 'bash' ? 'bash' : 'powershell'] as string;
+      const args = program === 'bash' ? ['-c', line] : ['-NoProfile', '-NonInteractive', '-Command', line];
+      return cases.map(([cwd, code]) => ({ shell: program, cwd, code, ran: shell(program, args, { cwd, env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(bare) } }) }));
+    });
+    for (const { shell: program, cwd, code, ran } of runsOf) {
+      const { code: status, stdout, stderr } = await ran;
+      expect({ shell: program, cwd, code: status, stdout, stderr: stderr.replace(/\r\n/g, '\n') }).toEqual({ shell: program, cwd, code, stdout: '', stderr: code === 0 ? '' : UNGUARDED });
     }
   });
 
