@@ -39,7 +39,12 @@ is the family's gate (spec-core's
 2026-12-06): the `mutation` job in `ci.yml` runs, on every pull request,
 the mutants of the lines it changes, against the whole suite, and fails on
 one that no test detects and no comment explains, and on a Timeout of
-Stryker's clock. spec-core's workflow runs it, pinned at the commit the
+Stryker's clock.
+A stop on time alone is no verdict yet: the shard reruns it alone, with
+every limit four times wider (`MUTATION_LIMIT_FACTOR`, which
+`vitest.mutation.config.ts` multiplies its bounds by), and the rerun's
+result is the mutant's (spec-core's ADR-0010, 2026-12-12).
+spec-core's workflow runs the job, pinned at the commit the
 scripts under `scripts/vendor/spec-core/` came from;
 `tests/mutation-gate.test.ts` holds the two together, and a re-vendor moves
 both. Every mutant runs weekly and before each release (`mutation.yml`),
