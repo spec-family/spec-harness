@@ -94,8 +94,10 @@ export function git(args: readonly string[], cwd: string, limit = ANSWER_MS): Pr
         return;
       }
       // Every caller tells 0 from any other code, never one failure from
-      // another, so which code a failure gets is equivalent to its mutants.
-      const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : -1;
+      // another, so a failure is 1 whatever git exited with: the exit code,
+      // the name of an error that kept git from starting, read and passed
+      // on, would only make mutants no test can tell apart.
+      const code = error === null ? 0 : 1;
       resolve({ code, stdout, stderr });
     });
   });
