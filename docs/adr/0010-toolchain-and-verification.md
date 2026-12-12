@@ -284,13 +284,19 @@ suite killed the one it had added, `--require-measured` in audit's options
 For 0.27.0, the first release under the family's gate, with
 `hook cursor`, `hook gemini` and `hook devin`, rulings bound to content,
 `writingTools` and the harness's own files protected by default, the full
-run of 604efb6 (run 47779324955) read 98.27% over 14,748 mutants, 97.97%
-with every timeout lost, in shards of 16m08s to 35m28s against their 120,
-and the score holds nothing. Its 250 undetected mutants are the
-baseline's; of its five Timeouts of the clock, four are new against it,
-in `git.ts`, `guard.ts`, `hooks.ts` and `round.ts`, and #210 records
-them. The 27 entries the baseline held that the run no longer found are
-gone from the one it wrote.
+run of e40bbb5 (run 48975134492), the first with the gate's confirm pass,
+read 98.30% over 14,748 mutants, 98.01% with every timeout lost, in shards
+of 15m42s to 40m57s against their 120, and the score holds nothing. Its
+first pass stopped six mutants on Stryker's clock; rerun alone with every
+limit four times wider, all six had another result, five killed and one a
+survivor, so no Timeout of the clock is left. Its 250 undetected mutants
+are the baseline's but two that the clock had hidden: the encoding of
+`version()`, now explained beside its line, and `git()`'s reading of an
+exit code no caller tells apart, which #218 took out with four more
+unexplained mutants of it. The 35 Timeouts of the clock the baseline held,
+the two survivors and those four are gone from it. The run of 604efb6
+(run 47779324955), before the confirm pass, read 98.27% over the same
+14,748.
 
 One runner took 69 to 130 minutes for the full sweep. Before any sharded
 sweep ran, the report of eb39599 was cut into shards the way Stryker writes
