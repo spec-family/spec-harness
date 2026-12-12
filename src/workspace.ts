@@ -59,7 +59,7 @@ export interface CliIO {
 }
 
 export function version(): string {
-  // A Buffer parses as its text, so the encoding is equivalent to its mutant.
+  // mutation-equivalent next-line StringLiteral `'utf8'` -> `""`: with no encoding readFileSync answers a Buffer, which JSON.parse reads as its UTF-8 text
   const manifest: { version: string } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   return manifest.version;
 }
