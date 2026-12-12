@@ -347,14 +347,6 @@
   },
   {
    "file": "src/fs.ts",
-   "mutator": "BlockStatement",
-   "original": "{ return null; }",
-   "replacement": "{}",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/fs.ts",
    "mutator": "BooleanLiteral",
    "original": "true",
    "replacement": "false",
@@ -415,22 +407,6 @@
    "original": "now - (await stat(file)).mtimeMs > ANSWER_LIFE_MS",
    "replacement": "now - (await stat(file)).mtimeMs >= ANSWER_LIFE_MS",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/fs.ts",
-   "mutator": "EqualityOperator",
-   "original": "typeof kept.answer === 'string'",
-   "replacement": "typeof kept.answer !== 'string'",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/fs.ts",
-   "mutator": "EqualityOperator",
-   "original": "env['GIT_INDEX_FILE'] !== undefined",
-   "replacement": "env['GIT_INDEX_FILE'] === undefined",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -498,30 +474,6 @@
    "count": 4
   },
   {
-   "file": "src/fs.ts",
-   "mutator": "ConditionalExpression",
-   "original": "!there.isFile()",
-   "replacement": "true",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "AssignmentOperator",
-   "original": "i += 1",
-   "replacement": "i -= 1",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "BlockStatement",
-   "original": "{ return value(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd); }",
-   "replacement": "{}",
-   "kind": "clock",
-   "count": 1
-  },
-  {
    "file": "src/git.ts",
    "mutator": "BooleanLiteral",
    "original": "true",
@@ -540,48 +492,8 @@
   {
    "file": "src/git.ts",
    "mutator": "ConditionalExpression",
-   "original": "run.code !== 0",
-   "replacement": "true",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "ConditionalExpression",
    "original": "run.code === 0",
    "replacement": "true",
-   "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "ConditionalExpression",
-   "original": "typeof (error as { code?: unknown }).code === 'number'",
-   "replacement": "false",
-   "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "ConditionalExpression",
-   "original": "typeof (error as { code?: unknown }).code === 'number'",
-   "replacement": "true",
-   "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "EqualityOperator",
-   "original": "commonDir.trim() !== commonDir",
-   "replacement": "commonDir.trim() === commonDir",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "EqualityOperator",
-   "original": "typeof (error as { code?: unknown }).code === 'number'",
-   "replacement": "typeof (error as { code?: unknown; }).code !== 'number'",
    "kind": "unexplained",
    "count": 1
   },
@@ -603,90 +515,10 @@
   },
   {
    "file": "src/git.ts",
-   "mutator": "ObjectLiteral",
-   "original": "{ path: run.stdout.trim() }",
-   "replacement": "{}",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
    "mutator": "Regex",
    "original": "/^([0-9a-f]{40,64}) /",
    "replacement": "/([0-9a-f]{40,64}) /",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "Regex",
-   "original": "/\\r?\\n/",
-   "replacement": "/\\r\\n/",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "StringLiteral",
-   "original": "'--literal-pathspecs'",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "StringLiteral",
-   "original": "'number'",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "UnaryOperator",
-   "original": "-1",
-   "replacement": "+1",
-   "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/git.ts",
-   "mutator": "StringLiteral",
-   "original": "'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/guard.ts",
-   "mutator": "ArrayDeclaration",
-   "original": "[owned]",
-   "replacement": "[]",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/guard.ts",
-   "mutator": "ConditionalExpression",
-   "original": "problem.field === null || GUARDED_FIELDS.includes(problem.field)",
-   "replacement": "true",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/guard.ts",
-   "mutator": "EqualityOperator",
-   "original": "brief === null",
-   "replacement": "brief !== null",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/guard.ts",
-   "mutator": "BlockStatement",
-   "original": "{ if (typeof compile(pattern) === 'string') return null; // spec-core refuses here only what its compile refuses, so a pattern the // guard reads always has its alternatives read. const { alternatives } = globAlternatives(pattern) as { readonly alternatives: readonly GlobAlternative[] }; const roots = alternatives.filter((alternative) => alternative.rooted).length; if (roots === 0) return null; return roots === alternatives.length ? 'whole' : 'part'; }",
-   "replacement": "{}",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -699,42 +531,10 @@
   },
   {
    "file": "src/hooks.ts",
-   "mutator": "BooleanLiteral",
-   "original": "!isObject(value)",
-   "replacement": "isObject(value)",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/hooks.ts",
    "mutator": "ConditionalExpression",
    "original": "request.session !== null",
    "replacement": "true",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/hooks.ts",
-   "mutator": "EqualityOperator",
-   "original": "decision.verdict === 'allow'",
-   "replacement": "decision.verdict !== 'allow'",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/hooks.ts",
-   "mutator": "EqualityOperator",
-   "original": "denied.length > 0",
-   "replacement": "denied.length >= 0",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/hooks.ts",
-   "mutator": "ObjectLiteral",
-   "original": "{ said: `its tool ${tool} carries a patch, as Codex's apply_patch does`, adapter: ADAPTERS['Codex'] ?? null }",
-   "replacement": "{}",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -780,14 +580,6 @@
   {
    "file": "src/host.ts",
    "mutator": "StringLiteral",
-   "original": "'.COM'",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/host.ts",
-   "mutator": "StringLiteral",
    "original": "''",
    "replacement": "\"Stryker was here!\"",
    "kind": "unexplained",
@@ -811,26 +603,10 @@
   },
   {
    "file": "src/junit.ts",
-   "mutator": "BlockStatement",
-   "original": "{ const tag = list[i] as Tag; if (tag.name !== 'testcase' || tag.kind === 'close') continue; const name = tag.attributes['name'] ?? ''; const classname = tag.attributes['classname'] ?? ''; if (tag.kind === 'self') { cases.push({ name, classname, outcome: 'passed', message: '' }); continue; } let outcome: JUnitCase['outcome'] = 'passed'; const messages: string[] = []; let j = i + 1; for (; j < list.length; j += 1) { const inner = list[j] as Tag; if (inner.name === 'testcase' && inner.kind === 'close') break; if (inner.kind === 'close') continue; if (inner.name === 'failure' || inner.name === 'error') { outcome = inner.name === 'failure' ? 'failed' : outcome === 'failed' ? 'failed' : 'errored'; const message = inner.attributes['message']; if (message !== undefined && message !== '') messages.push(message); if (inner.kind === 'open') { const end = list.findIndex((candidate, k) => k > j && candidate.name === inner.name && candidate.kind === 'close'); if (end > j) { const body = innerText(xml, inner.end, (list[end] as Tag).start); if (body !== '') messages.push(body); } } } else if (inner.name === 'skipped' && outcome === 'passed') { outcome = 'skipped'; } } if (j >= list.length) return { ok: false, error: `test case \"${name}\" is never closed` }; cases.push({ name, classname, outcome, message: messages.join('\\n') }); i = j; }",
-   "replacement": "{}",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/junit.ts",
    "mutator": "ConditionalExpression",
    "original": "candidate.kind === 'close'",
    "replacement": "true",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/junit.ts",
-   "mutator": "ConditionalExpression",
-   "original": "close < xml.length",
-   "replacement": "false",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -884,26 +660,10 @@
   {
    "file": "src/junit.ts",
    "mutator": "EqualityOperator",
-   "original": "inner.kind === 'close'",
-   "replacement": "inner.kind !== 'close'",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/junit.ts",
-   "mutator": "EqualityOperator",
    "original": "k > j",
    "replacement": "k >= j",
    "kind": "unexplained",
    "count": 1
-  },
-  {
-   "file": "src/junit.ts",
-   "mutator": "EqualityOperator",
-   "original": "open < 0",
-   "replacement": "open >= 0",
-   "count": 1,
-   "kind": "clock"
   },
   {
    "file": "src/junit.ts",
@@ -1042,30 +802,6 @@
    "count": 2
   },
   {
-   "file": "src/manifests.ts",
-   "mutator": "StringLiteral",
-   "original": "'require'",
-   "replacement": "\"\"",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/manifests.ts",
-   "mutator": "StringLiteral",
-   "original": "\"'\"",
-   "replacement": "\"\"",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/manifests.ts",
-   "mutator": "Regex",
-   "original": "/^require\\s+(\\S+)\\s+(\\S+)/",
-   "replacement": "/^require\\s+(\\S)\\s+(\\S+)/",
-   "kind": "clock",
-   "count": 1
-  },
-  {
    "file": "src/plugin.ts",
    "mutator": "ArrayDeclaration",
    "original": "[]",
@@ -1080,14 +816,6 @@
    "replacement": "``",
    "kind": "unexplained",
    "count": 1
-  },
-  {
-   "file": "src/premises.ts",
-   "mutator": "ArrowFunction",
-   "original": "<T extends { readonly spec?: Spec | undefined }>(item: T, file: string): item is T & { readonly spec: Spec } => item.spec?.file.replace(/\\\\/g, '/') === file",
-   "replacement": "() => undefined",
-   "count": 1,
-   "kind": "clock"
   },
   {
    "file": "src/premises.ts",
@@ -1127,14 +855,6 @@
    "original": "i < raw.length",
    "replacement": "i <= raw.length",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/probe.ts",
-   "mutator": "EqualityOperator",
-   "original": "i === 0",
-   "replacement": "i !== 0",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -1283,14 +1003,6 @@
   },
   {
    "file": "src/round.ts",
-   "mutator": "BlockStatement",
-   "original": "{ // Read as text by `String`, where an encoding named it in a word a // mutant could empty and JSON.parse read the Buffer as text all the same. const request: EscalationRequest = JSON.parse(String(await readFile(join(directory, name)))); out.push(request); }",
-   "replacement": "{}",
-   "count": 1,
-   "kind": "clock"
-  },
-  {
-   "file": "src/round.ts",
    "mutator": "BooleanLiteral",
    "original": "false",
    "replacement": "true",
@@ -1351,14 +1063,6 @@
    "original": "line.state !== 'guards'",
    "replacement": "false",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/round.ts",
-   "mutator": "LogicalOperator",
-   "original": "change.from ?? change.path",
-   "replacement": "change.from && change.path",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -1439,14 +1143,6 @@
    "original": "lines[lines.length - 1]?.trim",
    "replacement": "lines[lines.length - 1].trim",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/rulings.ts",
-   "mutator": "Regex",
-   "original": "/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/",
-   "replacement": "/^(?:[0-9a-f]{40}|[0-9a-f]{64})/",
-   "kind": "clock",
    "count": 1
   },
   {
@@ -1764,14 +1460,6 @@
   {
    "file": "src/siblings.ts",
    "mutator": "BlockStatement",
-   "original": "{ execFile( program, [...rest, ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8', // Keeps a console window from opening on Windows; the sweep runs on // Linux, where the mutant is equivalent. windowsHide: true, timeout: ms, shell: false, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }, }, (error, stdout, stderr) => { if (stoppedAtLimit(error)) { reject(new SiblingError(`${name} did not answer within ${said}, and was stopped`)); return; } const failure = error as (Error & { code?: unknown; syscall?: unknown }) | null; // Of what reaches here, only the error of a process that was never // made names the system call that failed, `spawn` and the program: // ENOENT, and on Linux and macOS EACCES for a directory or a file // that may not be run. One that ran has its exit code, and one // stopped at its limit was answered above. if (failure !== null && typeof failure.syscall === 'string') { resolve(unstarted); return; } const code = failure === null ? 0 : typeof failure.code === 'number' ? failure.code : -1; resolve({ code, stdout, stderr }); }, ); }",
-   "replacement": "{}",
-   "kind": "clock",
-   "count": 1
-  },
-  {
-   "file": "src/siblings.ts",
-   "mutator": "BlockStatement",
    "original": "{ return undefined; }",
    "replacement": "{}",
    "kind": "unexplained",
@@ -1824,14 +1512,6 @@
    "replacement": "false",
    "kind": "unexplained",
    "count": 1
-  },
-  {
-   "file": "src/siblings.ts",
-   "mutator": "EqualityOperator",
-   "original": "failure !== null",
-   "replacement": "failure === null",
-   "count": 1,
-   "kind": "clock"
   },
   {
    "file": "src/siblings.ts",
@@ -2031,14 +1711,6 @@
    "original": "token.kind === 'option'",
    "replacement": "true",
    "kind": "unexplained",
-   "count": 1
-  },
-  {
-   "file": "src/workspace.ts",
-   "mutator": "StringLiteral",
-   "original": "'utf8'",
-   "replacement": "\"\"",
-   "kind": "clock",
    "count": 1
   }
  ]
