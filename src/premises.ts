@@ -45,7 +45,9 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
   // reads as a brief's, `fix/brief-list-order`, is no round's: it is read
   // as no round, which holds every premise to account, as it was. So is an
   // archived brief, whose round is closed and retires nothing: what the
-  // round's own branch reads once it has archived its brief.
+  // round's own branch reads once it has archived its brief. And so is a
+  // branch that names more than one brief: neither round's premise is
+  // retired by a run that cannot say which round it is.
   if (active.kind === 'unknown' && active.source !== 'branch') throw new UsageError(namesNoBrief(active));
   const round = active.kind === 'found' ? active.brief.file : null;
   if (live.length === 0) {

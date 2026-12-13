@@ -833,13 +833,24 @@ describe('doctor on a brief or a base that names nothing', () => {
 
   it('fails for a branch that names a brief no round can work under, which holds every write, and says it in the words the hook holds a write with', async () => {
     // It said the brief and exited as it would have, where the hook held every write (ADR-0004).
-    const named = repository({ [BRIEF_FILE]: brief(), 'briefs/archive/003_old.md': brief({ title: '003 - Old', status: 'archived' }) });
+    const named = repository({
+      [BRIEF_FILE]: brief(),
+      'briefs/archive/003_old.md': brief({ title: '003 - Old', status: 'archived' }),
+      'briefs/001-rotate-tokens_next.md': brief({ title: '001-rotate-tokens - Next' }),
+    });
     // Brief 003 was archived on main, before the branch: a closed round's
-    // branch used again, which closed-round.test.ts reads further.
+    // branch used again, which closed-round.test.ts reads further. A branch
+    // whose ids name 001 and 001-rotate-tokens names both, and neither is
+    // taken for it (ADR-0004, amended 2026-12-13).
     for (const [branch, line, mend] of [
       ['brief/999-nowhere', 'the branch names brief 999, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
       ['brief/003-old', 'the branch names brief 003, which is archived; a closed round writes nothing', 'The round is archived and ends when this branch merges: write on the branch of a live brief.'],
       ['fix/brief-list-order', 'the branch names brief list, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
+      [
+        'brief/001-rotate-tokens-fix',
+        'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one',
+        'Fix the brief or the branch before writing.',
+      ],
     ] as const) {
       named.git('checkout', '-q', '-B', branch, 'main');
       const result = await cli(['doctor'], named.root);
@@ -875,6 +886,22 @@ describe('doctor on a brief or a base that names nothing', () => {
       repo.git('checkout', '-q', 'main');
       expect((await cli(['doctor'], repo.root)).code, why).toBe(0);
     }
+  });
+
+  it('reads a branch as the longest id it carries that names a brief, and says the brief by that id', async () => {
+    // brief/001-rotate-tokens named 001 alone, which spec-brief does not list
+    // here, and every write was held (D10).
+    const longer = repository({ 'briefs/001-rotate_tokens.md': brief({ title: '001-rotate - Tokens' }) });
+    longer.git('checkout', '-q', '-b', 'brief/001-rotate-tokens');
+    const result = await cli(['doctor', '--format', 'json'], longer.root);
+    expect(result.code).toBe(0);
+    expect(parsed(result)).toMatchObject({ brief: '001-rotate', briefProblem: null });
+    expect(briefLine((await cli(['doctor'], longer.root)).stdout)).toBe('001-rotate');
+    // Archived, it is said by that id as well, and holds every write as any archived brief does.
+    const closed = repository({ 'briefs/archive/001-rotate_tokens.md': brief({ title: '001-rotate - Tokens', status: 'archived' }) });
+    closed.git('checkout', '-q', '-b', 'brief/001-rotate-tokens');
+    const archived = await cli(['doctor', '--format', 'json'], closed.root);
+    expect(parsed(archived)).toMatchObject({ brief: '001-rotate', briefProblem: 'the branch names brief 001-rotate, which is archived; a closed round writes nothing' });
   });
 
   it('says nothing of a brief that is one, by the id it was named with', async () => {

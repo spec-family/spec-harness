@@ -336,12 +336,17 @@ export function answerOf<T>(asked: PromiseSettledResult<T>): T {
   return asked.value;
 }
 
-/** The id the flag, the environment or the branch names, without asking spec-brief anything. */
+/**
+ * The id the flag, the environment or the branch names, without asking
+ * spec-brief anything. Of a branch's ids, which spec-brief alone can choose
+ * among, the shortest: the one id the branch named before 0.28.0, which a
+ * line that cannot ask spec-brief says as it said it.
+ */
 export function namedId(workspace: Workspace, options: Pick<Options, 'brief'>, env: CliIO['env']): string | null {
   if (options.brief !== undefined && options.brief.trim() !== '') return options.brief.trim();
   const environment = env['SPEC_BRIEF'];
   if (environment !== undefined && environment.trim() !== '') return environment.trim();
-  return briefIdFromBranch(workspace.config.branches, workspace.branch);
+  return briefIdFromBranch(workspace.config.branches, workspace.branch)[0] ?? null;
 }
 
 export async function activeBrief(workspace: Workspace, options: Pick<Options, 'brief'>, env: CliIO['env']): Promise<ActiveBrief> {
@@ -371,6 +376,16 @@ export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, 
 }
 
 /**
+ * What is said of a name that names more than one brief spec-brief knows,
+ * each id as the name spells it: why no write goes ahead under it, where
+ * reading it as the longer would be a guess (ADR-0004, amended 2026-12-13).
+ */
+function namesMoreThanOne(active: Extract<ActiveBrief, { kind: 'ambiguous' }>, argument: string): string {
+  const ids = `${active.ids.slice(0, -1).join(', ')} and ${active.ids.at(-1)!}`;
+  return `${namedBy(active.source, argument)} names more than one brief spec-brief knows, ${ids}, and a round works on one`;
+}
+
+/**
  * The brief a command acts on, or why there is none: a note when nothing names
  * one, which a command that needs a brief refuses with, or a problem when what
  * names one is wrong. `argument` is what the caller calls an argument that
@@ -393,6 +408,8 @@ export function describeActive(
         note: undefined,
         problem: `${namedBy(active.source, argument)} names brief ${active.brief.id}, which is archived; a closed round writes nothing`,
       };
+    case 'ambiguous':
+      return { brief: null, note: undefined, problem: namesMoreThanOne(active, argument) };
   }
 }
 

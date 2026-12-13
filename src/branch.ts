@@ -7,19 +7,44 @@
  * active, so no file can say it wrongly (ADR-0004).
  *
  * A template is a branch name with `{id}` where the id goes and `*` for any
- * run of characters other than `/`: `brief/{id}`, `*\/brief-{id}`. The id is
- * the longest run of letters and digits at that point, and must be followed
- * by the end of the name or a separator - so `brief/012-rotate-tokens` names
- * 012, and `brief/012x` names 012x, never 012.
+ * run of characters other than `/`: `brief/{id}`, `*\/brief-{id}`. A brief's
+ * id can hold hyphens, `rotate-tokens` or `BR-7`, and the topic after it is
+ * joined to it by one, so a branch names candidates, not one id:
+ * `brief/012-rotate-tokens` names 012, 012-rotate and 012-rotate-tokens, and
+ * the brief is the longest of them that spec-brief lists, two of them
+ * listed being no name at all (briefs.ts, findActive). Each is followed by a
+ * separator or the end of the name, so `brief/012x` names 012x, never 012
+ * (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
  */
 
 /**
- * An id where a template's prefix ends: the longest run of letters and
- * digits there, followed by the end of the name or a separator. Read from
- * the start of what follows the prefix, so that no bound on an index is
- * written to be one past the end, which no test could tell from its mutant.
+ * The run an id is read from, where a template's prefix ends: a letter or a
+ * digit, then letters, digits and hyphens. Read from the start of what
+ * follows the prefix, so that no bound on an index is written to be one past
+ * the end, which no test could tell from its mutant.
  */
-const ID = /^[A-Za-z0-9]+(?=[-_/.]|$)/;
+const RUN = /^[A-Za-z0-9][A-Za-z0-9-]*/;
+
+/**
+ * What follows a run that ends an id there: `_`, `/`, `.` or the end of the
+ * name. Any other character, as in `brief/012+x`, ends no id, as it ended
+ * none before candidates: what precedes it is no word of an id.
+ */
+const ENDS_AN_ID = /^(?:[_/.]|$)/;
+
+/**
+ * The ids that open `rest`: the run, cut before each of its hyphens, and
+ * whole where what follows ends an id. Shortest first, so the first is the
+ * one id a branch named before 0.28.0, the letters and digits before the
+ * first separator. `012--x` gives `012-` among them, as spec-core's
+ * conformance vector reads a run, and no brief spec-brief lists has that id.
+ */
+function idsAt(rest: string): string[] {
+  const run = RUN.exec(rest)?.[0];
+  if (run === undefined) return [];
+  const cut = [...run.matchAll(/-/g)].map((hyphen) => run.slice(0, hyphen.index));
+  return ENDS_AN_ID.test(rest.slice(run.length)) ? [...cut, run] : cut;
+}
 
 /**
  * The offsets in `name` at which a template prefix can end, in increasing
@@ -63,15 +88,27 @@ export function templateError(template: string): string | null {
   return null;
 }
 
-/** The brief id a branch name carries under one template, or `null`. */
-export function idFromBranch(template: string, name: string): string | null {
-  if (templateError(template) !== null) return null;
+/**
+ * The brief ids a branch name carries under one template: the ids at every
+ * place the template's prefix can end, each once, in the order of those
+ * places and shortest first at each, so the first is the one id the name
+ * carried before 0.28.0. A star before `{id}`, as in `*-{id}`, can end at
+ * more than one place, and every place counts: `x-12-y` gives 12, 12-y and
+ * y. Taking the first place that gives one would choose between two briefs
+ * the name could mean without saying so, where every place lets two that
+ * name briefs be refused (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+ *
+ * The cost is the ids of each place: a name of n characters has at most n
+ * places a star ends at, and each at most n ids, so a name read through a
+ * template with a star right before its id costs n² ids, of n characters at
+ * most each; a default template's prefix ends at one place.
+ */
+export function idFromBranch(template: string, name: string): string[] {
+  if (templateError(template) !== null) return [];
   const prefix = template.slice(0, -'{id}'.length);
-  for (const start of prefixEnds(prefix, name)) {
-    const id = ID.exec(name.slice(start));
-    if (id !== null) return id[0];
-  }
-  return null;
+  const ids = new Set<string>();
+  for (const start of prefixEnds(prefix, name)) for (const id of idsAt(name.slice(start))) ids.add(id);
+  return [...ids];
 }
 
 /** A ref that names a branch, which Azure Pipelines names a branch by. */
@@ -127,14 +164,19 @@ export function ciBranch(env: Readonly<Record<string, string | undefined>>): { r
   );
 }
 
-/** The first template that yields an id, in order; `null` for a head on no branch, which names no brief. */
-export function briefIdFromBranch(templates: readonly string[], name: string | null): string | null {
-  if (name === null) return null;
+/**
+ * The ids of the first template, in order, that yields any; none for a head
+ * on no branch, which names no brief. A later template is not read for a
+ * brief the first one's ids do not name: those ids are the name, and a name
+ * that names no brief is not passed over for the next (ADR-0004).
+ */
+export function briefIdFromBranch(templates: readonly string[], name: string | null): string[] {
+  if (name === null) return [];
   for (const template of templates) {
-    const id = idFromBranch(template, name);
-    if (id !== null) return id;
+    const ids = idFromBranch(template, name);
+    if (ids.length > 0) return ids;
   }
-  return null;
+  return [];
 }
 
 /**

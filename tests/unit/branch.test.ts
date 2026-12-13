@@ -15,32 +15,42 @@ describe('templates', () => {
   });
 
   it('reads nothing through a template it refuses', () => {
-    expect(idFromBranch('brief/{id}-x', 'brief/012-x')).toBeNull();
-    expect(idFromBranch('brief/', 'brief/012')).toBeNull();
+    expect(idFromBranch('brief/{id}-x', 'brief/012-x')).toEqual([]);
+    expect(idFromBranch('brief/', 'brief/012')).toEqual([]);
   });
 });
 
-describe('the id a branch carries', () => {
+describe('the ids a branch carries', () => {
   it.each([
-    ['brief/{id}', 'brief/012', '012'],
-    ['brief/{id}', 'brief/012-rotate-tokens', '012'],
-    ['brief/{id}', 'brief/012_rotate', '012'],
-    ['brief/{id}', 'brief/012.rotate', '012'],
-    ['brief/{id}', 'brief/012/rotate', '012'],
-    ['brief/{id}', 'brief/012x', '012x'],
-    ['brief/{id}', 'brief/AB12-x', 'AB12'],
-    ['brief-{id}', 'brief-7', '7'],
-    ['*/brief/{id}', 'nh/brief/012-x', '012'],
-    ['*/brief-{id}', 'feature/brief-9_y', '9'],
-  ])('%s reads %s as %s', (template, name, id) => {
-    expect(idFromBranch(template, name)).toBe(id);
+    ['brief/{id}', 'brief/012', ['012']],
+    ['brief/{id}', 'brief/012-rotate-tokens', ['012', '012-rotate', '012-rotate-tokens']],
+    ['brief/{id}', 'brief/012_rotate', ['012']],
+    ['brief/{id}', 'brief/012.rotate', ['012']],
+    ['brief/{id}', 'brief/012/rotate', ['012']],
+    ['brief/{id}', 'brief/012x', ['012x']],
+    ['brief/{id}', 'brief/AB12-x', ['AB12', 'AB12-x']],
+    ['brief/{id}', 'brief/rotate-tokens', ['rotate', 'rotate-tokens']],
+    ['brief/{id}', 'brief/rotate-tokens_fix-2', ['rotate', 'rotate-tokens']],
+    ['brief/{id}', 'brief/BR-7.x', ['BR', 'BR-7']],
+    // A run ended by a character that is no separator: its whole is no id, the ids before its hyphens are.
+    ['brief/{id}', 'brief/012-rotate-tokens+x', ['012', '012-rotate']],
+    // Two hyphens together, or one at the end, cut as every hyphen does.
+    ['brief/{id}', 'brief/012--x', ['012', '012-', '012--x']],
+    ['brief/{id}', 'brief/012-', ['012', '012-']],
+    ['brief-{id}', 'brief-7', ['7']],
+    ['*/brief/{id}', 'nh/brief/012-x', ['012', '012-x']],
+    ['*/brief-{id}', 'feature/brief-9_y', ['9']],
+  ])('%s reads %s as %j', (template, name, ids) => {
+    expect(idFromBranch(template, name)).toEqual(ids);
   });
 
   it.each([
     // A character that is neither part of an id nor a separator ends no id.
     ['brief/{id}', 'brief/012+x'],
     ['brief/{id}', 'brief/'],
+    // An id opens with a letter or a digit, so a hyphen there opens none, however many words follow.
     ['brief/{id}', 'brief/-x'],
+    ['brief/{id}', 'brief/-x-y'],
     // Templates are anchored at the start of the name.
     ['brief/{id}', 'feature/brief/012'],
     ['brief/{id}', 'xbrief/012'],
@@ -49,24 +59,32 @@ describe('the id a branch carries', () => {
     ['*/brief-{id}', 'brief-7'],
     ['brief-{id}', 'main'],
   ])('%s reads no id from %s', (template, name) => {
-    expect(idFromBranch(template, name)).toBeNull();
+    expect(idFromBranch(template, name)).toEqual([]);
   });
 
   it('lets a star match nothing', () => {
-    expect(idFromBranch('x*y/{id}', 'xy/5')).toBe('5');
+    expect(idFromBranch('x*y/{id}', 'xy/5')).toEqual(['5']);
     // A star continues what came before it; it cannot start where that failed.
-    expect(idFromBranch('x*/{id}', 'ab/5')).toBeNull();
-    expect(idFromBranch('*/brief-{id}', '/brief-7')).toBe('7');
+    expect(idFromBranch('x*/{id}', 'ab/5')).toEqual([]);
+    expect(idFromBranch('*/brief-{id}', '/brief-7')).toEqual(['7']);
   });
 
-  it('takes the leftmost reading that ends at a separator, skipping one that does not', () => {
-    expect(idFromBranch('*-{id}', 'x-12-y')).toBe('12');
-    expect(idFromBranch('*-{id}', 'a-b+c-d')).toBe('d');
+  it('reads every place a star can end at, in their order, skipping one that ends no id', () => {
+    // `*-{id}` ends after each hyphen. Taking the first place that gave an
+    // id would choose between two briefs without saying so; every place
+    // gives its ids, so that two of them that name briefs are refused
+    // (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+    expect(idFromBranch('*-{id}', 'x-12-y')).toEqual(['12', '12-y', 'y']);
+    expect(idFromBranch('*-{id}', 'fix-012-rotate-tokens')).toEqual(['012', '012-rotate', '012-rotate-tokens', 'rotate', 'rotate-tokens', 'tokens']);
+    expect(idFromBranch('*-{id}', 'a-b+c-d')).toEqual(['d']);
+    // Each id once, at the first place that gives it.
+    expect(idFromBranch('*-{id}', 'a-a-a')).toEqual(['a', 'a-a']);
+    expect(idFromBranch('brief*{id}', 'brief012')).toEqual(['012', '12', '2']);
   });
 
   it('stops a star at the first slash but lets it end there', () => {
-    expect(idFromBranch('*/{id}', 'team/42')).toBe('42');
-    expect(idFromBranch('*{id}', 'team/42')).toBe('team');
+    expect(idFromBranch('*/{id}', 'team/42')).toEqual(['42']);
+    expect(idFromBranch('*{id}', 'team/42')).toEqual(['team', 'eam', 'am', 'm']);
   });
 
   it('never goes exponential: many stars against a long name finish at once', () => {
@@ -75,27 +93,39 @@ describe('the id a branch carries', () => {
     const template = `${'*a'.repeat(25)}/{id}`;
     const long = 'a'.repeat(3000);
     const started = performance.now();
-    expect(idFromBranch(template, long)).toBeNull();
-    expect(idFromBranch(template, `${long}/42`)).toBe('42');
-    expect(idFromBranch(template, `${long}b/42`)).toBeNull();
+    expect(idFromBranch(template, long)).toEqual([]);
+    expect(idFromBranch(template, `${long}/42`)).toEqual(['42']);
+    expect(idFromBranch(template, `${long}b/42`)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
-  it('asks the templates in order and answers the first that reads an id', () => {
+  it('reads a long name through a star before {id} at every place, at a cost of ids, not of an exponent', () => {
+    // A name's part between slashes is a file name in a repository that
+    // keeps a branch as one, at most 255 characters on most file systems.
+    const words = 'a-'.repeat(127).concat('a');
+    const started = performance.now();
+    const ids = idFromBranch('*-{id}', words);
+    expect(ids).toHaveLength(127);
+    expect(ids.at(-1)).toBe(words.slice(2));
+    expect(idFromBranch('*{id}', words)).toHaveLength(128);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('asks the templates in order and answers the ids of the first that reads any', () => {
     const templates = ['brief/{id}', '*/brief/{id}'];
-    expect(briefIdFromBranch(templates, 'brief/3-x')).toBe('3');
-    expect(briefIdFromBranch(templates, 'nh/brief/4-x')).toBe('4');
-    expect(briefIdFromBranch(['*-{id}', 'brief-{id}'], 'brief-5')).toBe('5');
-    expect(briefIdFromBranch(['brief-{id}', '*-{id}'], 'x-brief-5')).toBe('brief');
-    expect(briefIdFromBranch(templates, 'main')).toBeNull();
-    expect(briefIdFromBranch([], 'brief/3')).toBeNull();
+    expect(briefIdFromBranch(templates, 'brief/3-x')).toEqual(['3', '3-x']);
+    expect(briefIdFromBranch(templates, 'nh/brief/4-x')).toEqual(['4', '4-x']);
+    expect(briefIdFromBranch(['*-{id}', 'brief-{id}'], 'brief-5')).toEqual(['5']);
+    expect(briefIdFromBranch(['brief-{id}', '*-{id}'], 'x-brief-5')).toEqual(['brief', 'brief-5', '5']);
+    expect(briefIdFromBranch(templates, 'main')).toEqual([]);
+    expect(briefIdFromBranch([], 'brief/3')).toEqual([]);
     // A detached head with no CI branch: no name, so no brief, whatever the templates.
-    expect(briefIdFromBranch(['{id}'], null)).toBeNull();
+    expect(briefIdFromBranch(['{id}'], null)).toEqual([]);
   });
 
   it('reads no id from a name that is empty, under any template, and does not stop on it', () => {
-    for (const template of ['{id}', 'brief/{id}', '*/brief-{id}', '*{id}']) expect(idFromBranch(template, ''), template).toBeNull();
-    expect(briefIdFromBranch(['brief/{id}', '{id}'], '')).toBeNull();
+    for (const template of ['{id}', 'brief/{id}', '*/brief-{id}', '*{id}']) expect(idFromBranch(template, ''), template).toEqual([]);
+    expect(briefIdFromBranch(['brief/{id}', '{id}'], '')).toEqual([]);
   });
 });
 
@@ -103,10 +133,17 @@ describe('the id a branch carries', () => {
  * The reading this module had until 2026-11-08, as it was, but for its
  * comments: a table of booleans one place past the end of the name, and
  * bounds no test could tell from their mutants, of which a sweep read some
- * as timeouts and some as survivors. The reading now is held to it here.
+ * as timeouts and some as survivors. It read one id, as every release did
+ * up to 0.27.0, and the first id read now is held to it here.
  */
 function previousIdFromBranch(template: string, name: string): string | null {
-  if (templateError(template) !== null) return null;
+  const start = previousPrefixEnds(template, name).find((at) => previousIdAt(name, at) !== null);
+  return start === undefined ? null : previousIdAt(name, start);
+}
+
+/** The places a template's prefix ends at, as the table one place past the end read them; none for a template refused. */
+function previousPrefixEnds(template: string, name: string): number[] {
+  if (templateError(template) !== null) return [];
   const prefix = template.slice(0, -'{id}'.length);
   let reach: boolean[] = new Array<boolean>(name.length + 1).fill(false);
   reach[0] = true;
@@ -128,14 +165,35 @@ function previousIdFromBranch(template: string, name: string): string | null {
   reach.forEach((ok, j) => {
     if (ok) ends.push(j);
   });
-  for (const start of ends) {
-    let end = start;
-    while (end < name.length && /^[A-Za-z0-9]$/.test(name.charAt(end))) end += 1;
-    if (end === start) continue;
-    if (end < name.length && !['-', '_', '/', '.'].includes(name.charAt(end))) continue;
-    return name.slice(start, end);
+  return ends;
+}
+
+/** The one id 0.27.0 read where a prefix ended: letters and digits, followed by a separator or the end. */
+function previousIdAt(name: string, start: number): string | null {
+  let end = start;
+  while (end < name.length && /^[A-Za-z0-9]$/.test(name.charAt(end))) end += 1;
+  if (end === start) return null;
+  if (end < name.length && !['-', '_', '/', '.'].includes(name.charAt(end))) return null;
+  return name.slice(start, end);
+}
+
+/**
+ * The ids as the design writes them, character by character: at each place
+ * the prefix ends, each run of letters, digits and hyphens that opens with a
+ * letter or a digit and is followed by a separator or the end of the name;
+ * each id once, in the order of the places and shortest first.
+ */
+function everyId(template: string, name: string): string[] {
+  const ids: string[] = [];
+  for (const start of previousPrefixEnds(template, name)) {
+    if (!/^[A-Za-z0-9]$/.test(name.charAt(start))) continue;
+    for (let end = start + 1; end <= name.length; end += 1) {
+      const character = name.charAt(end);
+      if ((end === name.length || ['-', '_', '/', '.'].includes(character)) && !ids.includes(name.slice(start, end))) ids.push(name.slice(start, end));
+      if (!/^[A-Za-z0-9-]$/.test(character)) break;
+    }
   }
-  return null;
+  return ids;
 }
 
 /** Every string of `alphabet` up to `longest` characters, the empty one first. */
@@ -150,18 +208,33 @@ function strings(alphabet: readonly string[], longest: number): string[] {
 }
 
 describe('the reading as it was', () => {
-  it('reads every short name under every short template as the table one place past the end did', () => {
+  it('reads every id of every short name under every short template as the design writes them, the first the one id the table one place past the end read', () => {
     // A star, a slash, a separator and a letter in templates; in names, that
     // letter, a digit, which no template has, a slash, a separator and a
     // character that ends no id.
     const templates = strings(['*', '/', '-', 'a'], 3).map((prefix) => `${prefix}{id}`);
     const names = strings(['a', '1', '/', '-', '+'], 4);
-    const differing = templates.flatMap((template) =>
-      names.filter((name) => idFromBranch(template, name) !== previousIdFromBranch(template, name)).map((name) => `${template} ${name}`),
-    );
+    const differing: string[] = [];
+    let several = 0;
+    let elsewhere = 0;
+    for (const template of templates) {
+      for (const name of names) {
+        const ids = idFromBranch(template, name);
+        // The first is the one id 0.27.0 read, so a branch that named a
+        // brief names it still, unless a longer id it carries names
+        // another, which is refused (briefs.ts, findActive).
+        if ((ids[0] ?? null) !== previousIdFromBranch(template, name)) differing.push(`${template} ${name} first`);
+        if (JSON.stringify(ids) !== JSON.stringify(everyId(template, name))) differing.push(`${template} ${name} every`);
+        if (ids.length > 1) several += 1;
+        // An id that does not extend the first is another place's.
+        if (ids.some((id) => !id.startsWith(ids[0]!))) elsewhere += 1;
+      }
+    }
     expect(differing).toEqual([]);
-    // What the two are held to is not nothing: an id is read under some.
-    expect(templates.filter((template) => names.some((name) => idFromBranch(template, name) !== null)).length).toBeGreaterThan(templates.length / 2);
+    // What the readings are held to is not nothing: more than one id is
+    // read from some names, and from more than one place from others.
+    expect(several).toBeGreaterThan(1000);
+    expect(elsewhere).toBeGreaterThan(500);
   });
 });
 
