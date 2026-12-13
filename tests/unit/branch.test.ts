@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { briefIdFromBranch, ciBranch, idFromBranch, sameId, templateError } from '../../src/branch.js';
+import { findActive } from '../../src/briefs.js';
+import { DEFAULT_CONFIG } from '../../src/config.js';
+import { parseRecordName } from '../../src/vendor/spec-core/records/index.js';
+import { RECORD_VECTOR } from '../../src/vendor/spec-core/records/vector.js';
+import { row } from './helpers.js';
 
 describe('templates', () => {
   it('accepts a template with {id} once, at its end', () => {
@@ -235,6 +240,114 @@ describe('the reading as it was', () => {
     // read from some names, and from more than one place from others.
     expect(several).toBeGreaterThan(1000);
     expect(elsewhere).toBeGreaterThan(500);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* spec-core's conformance vector                                             */
+/* -------------------------------------------------------------------------- */
+
+type Disagreement = { readonly table: string; readonly key: string; readonly aspect: string };
+
+/**
+ * Each disagreement once, in one order, so that neither the order the
+ * harness meets them in nor the order the vector lists them in is a
+ * contract.
+ */
+const sorted = (found: readonly Disagreement[]): Disagreement[] =>
+  [...new Map(found.map((d) => [JSON.stringify(d), d])).entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, d]) => d);
+
+describe("spec-core's conformance vector", () => {
+  it('reads the ids of each branch it lists as spec-core does, apart from the exceptions it lists for spec-harness', () => {
+    // The vector's branches are read under `brief/{id}`, and the harness
+    // reads them under its default templates, of which that is the first.
+    // Neither comparison has an aspect in the vector, so a disagreement on
+    // either is the harness's own, and excused by no exception it lists.
+    expect(DEFAULT_CONFIG.branches[0]).toBe('brief/{id}');
+    const disagree: Disagreement[] = [];
+    for (const { branch, candidates } of RECORD_VECTOR.branch) {
+      if (JSON.stringify(idFromBranch('brief/{id}', branch)) !== JSON.stringify(candidates)) disagree.push({ table: 'branch', key: branch, aspect: 'candidates' });
+      if (JSON.stringify(briefIdFromBranch(DEFAULT_CONFIG.branches, branch)) !== JSON.stringify(candidates)) disagree.push({ table: 'branch', key: branch, aspect: 'default-templates' });
+    }
+    const listed = RECORD_VECTOR.exception.filter((e) => e.tool === 'spec-harness').map(({ table, key, aspect }) => ({ table, key, aspect }));
+    expect(sorted(disagree)).toEqual(sorted(listed));
+    // The table is read, not passed over: it holds a slug's branch and one that names nothing.
+    expect(RECORD_VECTOR.branch.map((each) => each.branch)).toEqual(expect.arrayContaining(['brief/rotate-tokens', 'main']));
+  });
+
+  it("finds the brief each of the vector's branches names by its longest id, and refuses two", () => {
+    for (const { branch, candidates } of RECORD_VECTOR.branch.filter((each) => each.candidates.length > 0)) {
+      const longest = candidates.at(-1)!;
+      const only = row({ id: longest });
+      expect(findActive([only], { branch: idFromBranch('brief/{id}', branch) }), branch).toEqual({ kind: 'found', brief: only, source: 'branch' });
+      if (candidates.length > 1) {
+        const shorter = row({ id: candidates[0]! });
+        expect(findActive([shorter, only], { branch: idFromBranch('brief/{id}', branch) }), branch).toEqual({ kind: 'ambiguous', ids: [candidates[0], longest], source: 'branch' });
+      }
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Where a branch names a record, and where it does not                       */
+/* -------------------------------------------------------------------------- */
+
+/** A seeded generator, so that a failure names the seed that made it. */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A record's name, a slug or a dated one, as spec-core's grammar has it. */
+function recordName(next: () => number): string {
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  const tail = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const word = (first: string): string =>
+    first.charAt(Math.floor(next() * first.length)) +
+    Array.from({ length: Math.floor(next() * 5) }, () => tail.charAt(Math.floor(next() * tail.length))).join('');
+  const words = Array.from({ length: 2 + Math.floor(next() * 3) }, (_, at) => word(at === 0 ? letters : tail));
+  return next() < 0.25 ? `2026-12-13-${word(letters)}` : words.join('-');
+}
+
+describe('a record name in a branch', () => {
+  it('is an id where a template puts the id, followed by a topic, a separator or the end, and the longest there but for the topic', () => {
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const name = recordName(random(seed));
+      expect(parseRecordName(name), `${seed} ${name}`).not.toBeNull();
+      for (const branch of [`brief/${name}`, `brief/${name}_x`, `brief/${name}/part-2`, `brief/${name}.x`, `nh/brief/${name}`, `brief-${name}`, `nh/brief-${name}`]) {
+        const ids = briefIdFromBranch(DEFAULT_CONFIG.branches, branch);
+        expect(ids.at(-1), `${seed} ${branch}`).toBe(name);
+      }
+      // A topic after it gives longer ids, and the name stays one of them.
+      expect(briefIdFromBranch(DEFAULT_CONFIG.branches, `brief/${name}-fix-2`), `${seed} ${name}`).toContain(name);
+    }
+  });
+
+  it('is no id anywhere else in the name', () => {
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const name = recordName(random(seed));
+      const elsewhere = [
+        name,
+        `feature/${name}`,
+        `brief/x_${name}`,
+        `brief/x.${name}`,
+        `brief/x/${name}`,
+        `brief/x-${name}`,
+        `brief/0${name}`,
+        `xbrief/${name}`,
+        `brief//${name}`,
+        `a/b/brief-${name}`,
+        // A character that is no separator after it, as before.
+        `brief/${name}+x`,
+      ];
+      for (const branch of elsewhere) expect(briefIdFromBranch(DEFAULT_CONFIG.branches, branch), `${seed} ${branch}`).not.toContain(name);
+    }
   });
 });
 
