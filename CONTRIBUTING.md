@@ -10,7 +10,7 @@ npm test          # vitest: the unit suite and the integration suite
 ```
 
 Node 22 or later. There are no runtime dependencies. The working agreements
-and the module layout are in [`CLAUDE.md`](CLAUDE.md); the decisions and what
+and the module layout are in [`AGENTS.md`](AGENTS.md); the decisions and what
 they cost are in [`docs/adr/`](docs/adr/README.md). Mutation testing runs in
 GitHub Actions, not on a workstation: a pull request runs the mutants of the
 lines it changes (below), and every mutant runs weekly, before each release
