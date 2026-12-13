@@ -63,10 +63,15 @@ Where a run ends at a character that is no separator, as in
 - **Its hyphen cuts alone**, as 0.27.0 read its one id up to the first
   separator. With briefs 001 and `001-rotate-tokens` both listed, the round
   runs as 001, and nothing says so: D10 again, behind a `+`.
-- **Its whole as well, always.** That branch is refused, and so is
-  `brief/012+x` read as 012, where 0.27.0 read no id.
 - **Its whole as well, where it holds a hyphen.** That branch is refused,
-  and a run of one word reads as 0.27.0 read it.
+  and a run of one word reads as 0.27.0 read it: `brief/001+fix` names no
+  brief, and every write goes ahead unchecked, and under `*-{id}`,
+  `fix-001+x-rotate-tokens` gives no id at its first place, so
+  `rotate-tokens` is taken alone where 001 is listed beside it.
+- **Its whole as well, always**, as `_` ends it. That branch is refused,
+  `brief/001+fix` is 001, and `fix-001+x-rotate-tokens` carries 001 and is
+  refused; `brief/012+x` is 012, where 0.27.0 read no id. It only adds
+  candidates.
 
 ## Decision
 
@@ -94,22 +99,26 @@ as recommended". By them, spec-harness reads a branch by candidates:
 
 The design left four questions open, so Norman's answer did not settle
 them. They are the choices of this change's author, which the round's
-Manager reviewed and accepted, with (b) changed by that review:
+Manager reviewed and accepted, but for (b), which the Manager decided:
 
 - **(a) Every place a star ends counts.** The ids of each place are joined,
-  each once, in the order of the places, so the first is still the one id
-  0.27.0 read. The design left this open (its todo 10); every place is
-  taken because it fails closed: two briefs the name could mean are
-  refused, rather than the first place's taken without a word.
-- **(b) A run of two words or more is whole whatever follows it.**
-  `brief/001-rotate-tokens+fix` carries `001-rotate-tokens` beside 001, and
-  with both listed it is refused, as `brief/001-rotate-tokens-fix` is. The
-  author's first answer read the whole only where `_`, `/`, `.` or the end
-  followed it, and the review found the round running as 001 there. A run
-  of one word is an id only where one of those follows it: `brief/012+x`
-  names nothing, as in 0.27.0, so that a corpus of numbered briefs reads
-  every branch as it did, where a word of digits gained would be a number
-  such a corpus lists.
+  each once, in the order of the places, so the first a place gives is
+  the one id 0.27.0 read there, where it read one. The design left this
+  open (its todo 10); every place is taken because it fails closed: two
+  briefs the name could mean are refused, rather than the first place's
+  taken without a word.
+- **(b) A run is whole whatever follows it.** Any character that is
+  neither a letter, a digit nor a hyphen ends the run as `_` does, whether
+  the run is one word or several: `brief/001-rotate-tokens+fix` carries
+  `001-rotate-tokens` beside 001, and with both listed it is refused, as
+  `brief/001-rotate-tokens-fix` is; `brief/001+fix` is 001. The author
+  first read the whole only where `_`, `/`, `.` or the end followed it,
+  as 0.27.0 read its one id, and the review found the round running as
+  001 there. The author's second answer read it whole where it held a
+  hyphen, which left the two gaps the Options name. The Manager decided
+  the rule here: it only adds candidates, so under one template it turns
+  no brief into one, and one into a refusal, but never one brief into
+  another.
 - **(c) One number is one brief.** Ids that are one number written with
   more or fewer zeros, 012 and 12, which `*{id}` reads from `brief012`,
   name one brief and are not refused as two.
@@ -120,8 +129,8 @@ Manager reviewed and accepted, with (b) changed by that review:
 
 ## Consequences
 
-- A minor. A branch that read one brief reads the same one, unless a
-  longer id it carries names another brief, which is refused. spec-brief's
+- A minor. A branch that read one brief through a template reads the same
+  one, unless another id it carries names another brief, which is refused. spec-brief's
   `id-prefix` lint keeps a corpus it makes from holding such a pair, and
   spec-harness ships before spec-brief, so no slug brief exists while a
   released harness still reads `rotate` for `rotate-tokens`. A corpus
@@ -136,9 +145,18 @@ Manager reviewed and accepted, with (b) changed by that review:
   the first place's. No default template has such a star: each of
   `brief/{id}`, `brief-{id}`, `*/brief/{id}` and `*/brief-{id}` ends its
   prefix at one place.
+- A word that a character that is no separator ends is an id:
+  `brief/012+x` names 012, and `brief/999+fix` names 999, where 0.27.0
+  read no id and every write went ahead. The round's writes are checked
+  against brief 012, or held where spec-brief does not list the brief.
+- Templates are still read in order, and the first that gives an id is
+  read, so a name two of them read can be read by an earlier one now:
+  `brief-1+y/brief-5` is brief 1 under `brief-{id}`, as `brief-1_y/brief-5`
+  was, where 0.27.0 passed it over for `*/brief-{id}` and read 5. This is
+  the one way a branch can name another brief than 0.27.0 read.
 - Under the default templates, a corpus of numbered briefs reads every
-  branch as 0.27.0 did: a branch's first id is the one 0.27.0 read, and
-  every other holds a hyphen, which no number does.
+  other branch as 0.27.0 did: a branch's first id is the one 0.27.0 read,
+  and every other holds a hyphen, which no number does.
 - The programmatic API changes shape: `idFromBranch` and
   `briefIdFromBranch` return lists, `findActive` takes the list as
   `branch`, and `ActiveBrief` has the kind `ambiguous`. `doctor`'s JSON
@@ -168,8 +186,8 @@ Manager reviewed and accepted, with (b) changed by that review:
   `briefIdFromBranch` under the default templates, and fails on a
   disagreement the vector does not list for spec-harness. It lists none,
   and none is met. The same file holds every id of every short name under
-  every short template to a reading written character by character, the
-  first of them to 0.27.0's, places generated record names where a
+  every short template to a reading written character by character, and
+  to holding the one id 0.27.0 read, places generated record names where a
   template puts the id and where it does not, and times the long name
   above against 2,000 briefs.
 
