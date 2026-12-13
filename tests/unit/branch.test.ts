@@ -37,8 +37,12 @@ describe('the ids a branch carries', () => {
     ['brief/{id}', 'brief/rotate-tokens', ['rotate', 'rotate-tokens']],
     ['brief/{id}', 'brief/rotate-tokens_fix-2', ['rotate', 'rotate-tokens']],
     ['brief/{id}', 'brief/BR-7.x', ['BR', 'BR-7']],
-    // A run ended by a character that is no separator: its whole is no id, the ids before its hyphens are.
-    ['brief/{id}', 'brief/012-rotate-tokens+x', ['012', '012-rotate']],
+    // A run of two words or more ended by a character that is no separator
+    // is whole there too, so that its longest id is never passed over for a
+    // shorter one (D10).
+    ['brief/{id}', 'brief/012-rotate-tokens+x', ['012', '012-rotate', '012-rotate-tokens']],
+    ['brief/{id}', 'brief/rotate-tokens(wip)', ['rotate', 'rotate-tokens']],
+    ['brief/{id}', 'brief/BR-7#2', ['BR', 'BR-7']],
     // Two hyphens together, or one at the end, cut as every hyphen does.
     ['brief/{id}', 'brief/012--x', ['012', '012-', '012--x']],
     ['brief/{id}', 'brief/012-', ['012', '012-']],
@@ -50,8 +54,10 @@ describe('the ids a branch carries', () => {
   });
 
   it.each([
-    // A character that is neither part of an id nor a separator ends no id.
+    // A run of one word that a character neither in an id nor a separator
+    // ends is no id, as before 0.28.0: a numbered corpus reads it as it did.
     ['brief/{id}', 'brief/012+x'],
+    ['brief/{id}', 'brief/rotate(wip)'],
     ['brief/{id}', 'brief/'],
     // An id opens with a letter or a digit, so a hyphen there opens none, however many words follow.
     ['brief/{id}', 'brief/-x'],
@@ -82,6 +88,7 @@ describe('the ids a branch carries', () => {
     expect(idFromBranch('*-{id}', 'x-12-y')).toEqual(['12', '12-y', 'y']);
     expect(idFromBranch('*-{id}', 'fix-012-rotate-tokens')).toEqual(['012', '012-rotate', '012-rotate-tokens', 'rotate', 'rotate-tokens', 'tokens']);
     expect(idFromBranch('*-{id}', 'a-b+c-d')).toEqual(['d']);
+    expect(idFromBranch('*-{id}', 'a-b-c+d')).toEqual(['b', 'b-c']);
     // Each id once, at the first place that gives it.
     expect(idFromBranch('*-{id}', 'a-a-a')).toEqual(['a', 'a-a']);
     expect(idFromBranch('brief*{id}', 'brief012')).toEqual(['012', '12', '2']);
@@ -114,6 +121,35 @@ describe('the ids a branch carries', () => {
     expect(ids.at(-1)).toBe(words.slice(2));
     expect(idFromBranch('*{id}', words)).toHaveLength(128);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('reads a long name through a star before {id} of distinct words, against many briefs, well inside the minute a hook is given', () => {
+    // HEAD can name an unborn branch of any length, and CI names a branch
+    // by a variable. `fix-` and 800 words, 3,167 characters, give 320,400
+    // ids at 800 places, which compared with each of 2,000 briefs took 48
+    // seconds of the 60 Claude Code gives a hook, past which a write goes
+    // ahead; each is looked up once now (briefs.ts, findActive).
+    const words = Array.from({ length: 800 }, (_, at) => `a${at.toString(36)}`);
+    const name = `fix-${words.join('-')}`;
+    expect(name).toHaveLength(3167);
+    const briefs = [...Array.from({ length: 1998 }, (_, at) => row({ id: String(at + 1).padStart(4, '0') })), row({ id: 'a0-a1' }), row({ id: words.at(-1)! })];
+    const started = performance.now();
+    const ids = briefIdFromBranch(['*-{id}'], name);
+    expect(ids).toHaveLength(320_400);
+    expect(findActive(briefs, { branch: ids })).toEqual({ kind: 'ambiguous', ids: ['a0-a1', words.at(-1)], source: 'branch' });
+    expect(findActive(briefs.slice(0, 1998), { branch: ids })).toEqual({ kind: 'unknown', id: 'a0', source: 'branch' });
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it('refuses a branch whose topic a character that is no separator joins on, as it refuses one a hyphen joins, and reads a numbered one as before', () => {
+    const tokens = row({ id: '001-rotate-tokens' });
+    const pair = [row({ id: '001' }), tokens];
+    for (const branch of ['brief/001-rotate-tokens+fix', 'brief/001-rotate-tokens(wip)', 'brief/001-rotate-tokens-fix']) {
+      expect(findActive(pair, { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, branch) }), branch).toEqual({ kind: 'ambiguous', ids: ['001', '001-rotate-tokens'], source: 'branch' });
+      expect(findActive([tokens], { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, branch) }), branch).toEqual({ kind: 'found', brief: tokens, source: 'branch' });
+    }
+    // A word of digits gained would be a number a numbered corpus lists.
+    expect(findActive([row({ id: '012' })], { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, 'brief/012+x') }).kind).toBe('none');
   });
 
   it('asks the templates in order and answers the ids of the first that reads any', () => {
@@ -185,8 +221,9 @@ function previousIdAt(name: string, start: number): string | null {
 /**
  * The ids as the design writes them, character by character: at each place
  * the prefix ends, each run of letters, digits and hyphens that opens with a
- * letter or a digit and is followed by a separator or the end of the name;
- * each id once, in the order of the places and shortest first.
+ * letter or a digit and is followed by a separator or the end of the name,
+ * or by any other character where the run holds a hyphen; each id once, in
+ * the order of the places and shortest first.
  */
 function everyId(template: string, name: string): string[] {
   const ids: string[] = [];
@@ -194,7 +231,8 @@ function everyId(template: string, name: string): string[] {
     if (!/^[A-Za-z0-9]$/.test(name.charAt(start))) continue;
     for (let end = start + 1; end <= name.length; end += 1) {
       const character = name.charAt(end);
-      if ((end === name.length || ['-', '_', '/', '.'].includes(character)) && !ids.includes(name.slice(start, end))) ids.push(name.slice(start, end));
+      const ends = end === name.length || ['-', '_', '/', '.'].includes(character) || (!/^[A-Za-z0-9-]$/.test(character) && name.slice(start, end).includes('-'));
+      if (ends && !ids.includes(name.slice(start, end))) ids.push(name.slice(start, end));
       if (!/^[A-Za-z0-9-]$/.test(character)) break;
     }
   }
@@ -320,7 +358,9 @@ describe('a record name in a branch', () => {
     for (let seed = 1; seed <= 200; seed += 1) {
       const name = recordName(random(seed));
       expect(parseRecordName(name), `${seed} ${name}`).not.toBeNull();
-      for (const branch of [`brief/${name}`, `brief/${name}_x`, `brief/${name}/part-2`, `brief/${name}.x`, `nh/brief/${name}`, `brief-${name}`, `nh/brief-${name}`]) {
+      // Each holds a hyphen, so a character that is no separator after it
+      // ends it as one does.
+      for (const branch of [`brief/${name}`, `brief/${name}_x`, `brief/${name}/part-2`, `brief/${name}.x`, `brief/${name}+x`, `nh/brief/${name}`, `brief-${name}`, `nh/brief-${name}`]) {
         const ids = briefIdFromBranch(DEFAULT_CONFIG.branches, branch);
         expect(ids.at(-1), `${seed} ${branch}`).toBe(name);
       }
@@ -343,8 +383,6 @@ describe('a record name in a branch', () => {
         `xbrief/${name}`,
         `brief//${name}`,
         `a/b/brief-${name}`,
-        // A character that is no separator after it, as before.
-        `brief/${name}+x`,
       ];
       for (const branch of elsewhere) expect(briefIdFromBranch(DEFAULT_CONFIG.branches, branch), `${seed} ${branch}`).not.toContain(name);
     }

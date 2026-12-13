@@ -841,13 +841,19 @@ describe('doctor on a brief or a base that names nothing', () => {
     // Brief 003 was archived on main, before the branch: a closed round's
     // branch used again, which closed-round.test.ts reads further. A branch
     // whose ids name 001 and 001-rotate-tokens names both, and neither is
-    // taken for it (ADR-0004, amended 2026-12-13).
+    // taken for it (ADR-0004, amended 2026-12-13), whatever joins its topic
+    // on: `+fix` let the round run as 001.
     for (const [branch, line, mend] of [
       ['brief/999-nowhere', 'the branch names brief 999, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
       ['brief/003-old', 'the branch names brief 003, which is archived; a closed round writes nothing', 'The round is archived and ends when this branch merges: write on the branch of a live brief.'],
       ['fix/brief-list-order', 'the branch names brief list, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
       [
         'brief/001-rotate-tokens-fix',
+        'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one',
+        'Fix the brief or the branch before writing.',
+      ],
+      [
+        'brief/001-rotate-tokens+fix',
         'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one',
         'Fix the brief or the branch before writing.',
       ],
@@ -861,6 +867,11 @@ describe('doctor on a brief or a base that names nothing', () => {
       // The flag is the question doctor was asked, and names the brief in the branch's place.
       expect((await cli(['doctor', '--brief', '1'], named.root)).code, branch).toBe(0);
     }
+    // doctor's JSON says the shortest id beside the problem, the one id the branch named before.
+    named.git('checkout', '-q', '-B', 'brief/001-rotate-tokens+fix', 'main');
+    const json = await cli(['doctor', '--format', 'json'], named.root);
+    expect(json.code).toBe(1);
+    expect(parsed(json)).toMatchObject({ brief: '001', briefProblem: 'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one' });
     named.git('checkout', '-q', '-B', 'brief/001-rotate', 'main');
     expect(await cli(['doctor'], named.root)).toMatchObject({ code: 0, stderr: '' });
   });

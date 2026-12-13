@@ -12,9 +12,9 @@
  * joined to it by one, so a branch names candidates, not one id:
  * `brief/012-rotate-tokens` names 012, 012-rotate and 012-rotate-tokens, and
  * the brief is the longest of them that spec-brief lists, two of them
- * listed being no name at all (briefs.ts, findActive). Each is followed by a
- * separator or the end of the name, so `brief/012x` names 012x, never 012
- * (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+ * listed being no name at all (briefs.ts, findActive). Each ends before a
+ * hyphen or where the letters, digits and hyphens end, so `brief/012x` names
+ * 012x, never 012 (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
  */
 
 /**
@@ -26,24 +26,29 @@
 const RUN = /^[A-Za-z0-9][A-Za-z0-9-]*/;
 
 /**
- * What follows a run that ends an id there: `_`, `/`, `.` or the end of the
- * name. Any other character, as in `brief/012+x`, ends no id, as it ended
- * none before candidates: what precedes it is no word of an id.
+ * What follows a run of one word that makes it an id: `_`, `/`, `.` or the
+ * end of the name. Any other character, as in `brief/012+x`, makes it none,
+ * as before 0.28.0, so that a corpus of numbered briefs reads each branch as
+ * it did: a word of digits it gained would be a number such a corpus lists.
  */
-const ENDS_AN_ID = /^(?:[_/.]|$)/;
+const ENDS_A_WORD = /^(?:[_/.]|$)/;
 
 /**
  * The ids that open `rest`: the run, cut before each of its hyphens, and
- * whole where what follows ends an id. Shortest first, so the first is the
- * one id a branch named before 0.28.0, the letters and digits before the
- * first separator. `012--x` gives `012-` among them, as spec-core's
- * conformance vector reads a run, and no brief spec-brief lists has that id.
+ * whole. A run of two words or more is whole whatever follows it, so that
+ * `brief/001-rotate-tokens+fix` carries 001-rotate-tokens beside 001, and
+ * the two listed are refused rather than 001 taken without a word; a run of
+ * one word is an id only where `ENDS_A_WORD` says. Shortest first, so the
+ * first is the one id a branch named before 0.28.0, the letters and digits
+ * before the first separator, and every later one holds a hyphen, which no
+ * number does. `012--x` gives `012-` among them, as spec-core's conformance
+ * vector reads a run, and no brief spec-brief lists has that id.
  */
 function idsAt(rest: string): string[] {
   const run = RUN.exec(rest)?.[0];
   if (run === undefined) return [];
   const cut = [...run.matchAll(/-/g)].map((hyphen) => run.slice(0, hyphen.index));
-  return ENDS_AN_ID.test(rest.slice(run.length)) ? [...cut, run] : cut;
+  return cut.length > 0 || ENDS_A_WORD.test(rest.slice(run.length)) ? [...cut, run] : cut;
 }
 
 /**
@@ -180,11 +185,17 @@ export function briefIdFromBranch(templates: readonly string[], name: string | n
 }
 
 /**
- * Whether two ids name the same brief: equal as written, or equal as numbers
- * when both are all digits, since a branch says `brief/12` of a brief whose
- * file says `012`.
+ * An id as the brief it names: the number, when it is all digits, since a
+ * branch says `brief/12` of a brief whose file says `012`; the id as written
+ * otherwise. Two ids name one brief where these are equal, so briefs can be
+ * looked up by it, where comparing each id a branch carries with each brief
+ * costs their product.
  */
+export function idKey(id: string): string {
+  return /^\d+$/.test(id) ? BigInt(id).toString() : id;
+}
+
+/** Whether two ids name the same brief: equal as written, or equal as numbers when both are all digits. */
 export function sameId(a: string, b: string): boolean {
-  if (a === b) return true;
-  return /^\d+$/.test(a) && /^\d+$/.test(b) && BigInt(a) === BigInt(b);
+  return idKey(a) === idKey(b);
 }

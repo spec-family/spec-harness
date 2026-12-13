@@ -320,9 +320,10 @@ export function decideWritten(read: Decision, written: GuardInput): Decision {
  * A path whose write the hook holds whatever the path is, but where it lies
  * outside every work tree of the repository: what names the brief names
  * none a round can work under, one spec-brief does not list or has
- * archived (ADR-0004). Refused, in the words the hook holds the write with
- * and its next step, so that the server's `check_path` answers the path as
- * the hook decides a write of it (ADR-0008).
+ * archived, or more than one (ADR-0004). Refused, in the words the hook
+ * holds the write with and its next step, so that the server's
+ * `check_path` answers the path as the hook decides a write of it
+ * (ADR-0008).
  */
 export function heldBy(path: string, problem: string): Decision {
   return { path, verdict: 'deny', reason: 'held', because: [], message: problem, hint: 'fix the brief or the branch before writing' };

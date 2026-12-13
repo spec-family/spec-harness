@@ -8,7 +8,7 @@
  * a best-effort reading of half the fields (ADR-0002).
  */
 
-import { sameId } from './branch.js';
+import { idKey, sameId } from './branch.js';
 import type { BriefProblem, BriefRow } from './types.js';
 
 /**
@@ -268,15 +268,21 @@ export function findActive(
     // longest that spec-brief lists, which is the one listed where only one
     // is. Where two are listed, the branch names both, and is refused
     // rather than read as the longer, which brief's id-prefix lint keeps a
-    // corpus it makes from holding.
-    const naming = ids.filter((id) => briefs.some((brief) => sameId(brief.id, id)));
+    // corpus it makes from holding. A branch read through a star before its
+    // id carries ids by the hundred thousand, so each is looked up once.
+    const listed = new Set(briefs.map((brief) => idKey(brief.id)));
+    // Two ids name one brief only where they are its number with more or
+    // fewer zeros, as `*{id}` reads 012 and 12 from `012`: the first of
+    // them stands for it.
+    const naming = new Map<string, string>();
+    for (const id of ids) {
+      const key = idKey(id);
+      if (listed.has(key) && !naming.has(key)) naming.set(key, id);
+    }
+    const distinct = [...naming.values()];
     // None listed: the shortest is the id that names no brief, as the one id
     // the branch named before was.
-    if (naming.length === 0) return { kind: 'unknown', id: ids[0]!, source: 'branch' };
-    // Two ids name one brief only where they are its number with more or
-    // fewer zeros, as `*{id}` reads 012 and 12 from `012`: `sameId` matches
-    // the same briefs to both, so the first of each such set stands for it.
-    const distinct = naming.filter((id, at) => naming.findIndex((other) => sameId(other, id)) === at);
+    if (distinct.length === 0) return { kind: 'unknown', id: ids[0]!, source: 'branch' };
     if (distinct.length > 1) return { kind: 'ambiguous', ids: distinct, source: 'branch' };
     return pick(distinct[0]!, 'branch');
   }
