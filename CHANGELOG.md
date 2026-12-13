@@ -9,7 +9,7 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
-## Unreleased
+## 0.28.0
 
 A branch named after a slug brief, `brief/rotate-tokens`, names that brief:
 a branch carries every id its name can, and the brief is the longest of

@@ -298,6 +298,16 @@ the two survivors and those four are gone from it. The run of 604efb6
 (run 47779324955), before the confirm pass, read 98.27% over the same
 14,748.
 
+For 0.28.0, where a branch named after a slug brief names that brief and
+a branch carries every id its name can, the full run of 54b52af (run
+49128370767) read 98.35% over 14,785 mutants, 98.05% with every timeout
+lost, in shards of 17m50s to 33m31s against their 120, and the score holds
+nothing. Its first pass stopped five mutants on Stryker's clock; rerun
+alone with every limit four times wider, all five had another result,
+four killed and one a survivor the baseline holds, so no Timeout of the
+clock is left. Its 244 undetected mutants are the baseline's, 214 entries,
+and none it holds is gone, so the baseline is unchanged.
+
 One runner took 69 to 130 minutes for the full sweep. Before any sharded
 sweep ran, the report of eb39599 was cut into shards the way Stryker writes
 them and put back by the merge: all 7,507 verdicts came back with their
@@ -926,7 +936,7 @@ pull request says which of these each is.
 **The rule.** A pull request that changes one of these files lists the
 undetected mutants its sweep names as new, and says what each is: killed,
 by a test it adds, or equivalent, in a comment beside the code
-(`CONTRIBUTING.md`, `CLAUDE.md`). A summary that says nothing was compared
+(`CONTRIBUTING.md`, `AGENTS.md`). A summary that says nothing was compared
 is not one that found none: the two reports are then compared by hand,
 with the same script.
 
