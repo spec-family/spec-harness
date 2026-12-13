@@ -9,6 +9,119 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
+## Unreleased
+
+A branch named after a slug brief, `brief/rotate-tokens`, names that brief:
+a branch carries every id its name can, and the brief is the longest of
+them spec-brief lists. A branch that read one brief reads the same one,
+unless a longer id it carries names another brief, which is refused.
+
+### Changed
+
+- **A branch names the longest brief it carries** (D10;
+  docs/records/2026-12-13-a-branch-names-the-longest-brief.md, ADR-0004
+  amended 2026-12-13). The id was the letters and digits after a
+  template's prefix, up to the first separator, so `brief/rotate-tokens`
+  named `rotate`: every write was held for a brief spec-brief does not
+  know, or, where a brief `rotate` was listed, the round worked under its
+  contract. A branch now carries the run of letters, digits and hyphens
+  there cut before each hyphen, and whole, whatever follows it:
+  `brief/012-rotate-tokens` carries 012, 012-rotate and 012-rotate-tokens,
+  and so do `brief/012-rotate-tokens_fix` and `brief/012-rotate-tokens+fix`:
+  any character that is neither a letter, a digit nor a hyphen ends the
+  run as `_` does. The brief is the longest of them spec-brief lists. Upgrading: nothing to do; a slug
+  brief's branch finds its brief.
+- **A branch that read one brief through a template reads the same one.**
+  The id 0.27.0 read is among its ids, and the first of them at its place,
+  so `brief/012-rotate-tokens` is brief 012 wherever no brief 012-rotate
+  or 012-rotate-tokens is listed, and one whose ids name no brief is said
+  to name the shortest, in the words it was refused with: `the branch
+  names brief 999, and spec-brief knows no such brief`. Under the default
+  templates a corpus of numbered briefs reads every branch as 0.27.0 did,
+  every id but a place's first holding a hyphen, which no number does,
+  but for the branches the next bullet names. Upgrading: nothing to do.
+- **A word that a character that is no separator ends is an id.**
+  `brief/012+x` now names 012, and `brief/999+fix` names 999, where 0.27.0
+  read no id, no brief governed, and every write went ahead: the round's
+  writes are checked against brief 012, or held where spec-brief does not
+  list the brief. Templates are still read in order, so a name two of
+  them read can be read by an earlier one: `brief-1+y/brief-5` is brief 1
+  under `brief-{id}`, as `brief-1_y/brief-5` was, where 0.27.0 passed it
+  over for `*/brief-{id}` and read 5. Under a configured `*-{id}`,
+  `fix-001+x-rotate-tokens` carries 001 beside rotate-tokens, and with
+  both listed is refused, where it would have taken rotate-tokens alone.
+  Upgrading: rename a branch that now names a brief it is not for, or
+  name the brief with `--brief` or `SPEC_BRIEF`.
+- **A branch held for an id spec-brief does not list can find a brief
+  now.** A longer id it carries, or an id at a later place a star ends,
+  can name a brief where 0.27.0's one id named none and every write was
+  held: `brief/BR-7` read `BR` and is BR-7, `brief/001-rotate-tokens`
+  read 001 and is 001-rotate-tokens, where spec-brief lists those, and
+  under a configured `feature/*-{id}`, `feature/login-page-012` read
+  `page` and is 012. The round's writes are then checked against that
+  brief. Upgrading: nothing to do; a branch held for this reason is the
+  brief's now.
+- **A branch whose ids name more than one brief is refused**, where 0.27.0
+  read the shortest: `brief/001-rotate-tokens-fix` and
+  `brief/001-rotate-tokens+fix` alike, with briefs 001 and
+  001-rotate-tokens listed. The hook holds every write on it, `doctor` says
+  `brief   none: the branch names more than one brief spec-brief knows,
+  rotate and rotate-tokens, and a round works on one` and exits 1, every
+  command that acts on the brief exits 2 with that line, and the MCP
+  server's tools refuse with it, `check_path` answering `deny` for a path
+  inside. `premises` reads such a branch as no round, as one that names no
+  brief. spec-brief 0.17.0's `id-prefix` lint keeps a corpus it makes from
+  holding such a pair. Upgrading: name the brief with `--brief` or
+  `SPEC_BRIEF`, or rename the branch so that one of its ids names a brief.
+- **A template whose `*` can end at more than one place reads the ids of
+  every place**, each once, in the places' order. `*-{id}` against
+  `fix-012-rotate-tokens` carries 012, 012-rotate and 012-rotate-tokens
+  after the first hyphen, rotate and rotate-tokens after the second, and
+  tokens after the third, and with briefs 012 and rotate-tokens listed the
+  branch is refused, where 0.27.0 read the first place that gave an id,
+  012. The design for slug-named records left the choice open; every place
+  is read because it fails closed: two briefs the name could mean are
+  refused, rather than one taken without a word. No default template has
+  such a star. A name of n characters gives up to n² ids there, and each
+  is looked up once among the briefs: 3,167 characters under `*-{id}`
+  against 2,000 briefs take well under a second of the hook's minute.
+  Upgrading: where a configured template with a star right before a
+  separator or `{id}` now refuses a branch, write the template's literal
+  part out, `fix-{id}` for `*-{id}`, or rename the branch.
+- **The programmatic API reads a branch as a list of ids.**
+  `idFromBranch` and `briefIdFromBranch` return the ids, shortest first,
+  and `[]` where they returned `null`; `findActive` takes that list as
+  `branch`; `ActiveBrief` has the kind `ambiguous` (Added). `doctor
+  --format json` keeps its fields and `schemaVersion` 2, and its `brief`
+  is the id that named the brief, `001-rotate` for
+  `brief/001-rotate-tokens` where brief 001-rotate is listed, and the
+  shortest, `001`, beside `briefProblem` where the branch names more
+  than one brief. Upgrading: read the list where a script read one id,
+  `briefIdFromBranch(templates, name)[0] ?? null` being the id 0.27.0
+  returned for a name in which no character that is no separator ends a
+  word, and handle `ambiguous` wherever a script reads an
+  `ActiveBrief`'s `kind`.
+- **spec-core is vendored at e476c8b, with its `records` module**, the
+  round's records hash. spec-harness decides nothing by it; the suite runs
+  its conformance vector. Upgrading: nothing to do.
+
+### Added
+
+- **`ActiveBrief`'s kind `ambiguous`**, `{ kind: 'ambiguous', ids,
+  source }`: a branch whose ids name more than one brief spec-brief lists,
+  each id once as the branch spells it. Ids that are one number written
+  with more or fewer zeros, 012 and 12, name one brief, and are not
+  ambiguous.
+- **The suite runs spec-core's conformance vector**: its `branch` table
+  through `idFromBranch` under `brief/{id}` and `briefIdFromBranch` under
+  the default templates, failing on a disagreement the vector does not
+  list for spec-harness, of which it lists none. It holds every id of
+  every short name under every short template to a reading written
+  character by character and to holding 0.27.0's, places generated record
+  names where a template puts the id and where it does not, and pins a
+  slug brief's ruling ids as the brief spells them, `R-rotate-tokens-1`.
+  Development only. Upgrading: nothing to do.
+
 ## 0.27.0
 
 The guard refuses a round's write to a file it runs on or takes its trust

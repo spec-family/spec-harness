@@ -93,7 +93,7 @@ person approves brief 012 ─▶ agent on branch brief/012-rotate-tokens
             spec-harness audit ─▶ spec-brief archive --dry-run ─▶ person archives
 ```
 
-The round's brief is named, never guessed: `--brief <id>`, then `SPEC_BRIEF`, then the branch, `brief/{id}`, `brief-{id}`, `*/brief/{id}` or `*/brief-{id}`, so `claude/brief-042-rotate-tokens` is brief 042. A name that names no brief is not passed over for the next. [A round](docs/reference/rounds.md) has the order in full, the branch a forge's CI names on a detached HEAD, worktrees and the branches an app makes, and what each layer catches of a session that writes through a shell.
+The round's brief is named, never guessed: `--brief <id>`, then `SPEC_BRIEF`, then the branch, `brief/{id}`, `brief-{id}`, `*/brief/{id}` or `*/brief-{id}`, so `claude/brief-042-rotate-tokens` is brief 042. A slug brief's branch, `brief/rotate-tokens`, is brief rotate-tokens: the brief is the longest id the name carries that spec-brief lists, and a name whose ids name two briefs is refused. A name that names no brief is not passed over for the next. [A round](docs/reference/rounds.md) has the order in full, the branch a forge's CI names on a detached HEAD, worktrees and the branches an app makes, and what each layer catches of a session that writes through a shell.
 
 ## Commands
 

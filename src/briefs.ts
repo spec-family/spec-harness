@@ -8,7 +8,7 @@
  * a best-effort reading of half the fields (ADR-0002).
  */
 
-import { sameId } from './branch.js';
+import { idKey, sameId } from './branch.js';
 import type { BriefProblem, BriefRow } from './types.js';
 
 /**
@@ -223,16 +223,24 @@ export function inputsOf(document: unknown): BriefInputs | null {
  */
 export type ActiveSource = 'argument' | 'flag' | 'environment' | 'branch';
 
+/**
+ * Which brief a name names. `ambiguous` is a branch whose ids name more than
+ * one brief spec-brief lists, each id once in `ids` as the branch spells it:
+ * a round works on one, and taking either would be a guess (ADR-0004,
+ * amended 2026-12-13).
+ */
 export type ActiveBrief =
   | { readonly kind: 'found'; readonly brief: BriefRow; readonly source: ActiveSource }
   | { readonly kind: 'none'; readonly reason: string }
   | { readonly kind: 'unknown'; readonly id: string; readonly source: ActiveSource }
-  | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: ActiveSource };
+  | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: ActiveSource }
+  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly source: ActiveSource };
 
 /**
  * The brief a round is working on: named by an argument, by a flag, by
  * `SPEC_BRIEF`, or by the branch - never guessed from which brief happens to
- * be the only active one (ADR-0004).
+ * be the only active one (ADR-0004). The branch gives its ids as
+ * `briefIdFromBranch` reads them, shortest first.
  */
 export function findActive(
   briefs: readonly BriefRow[],
@@ -240,7 +248,7 @@ export function findActive(
     readonly argument?: string | undefined;
     readonly flag?: string | undefined;
     readonly environment?: string | undefined;
-    readonly branch?: string | null | undefined;
+    readonly branch?: readonly string[] | null | undefined;
   },
 ): ActiveBrief {
   const pick = (id: string, source: ActiveSource): ActiveBrief => {
@@ -254,7 +262,30 @@ export function findActive(
   if (named.argument !== undefined && named.argument.trim() !== '') return pick(named.argument.trim(), 'argument');
   if (named.flag !== undefined && named.flag.trim() !== '') return pick(named.flag.trim(), 'flag');
   if (named.environment !== undefined && named.environment.trim() !== '') return pick(named.environment.trim(), 'environment');
-  if (named.branch !== undefined && named.branch !== null) return pick(named.branch, 'branch');
+  const ids = named.branch ?? [];
+  if (ids.length > 0) {
+    // `brief/rotate-tokens` names rotate and rotate-tokens: the brief is the
+    // longest that spec-brief lists, which is the one listed where only one
+    // is. Where two are listed, the branch names both, and is refused
+    // rather than read as the longer, which brief's id-prefix lint keeps a
+    // corpus it makes from holding. A branch read through a star before its
+    // id carries ids by the hundred thousand, so each is looked up once.
+    const listed = new Set(briefs.map((brief) => idKey(brief.id)));
+    // Two ids name one brief only where they are its number with more or
+    // fewer zeros, as `*{id}` reads 012 and 12 from `012`: the first of
+    // them stands for it.
+    const naming = new Map<string, string>();
+    for (const id of ids) {
+      const key = idKey(id);
+      if (listed.has(key) && !naming.has(key)) naming.set(key, id);
+    }
+    const distinct = [...naming.values()];
+    // None listed: the shortest is the id that names no brief, as the one id
+    // the branch named before was.
+    if (distinct.length === 0) return { kind: 'unknown', id: ids[0]!, source: 'branch' };
+    if (distinct.length > 1) return { kind: 'ambiguous', ids: distinct, source: 'branch' };
+    return pick(distinct[0]!, 'branch');
+  }
   return {
     kind: 'none',
     reason: 'no brief is named: pass --brief <id>, set SPEC_BRIEF, or work on a branch named like brief/<id>-<topic>',

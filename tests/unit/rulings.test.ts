@@ -170,6 +170,20 @@ describe('ids', () => {
     expect(taken).toEqual(['R-AUTH-1']);
     expect(nextId('R', 'auth', taken)).toBe('R-auth-2');
   });
+
+  it("writes a slug brief's id as the brief spells it, in lower case, and counts within that brief alone", () => {
+    // R-ROTATE-TOKENS-1 reads as a serial id to dev-method's no-serial-ids
+    // check; the brief's own spelling does not. Rulings stay counted within
+    // a brief (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+    expect(nextId('R', 'rotate-tokens', [])).toBe('R-rotate-tokens-1');
+    expect(nextId('E', 'rotate-tokens', [])).toBe('E-rotate-tokens-1');
+    const taken = readRulings([table(HEADERS, [1, 'R-rotate-tokens-1', '`a`', 'allow', ''], [2, 'R-rotate-1', '`b`', 'allow', ''])]).rulings.map((r) => r.id);
+    expect(nextId('R', 'rotate-tokens', taken)).toBe('R-rotate-tokens-2');
+    expect(renderRow(nextId('R', 'rotate-tokens', taken), ['a'], 'allow', 'n')).toBe('| R-rotate-tokens-2 | `a` | allow | n |');
+    // A brief whose id opens another's counts its own rulings alone.
+    expect(nextId('R', 'rotate', taken)).toBe('R-rotate-2');
+    expect(nextId('R', 'rotate', ['R-ROTATE-TOKENS-7'])).toBe('R-rotate-1');
+  });
 });
 
 const REQUEST: EscalationRequest = {

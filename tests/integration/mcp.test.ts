@@ -195,6 +195,20 @@ describe('the tools', () => {
     expect(await tool('start_round').call({ brief: '3' })).toEqual({ text: '"brief" names brief 003, which is archived; a closed round writes nothing', isError: true });
   });
 
+  it('refuse a branch that names more than one brief spec-brief knows, and hold a path inside for it, as the hook holds a write', async () => {
+    // brief/001-rotate-tokens-x names 001 and 001-rotate-tokens, and a round
+    // works on one (ADR-0004, amended 2026-12-13).
+    const both = repository({ [BRIEF_FILE]: brief(), 'briefs/001-rotate-tokens_next.md': brief({ title: '001-rotate-tokens - Next' }) });
+    both.git('checkout', '-q', '-b', 'brief/001-rotate-tokens-x');
+    const other = await openWorkspace(parseOptions(['mcp']), { stdout: { write: () => true }, stderr: { write: () => true }, cwd: both.root, env: {} });
+    const call = (name: string, args: JsonObject) => tools(other, {}).find((t) => t.descriptor.name === name)!.call(args);
+    const problem = 'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one';
+    expect(await call('start_round', {})).toEqual({ text: problem, isError: true });
+    expect((await call('check_path', { paths: ['src/a.ts'] })).text).toBe(`deny: ${problem}. Next: fix the brief or the branch before writing`);
+    // The argument names one, and comes before the branch.
+    expect((await call('start_round', { brief: '1' })).isError).toBeUndefined();
+  });
+
   it('refuse a brief, a base or a path that is given and names nothing, by the argument, where each was read as left out', async () => {
     // An empty brief was answered for the branch's brief, an empty base with
     // no ruling verified, and an empty path as the project itself.

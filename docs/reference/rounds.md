@@ -22,6 +22,12 @@ The first of these names the round's brief; it is never guessed ([ADR-0004](http
 2. `SPEC_BRIEF`;
 3. the branch name: `brief/{id}`, `brief-{id}`, `*/brief/{id}`, `*/brief-{id}`.
 
+A brief's id can hold hyphens, `rotate-tokens` or `BR-7`, and a branch joins its topic to the id with one, so a template reads every id the name can carry. After the template's prefix, the run of letters, digits and hyphens that opens with a letter or a digit gives an id before each of its hyphens, and its whole: `brief/012-rotate-tokens` carries 012, 012-rotate and 012-rotate-tokens, `brief/rotate-tokens_fix` carries rotate and rotate-tokens, and so does `brief/rotate-tokens+fix`. Any other character ends the run as `_` does, so `brief/012+x` carries 012, where 0.27.0 read no id. The first template, in order, that carries any id is the one read.
+
+The brief is the longest of those ids that spec-brief lists, compared as ids are, `12` as `012`. So `brief/rotate-tokens` is brief rotate-tokens, and `brief/012-rotate-tokens` is brief 012 where no brief 012-rotate or 012-rotate-tokens is listed, as before 0.28.0. Where two of them name briefs, the branch names neither, and is refused as a branch that names a brief spec-brief does not know is: `the branch names more than one brief spec-brief knows, rotate and rotate-tokens, and a round works on one`. Name the brief with `--brief` or `SPEC_BRIEF`, or rename the branch; spec-brief's `id-prefix` lint keeps a corpus it makes from holding two such ids. Where none names a brief, the branch is said to name the shortest, `the branch names brief 999`.
+
+A star right before the id's part of a template, as in `*-{id}`, can end at more than one place, and every place carries its ids: `fix-012-rotate-tokens` carries rotate-tokens as well as 012, and with both listed it is refused, where the first place's would have been taken without a word. No default template has such a star ([the record](https://github.com/spec-family/spec-harness/blob/main/docs/records/2026-12-13-a-branch-names-the-longest-brief.md), [ADR-0004](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0004-the-active-brief-is-named-not-guessed.md)).
+
 The branch is read as HEAD names it, `refs/heads/` taken off, so a tag of the same name does not hide it: `claude/brief-042-x` beside a tag `claude/brief-042-x` names brief 042, where git's short name for it, `heads/claude/brief-042-x`, named none.
 
 CI checks out a commit on no branch, so on a detached HEAD the branch is the one the forge's CI names, the first of:

@@ -135,41 +135,41 @@ describe('the active brief', () => {
   const briefs = [live, other, archived];
 
   it('is named by the flag first, then the environment, then the branch', () => {
-    expect(findActive(briefs, { flag: '012', environment: '013', branch: '007' })).toEqual({ kind: 'found', brief: live, source: 'flag' });
-    expect(findActive(briefs, { environment: '013', branch: '012' })).toEqual({ kind: 'found', brief: other, source: 'environment' });
-    expect(findActive(briefs, { branch: '013' })).toEqual({ kind: 'found', brief: other, source: 'branch' });
+    expect(findActive(briefs, { flag: '012', environment: '013', branch: ['007'] })).toEqual({ kind: 'found', brief: live, source: 'flag' });
+    expect(findActive(briefs, { environment: '013', branch: ['012'] })).toEqual({ kind: 'found', brief: other, source: 'environment' });
+    expect(findActive(briefs, { branch: ['013'] })).toEqual({ kind: 'found', brief: other, source: 'branch' });
   });
 
   it('is named by an argument before all of them, and says so, where it was said to be the flag', () => {
     // A command's own argument, `audit 012`, or a tool call's `brief`.
-    expect(findActive(briefs, { argument: '012', flag: '013', environment: '013', branch: '007' })).toEqual({ kind: 'found', brief: live, source: 'argument' });
-    expect(findActive(briefs, { argument: ' 13 ', branch: '012' })).toEqual({ kind: 'found', brief: other, source: 'argument' });
+    expect(findActive(briefs, { argument: '012', flag: '013', environment: '013', branch: ['007'] })).toEqual({ kind: 'found', brief: live, source: 'argument' });
+    expect(findActive(briefs, { argument: ' 13 ', branch: ['012'] })).toEqual({ kind: 'found', brief: other, source: 'argument' });
     expect(findActive(briefs, { argument: '99', flag: '012' })).toEqual({ kind: 'unknown', id: '99', source: 'argument' });
     expect(findActive(briefs, { argument: '7' })).toEqual({ kind: 'archived', brief: archived, source: 'argument' });
     // One that names nothing is passed over here; the command line and the server refuse it before.
     expect(findActive(briefs, { argument: ' ', flag: '013' })).toEqual({ kind: 'found', brief: other, source: 'flag' });
-    expect(findActive(briefs, { argument: '', branch: '012' })).toEqual({ kind: 'found', brief: live, source: 'branch' });
+    expect(findActive(briefs, { argument: '', branch: ['012'] })).toEqual({ kind: 'found', brief: live, source: 'branch' });
     expect(findActive(briefs, { argument: undefined, environment: '013' })).toEqual({ kind: 'found', brief: other, source: 'environment' });
   });
 
   it('skips a flag or an environment that names nothing, and trims what they name', () => {
     expect(findActive(briefs, { flag: '  ', environment: ' 013 ' })).toEqual({ kind: 'found', brief: other, source: 'environment' });
-    expect(findActive(briefs, { flag: '', environment: '', branch: '012' })).toEqual({ kind: 'found', brief: live, source: 'branch' });
-    expect(findActive(briefs, { environment: '   ', branch: '013' })).toEqual({ kind: 'found', brief: other, source: 'branch' });
+    expect(findActive(briefs, { flag: '', environment: '', branch: ['012'] })).toEqual({ kind: 'found', brief: live, source: 'branch' });
+    expect(findActive(briefs, { environment: '   ', branch: ['013'] })).toEqual({ kind: 'found', brief: other, source: 'branch' });
     expect(findActive(briefs, { flag: ' 12 ' })).toEqual({ kind: 'found', brief: live, source: 'flag' });
   });
 
   it('never falls back when the name it has finds nothing', () => {
     // A flag naming a brief that does not exist is a mistake to fix, not a
     // reason to guard against another brief's contract.
-    expect(findActive(briefs, { flag: '99', environment: '012', branch: '012' })).toEqual({ kind: 'unknown', id: '99', source: 'flag' });
-    expect(findActive(briefs, { environment: 'x', branch: '012' })).toEqual({ kind: 'unknown', id: 'x', source: 'environment' });
-    expect(findActive(briefs, { branch: '98' })).toEqual({ kind: 'unknown', id: '98', source: 'branch' });
+    expect(findActive(briefs, { flag: '99', environment: '012', branch: ['012'] })).toEqual({ kind: 'unknown', id: '99', source: 'flag' });
+    expect(findActive(briefs, { environment: 'x', branch: ['012'] })).toEqual({ kind: 'unknown', id: 'x', source: 'environment' });
+    expect(findActive(briefs, { branch: ['98'] })).toEqual({ kind: 'unknown', id: '98', source: 'branch' });
   });
 
   it('compares ids as numbers when both are digits', () => {
-    expect(findActive(briefs, { branch: '12' })).toMatchObject({ kind: 'found', brief: live });
-    expect(findActive(briefs, { branch: '7' })).toMatchObject({ kind: 'archived', brief: archived });
+    expect(findActive(briefs, { branch: ['12'] })).toMatchObject({ kind: 'found', brief: live });
+    expect(findActive(briefs, { branch: ['7'] })).toMatchObject({ kind: 'archived', brief: archived });
   });
 
   it('reports an archived brief as archived, and prefers the live one of two', () => {
@@ -191,6 +191,55 @@ describe('the active brief', () => {
 
   it('never guesses from a single live brief', () => {
     expect(findActive([live], {}).kind).toBe('none');
+  });
+
+  it('is none where the branch gives no id', () => {
+    expect(findActive(briefs, { branch: [] })).toEqual(findActive(briefs, {}));
+  });
+});
+
+/**
+ * A branch gives every id its name can carry, shortest first, and the brief
+ * is the one of them spec-brief lists (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+ */
+describe('the brief a branch names, of the ids it gives', () => {
+  const numbered = row({ id: '012' });
+  const slug = row({ id: 'rotate-tokens', file: 'briefs/rotate-tokens.md' });
+  const prefix = row({ id: 'rotate', file: 'briefs/rotate.md' });
+  const stale = row({ id: 'sync', file: 'briefs/archive/sync.md', phase: 'archived' });
+
+  it('is the longest that names a brief, where one does: a slug brief by its whole name (D10)', () => {
+    // brief/rotate-tokens named rotate, and so the brief rotate where both are listed.
+    expect(findActive([slug], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: slug, source: 'branch' });
+    expect(findActive([slug, numbered], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: slug, source: 'branch' });
+    // Not the longer where only the shorter is listed: brief/012-rotate-tokens is still 012.
+    expect(findActive([numbered, slug], { branch: ['012', '012-rotate', '012-rotate-tokens'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
+    expect(findActive([prefix], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: prefix, source: 'branch' });
+    // Compared as ids are, so brief/12-x is 012.
+    expect(findActive([numbered], { branch: ['12', '12-x'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
+  });
+
+  it('is archived where the one it names is', () => {
+    expect(findActive([stale, numbered], { branch: ['sync', 'sync-x'] })).toEqual({ kind: 'archived', brief: stale, source: 'branch' });
+  });
+
+  it('is refused where two of them name briefs, archived or live, each id said once as the branch spells it', () => {
+    expect(findActive([prefix, slug], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'ambiguous', ids: ['rotate', 'rotate-tokens'], source: 'branch' });
+    const three = [row({ id: 'a' }), row({ id: 'a-b' }), row({ id: 'a-b-c', phase: 'archived' })];
+    expect(findActive(three, { branch: ['a', 'a-b', 'a-b-c', 'a-b-c-d'] })).toEqual({ kind: 'ambiguous', ids: ['a', 'a-b', 'a-b-c'], source: 'branch' });
+    // A flag or SPEC_BRIEF names one id, and comes first.
+    expect(findActive([prefix, slug], { flag: 'rotate', branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: prefix, source: 'flag' });
+  });
+
+  it('is one brief where two ids name it, its number with more or fewer zeros', () => {
+    // A star right before {id} reads 012, 12 and 2 from brief012.
+    expect(findActive([numbered], { branch: ['012', '12', '2'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
+    expect(findActive([numbered, row({ id: '2' })], { branch: ['012', '12', '2'] })).toEqual({ kind: 'ambiguous', ids: ['012', '2'], source: 'branch' });
+  });
+
+  it('is unknown by the shortest where none names a brief, the id the branch named before', () => {
+    expect(findActive([numbered], { branch: ['999', '999-nowhere'] })).toEqual({ kind: 'unknown', id: '999', source: 'branch' });
+    expect(findActive([slug], { branch: ['rotate', 'rotate-keys'] })).toEqual({ kind: 'unknown', id: 'rotate', source: 'branch' });
   });
 });
 

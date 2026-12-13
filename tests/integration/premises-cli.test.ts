@@ -236,9 +236,9 @@ describe('premises for a brief that is named and is not one', () => {
   it('is neither a branch whose name only reads as a brief\'s, nor a brief spec-brief has archived: each is read as no round, as it was', async () => {
     const repo = repository(files);
     // CI runs premises on every branch, and this one is no round's: it names
-    // "list" under the default templates. The guard holds a write there; a
-    // pull request's premises are still judged.
-    expect(briefIdFromBranch(DEFAULT_CONFIG.branches, 'fix/brief-list-order')).toBe('list');
+    // "list" and "list-order" under the default templates. The guard holds
+    // a write there; a pull request's premises are still judged.
+    expect(briefIdFromBranch(DEFAULT_CONFIG.branches, 'fix/brief-list-order')).toEqual(['list', 'list-order']);
     repo.git('checkout', '-q', '-b', 'fix/brief-list-order');
     const unknown = await cli(['premises', '--format', 'json'], repo.root);
     expect(unknown).toMatchObject(asNoRound);

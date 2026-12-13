@@ -258,6 +258,11 @@ describe('the named id', () => {
     expect(namedId(workspace('nh/brief-4'), parseOptions(['guard']), {})).toBe('4');
   });
 
+  it('is, of the ids a branch gives, the shortest, the one id the branch named before, which spec-brief alone can choose among', () => {
+    expect(namedId(workspace('brief/rotate-tokens'), parseOptions(['guard']), {})).toBe('rotate');
+    expect(namedId(workspace('brief/012-rotate-tokens'), parseOptions(['guard']), {})).toBe('012');
+  });
+
   it('is none on a detached head or a branch no template reads', () => {
     expect(namedId(workspace(null), parseOptions(['guard']), {})).toBeNull();
     expect(namedId(workspace('main'), parseOptions(['guard']), {})).toBeNull();
@@ -287,6 +292,17 @@ describe('describing the active brief', () => {
       problem: 'the environment names brief 007, which is archived; a closed round writes nothing',
     });
     expect(describeActive({ kind: 'unknown', id: '98', source: 'branch' }).problem).toBe('the branch names brief 98, and spec-brief knows no such brief');
+  });
+
+  it('makes a branch that names more than one brief spec-brief knows a problem, naming each as the branch spells it', () => {
+    expect(describeActive({ kind: 'ambiguous', ids: ['rotate', 'rotate-tokens'], source: 'branch' })).toEqual({
+      brief: null,
+      note: undefined,
+      problem: 'the branch names more than one brief spec-brief knows, rotate and rotate-tokens, and a round works on one',
+    });
+    expect(describeActive({ kind: 'ambiguous', ids: ['a', 'a-b', 'a-b-c'], source: 'branch' }, '"brief"').problem).toBe(
+      'the branch names more than one brief spec-brief knows, a, a-b and a-b-c, and a round works on one',
+    );
   });
 
   it('says what named the brief: an argument is the argument, and a tool call\'s is its "brief", never the flag', () => {

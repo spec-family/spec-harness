@@ -408,6 +408,24 @@ a `refs/heads/` ref, `refs/heads/` taken off; where `JENKINS_URL` is set,
 request's `PR-12` on Jenkins. A name that names no brief there is refused
 as any other is.
 
+*Amended 2026-12-13.* **A branch names the longest brief it carries**
+([the record](../records/2026-12-13-a-branch-names-the-longest-brief.md)).
+A brief's id can be a slug, `rotate-tokens`, and a branch joins its topic
+to the id with a hyphen, so the letters and digits before the first
+separator cut a slug at its first word: `brief/rotate-tokens` named
+`rotate`. A branch now gives every id it can carry where a template's
+prefix ends, the run of letters, digits and hyphens cut before each hyphen
+and whole, and at every place a star can end. Any character that is
+neither a letter, a digit nor a hyphen ends the run as `_` does, so
+`brief/012+x` names 012, where it named no brief. The brief is the
+longest of the branch's ids that spec-brief lists, so
+`brief/012-rotate-tokens` is still 012 where no brief `012-rotate` or
+`012-rotate-tokens` is listed. Where two of them name briefs, the branch
+names neither: it is refused as a name that names no brief is, and every
+write waits until the brief or the branch is mended. Taking the longer
+would be a guess, which this decision rules out. Where none names a brief,
+the branch is said to name the shortest, the one id it named before.
+
 ## Consequences
 
 No file records the active brief, so no file can record it wrongly, and two

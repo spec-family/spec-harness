@@ -20,7 +20,7 @@ import { readArchivePlan, readGuardRun } from './answers.js';
 import type { ArchiveReason, AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
 import { SiblingOutputError } from './briefs.js';
 import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
-import { sameId } from './branch.js';
+import { briefIdFromBranch, sameId } from './branch.js';
 import {
   arrayMatcher,
   enabledPlugin,
@@ -810,8 +810,15 @@ async function hookLineHere(words: readonly string[], root: string, io: CliIO): 
  * stops there. A diagnosis says it, being what a person runs when the guard
  * holds a write they expected it to pass.
  *
+ * The id is the one the name gives: the flag's or `SPEC_BRIEF`'s as
+ * written, and of the branch's ids the one that names the brief found, so
+ * `brief/rotate-tokens` is said as rotate-tokens and not as rotate, its
+ * shortest. Where spec-brief does not answer, it is the shortest, which the
+ * branch named before 0.28.0.
+ *
  * `branch` is whether the name no round can work under is the branch's: a
- * brief it names that spec-brief does not know, or has archived. The hook
+ * brief it names that spec-brief does not know, or has archived, or more
+ * than one brief it knows. The hook
  * reads the same branch and holds every write under such a name, which is a
  * setup that holds every write, as a hook's line naming such a brief is
  * (ADR-0004). A name the flag gives is the question doctor was asked, and
@@ -853,9 +860,15 @@ export async function diagnoseBrief(
     // Where nothing names a brief, spec-brief is not asked (ADR-0004), and
     // there is no problem to state.
     const active = await activeBrief(workspace, options, env);
-    const branch = (active.kind === 'unknown' || active.kind === 'archived') && active.source === 'branch';
+    const branch = (active.kind === 'unknown' || active.kind === 'archived' || active.kind === 'ambiguous') && active.source === 'branch';
     const archived = active.kind === 'archived' && active.source === 'branch' ? active.brief : null;
-    return { id, problem: describeActive(active).problem, branch, holds: false, archived };
+    // A brief the branch named, live or archived, was found by one of the
+    // branch's ids, so there is one to say.
+    const named =
+      'brief' in active && active.source === 'branch'
+        ? briefIdFromBranch(workspace.config.branches, workspace.branch).find((candidate) => sameId(candidate, active.brief.id))!
+        : id;
+    return { id: named, problem: describeActive(active).problem, branch, holds: false, archived };
   } catch (error) {
     // Asking spec-brief throws nothing but this, so the check is equivalent
     // to its mutant; it keeps any other error the stack it needs.

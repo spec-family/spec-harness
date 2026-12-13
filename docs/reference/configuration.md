@@ -4,7 +4,7 @@
 
 | Key | Default | What it says |
 | --- | --- | --- |
-| `branches` | `brief/{id}`, `brief-{id}`, `*/brief/{id}`, `*/brief-{id}` | Branch names that carry the active brief's id. |
+| `branches` | `brief/{id}`, `brief-{id}`, `*/brief/{id}`, `*/brief-{id}` | Branch names that carry the active brief's id. The brief is the longest id the name carries that spec-brief lists, and two listed are refused ([A round](rounds.md#which-brief)). |
 | `outOfScope` | `"warn"` | A write outside `affectedFiles`: `warn`, `ask` or `deny`. |
 | `base` | the remote's default branch | What rounds are measured from, and where allowed signers are read. `init` names it, since a repository git did not clone may have no default branch recorded. Where the name reads as no commit here, as in a CI checkout that fetched the base as `origin/main` alone, the remote's branch of that name is the base, `remotes/origin/<name>`. Read from the `.spec-harness.json` on the remote's default branch, or at the merge base of HEAD with the work tree's base, never from the work tree's alone: a round that names another is measured from this one, and `audit` reports `harness-config-changed` ([audit](audit.md#what-the-round-is-measured-by)). |
 | `rulings.section` | `"Rulings"` | The brief section holding the rulings table. |
