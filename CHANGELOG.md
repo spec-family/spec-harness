@@ -25,20 +25,35 @@ unless a longer id it carries names another brief, which is refused.
   named `rotate`: every write was held for a brief spec-brief does not
   know, or, where a brief `rotate` was listed, the round worked under its
   contract. A branch now carries the run of letters, digits and hyphens
-  there cut before each hyphen, and whole where `_`, `/`, `.` or the end
-  of the name follows it: `brief/012-rotate-tokens` carries 012,
-  012-rotate and 012-rotate-tokens. The brief is the longest of them
-  spec-brief lists. Upgrading: nothing to do; a slug brief's branch finds
-  its brief.
+  there cut before each hyphen, and whole, whatever follows it:
+  `brief/012-rotate-tokens` carries 012, 012-rotate and 012-rotate-tokens,
+  and so do `brief/012-rotate-tokens_fix` and `brief/012-rotate-tokens+fix`.
+  A run of one word is an id only where `_`, `/`, `.` or the end of the
+  name follows it, as before, so `brief/012+x` carries none. The brief is
+  the longest of them spec-brief lists. Upgrading: nothing to do; a slug
+  brief's branch finds its brief.
 - **A branch that read one brief reads the same one.** Its shortest id is
   the one 0.27.0 read, at the same place, so `brief/012-rotate-tokens` is
   brief 012 wherever no brief 012-rotate or 012-rotate-tokens is listed,
   a name that carried no id carries none (`brief/012+x`), and one whose
   ids name no brief is said to name the shortest, in the words it was
   refused with: `the branch names brief 999, and spec-brief knows no such
-  brief`. Upgrading: nothing to do.
+  brief`. Under the default templates a corpus of numbered briefs reads
+  every branch as 0.27.0 did, since every id but the first holds a
+  hyphen, which no number does. Upgrading: nothing to do.
+- **A branch held for an id spec-brief does not list can find a brief
+  now.** A longer id it carries, or an id at a later place a star ends,
+  can name a brief where 0.27.0's one id named none and every write was
+  held: `brief/BR-7` read `BR` and is BR-7, `brief/001-rotate-tokens`
+  read 001 and is 001-rotate-tokens, where spec-brief lists those, and
+  under a configured `feature/*-{id}`, `feature/login-page-012` read
+  `page` and is 012. The round's writes are then checked against that
+  brief. Upgrading: nothing to do; a branch held for this reason is the
+  brief's now.
 - **A branch whose ids name more than one brief is refused**, where 0.27.0
-  read the shortest. The hook holds every write on it, `doctor` says
+  read the shortest: `brief/001-rotate-tokens-fix` and
+  `brief/001-rotate-tokens+fix` alike, with briefs 001 and
+  001-rotate-tokens listed. The hook holds every write on it, `doctor` says
   `brief   none: the branch names more than one brief spec-brief knows,
   rotate and rotate-tokens, and a round works on one` and exits 1, every
   command that acts on the brief exits 2 with that line, and the MCP
@@ -56,17 +71,21 @@ unless a longer id it carries names another brief, which is refused.
   012. The design for slug-named records left the choice open; every place
   is read because it fails closed: two briefs the name could mean are
   refused, rather than one taken without a word. No default template has
-  such a star. Upgrading: where a configured template with a star right
-  before a separator or `{id}` now refuses a branch, write the template's
-  literal part out, `fix-{id}` for `*-{id}`, or rename the branch.
+  such a star. A name of n characters gives up to n² ids there, and each
+  is looked up once among the briefs: 3,167 characters under `*-{id}`
+  against 2,000 briefs take well under a second of the hook's minute.
+  Upgrading: where a configured template with a star right before a
+  separator or `{id}` now refuses a branch, write the template's literal
+  part out, `fix-{id}` for `*-{id}`, or rename the branch.
 - **The programmatic API reads a branch as a list of ids.**
   `idFromBranch` and `briefIdFromBranch` return the ids, shortest first,
   and `[]` where they returned `null`; `findActive` takes that list as
   `branch`; `ActiveBrief` has the kind `ambiguous` (Added). `doctor
   --format json` keeps its fields and `schemaVersion` 2, and its `brief`
   is the id that named the brief, `001-rotate` for
-  `brief/001-rotate-tokens` where brief 001-rotate is listed. Upgrading:
-  read the list where a script read one id,
+  `brief/001-rotate-tokens` where brief 001-rotate is listed, and the
+  shortest, `001`, beside `briefProblem` where the branch names more
+  than one brief. Upgrading: read the list where a script read one id,
   `briefIdFromBranch(templates, name)[0] ?? null` being the id 0.27.0
   returned, and handle `ambiguous` wherever a script reads an
   `ActiveBrief`'s `kind`.

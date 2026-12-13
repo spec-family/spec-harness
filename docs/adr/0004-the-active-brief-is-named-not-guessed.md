@@ -415,14 +415,16 @@ to the id with a hyphen, so the letters and digits before the first
 separator cut a slug at its first word: `brief/rotate-tokens` named
 `rotate`. A branch now gives every id it can carry where a template's
 prefix ends, the run of letters, digits and hyphens cut before each hyphen
-and whole where a separator or the end follows it, and at every place a
-star can end. The brief is the longest of them spec-brief lists, so
-`brief/012-rotate-tokens` is still 012 where no brief `012-rotate` or
-`012-rotate-tokens` is listed. Where two of them name briefs, the branch
-names neither: it is refused as a name that names no brief is, and every
-write waits until the brief or the branch is mended. Taking the longer
-would be a guess, which this decision rules out. Where none names a brief,
-the branch is said to name the shortest, the one id it named before.
+and whole, and at every place a star can end. A run of one word is an id
+only where a separator or the end follows it, as before: `brief/012+x`
+names no brief. The brief is the longest of the branch's ids that
+spec-brief lists, so `brief/012-rotate-tokens` is still 012 where no brief
+`012-rotate` or `012-rotate-tokens` is listed. Where two of them name
+briefs, the branch names neither: it is refused as a name that names no
+brief is, and every write waits until the brief or the branch is mended.
+Taking the longer would be a guess, which this decision rules out. Where
+none names a brief, the branch is said to name the shortest, the one id it
+named before.
 
 ## Consequences
 

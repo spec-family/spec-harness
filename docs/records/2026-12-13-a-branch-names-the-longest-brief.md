@@ -57,40 +57,66 @@ first place that gives any, or of every place.
   and with briefs 012 and `rotate-tokens` both listed the branch is
   refused. It fails closed.
 
+Where a run ends at a character that is no separator, as in
+`brief/001-rotate-tokens+fix`, the design said nothing either.
+
+- **Its hyphen cuts alone**, as 0.27.0 read its one id up to the first
+  separator. With briefs 001 and `001-rotate-tokens` both listed, the round
+  runs as 001, and nothing says so: D10 again, behind a `+`.
+- **Its whole as well, always.** That branch is refused, and so is
+  `brief/012+x` read as 012, where 0.27.0 read no id.
+- **Its whole as well, where it holds a hyphen.** That branch is refused,
+  and a run of one word reads as 0.27.0 read it.
+
 ## Decision
 
 Norman accepted the design's answers with 「全部照建議 (Recommended)」, "all
-as recommended". spec-harness reads a branch by candidates:
+as recommended". By them, spec-harness reads a branch by candidates:
 
 - **The ids a branch carries.** Where a template's prefix ends, the run of
   letters, digits and hyphens that opens with a letter or a digit gives an
-  id before each of its hyphens, and its whole where `_`, `/`, `.` or the end
-  of the name follows it. Any other character there ends no id, as before:
-  `brief/012+x` names nothing, and `brief/012-a+b` names 012 alone.
-  `idFromBranch` returns them shortest first, `brief/012-rotate-tokens` as
-  012, `012-rotate` and `012-rotate-tokens`, and `briefIdFromBranch` the ids
-  of the first template that gives any.
-- **Every place a star ends counts.** The ids of each place are joined, each
-  once, in the order of the places, so the first is the one id 0.27.0 read.
-  The design left this open (its todo 10); every place is taken because it
-  fails closed: two briefs the name could mean are refused, rather than the
-  first place's taken without a word.
+  id before each of its hyphens, and its whole. `idFromBranch` returns them
+  shortest first, `brief/012-rotate-tokens` as 012, `012-rotate` and
+  `012-rotate-tokens`, and `briefIdFromBranch` the ids of the first
+  template that gives any.
 - **The brief is the longest id that spec-brief lists.** Where one id names
-  a brief, that brief; ids that are one number written with more or fewer
-  zeros, 012 and 12, name one brief. Where two name briefs, `findActive`
-  answers `{ kind: 'ambiguous', ids, source }`, each id as the branch spells
-  it, and every command that acts on a brief refuses it: the hook holds
-  every write, `doctor` says it on its `brief` line and exits 1, and the MCP
+  a brief, that brief. Where two name briefs, `findActive` answers
+  `{ kind: 'ambiguous', ids, source }`, each id as the branch spells it,
+  and every command that acts on a brief refuses it: the hook holds every
+  write, `doctor` says it on its `brief` line and exits 1, and the MCP
   server's tools refuse with it, `check_path` holding a path inside as the
-  hook holds a write. Where none does, the branch
-  names the shortest, `unknown`, in the words it was refused with before.
-- **The name a brief is said by.** `doctor` says a brief the branch named by
-  the id that named it, `001-rotate` for `brief/001-rotate-tokens`, and
-  where spec-brief cannot be asked, by the shortest id, as before.
+  hook holds a write. Where none does, the branch names the shortest,
+  `unknown`, in the words it was refused with before.
 - **Rulings are unchanged.** They are counted within a brief, and a slug
   brief's are written as the brief spells its id, `R-rotate-tokens-1`: in
   capitals the id would read as a serial number to dev-method's
   no-serial-ids check.
+
+The design left four questions open, so Norman's answer did not settle
+them. They are the choices of this change's author, which the round's
+Manager reviewed and accepted, with (b) changed by that review:
+
+- **(a) Every place a star ends counts.** The ids of each place are joined,
+  each once, in the order of the places, so the first is still the one id
+  0.27.0 read. The design left this open (its todo 10); every place is
+  taken because it fails closed: two briefs the name could mean are
+  refused, rather than the first place's taken without a word.
+- **(b) A run of two words or more is whole whatever follows it.**
+  `brief/001-rotate-tokens+fix` carries `001-rotate-tokens` beside 001, and
+  with both listed it is refused, as `brief/001-rotate-tokens-fix` is. The
+  author's first answer read the whole only where `_`, `/`, `.` or the end
+  followed it, and the review found the round running as 001 there. A run
+  of one word is an id only where one of those follows it: `brief/012+x`
+  names nothing, as in 0.27.0, so that a corpus of numbered briefs reads
+  every branch as it did, where a word of digits gained would be a number
+  such a corpus lists.
+- **(c) One number is one brief.** Ids that are one number written with
+  more or fewer zeros, 012 and 12, which `*{id}` reads from `brief012`,
+  name one brief and are not refused as two.
+- **(d) The id a brief is said by.** `doctor` says a brief the branch named
+  by the id that named it, `001-rotate` for `brief/001-rotate-tokens`;
+  where the branch names two briefs, or spec-brief cannot be asked, by the
+  shortest id, as before, `001` on `brief/001-rotate-tokens+fix`.
 
 ## Consequences
 
@@ -98,24 +124,43 @@ as recommended". spec-harness reads a branch by candidates:
   longer id it carries names another brief, which is refused. spec-brief's
   `id-prefix` lint keeps a corpus it makes from holding such a pair, and
   spec-harness ships before spec-brief, so no slug brief exists while a
-  released harness still reads `rotate` for `rotate-tokens`.
+  released harness still reads `rotate` for `rotate-tokens`. A corpus
+  spec-brief 0.15 or 0.16 made can hold a hyphenated pair, 001 beside
+  `001-rotate-tokens`, and its branches that carry both are refused.
+- A branch held before can find a brief now, and its writes are checked
+  against that brief: `brief/BR-7` read `BR`, which no brief is, and is
+  BR-7 where spec-brief lists it; under a template `feature/*-{id}`,
+  `feature/login-page-012` read `page` and is 012.
 - Under a template whose star can end at more than one place, a branch
   whose places give ids that name two briefs is refused, where 0.27.0 read
   the first place's. No default template has such a star: each of
   `brief/{id}`, `brief-{id}`, `*/brief/{id}` and `*/brief-{id}` ends its
   prefix at one place.
+- Under the default templates, a corpus of numbered briefs reads every
+  branch as 0.27.0 did: a branch's first id is the one 0.27.0 read, and
+  every other holds a hyphen, which no number does.
 - The programmatic API changes shape: `idFromBranch` and
   `briefIdFromBranch` return lists, `findActive` takes the list as
   `branch`, and `ActiveBrief` has the kind `ambiguous`. `doctor`'s JSON
-  keeps its fields; `brief` is the id that named the brief.
+  keeps its fields; `brief` is the id that named the brief, or the
+  shortest where none or two did.
 - A star right before `{id}` reads ids at every offset it reaches, so a
-  name of n characters costs n² ids at most, a few tens of thousands for
-  the 255 characters a file system keeps in a branch's part between
-  slashes.
-- What stays as it was: a run ended by a character that is no separator
-  gives its hyphen cuts alone, so `brief/rotate-tokens+x` names `rotate`,
-  as 0.27.0 read it; and where spec-brief cannot be asked, the line that
-  says so names the shortest id, `brief rotate` for `brief/rotate-tokens`.
+  name of n characters costs n² ids at most, and HEAD can name an unborn
+  branch of any length. `findActive` looks each up once among the listed
+  briefs, by the form `sameId` compares: `fix-` and 800 words, 3,167
+  characters under `*-{id}`, give 320,400 ids, which compared with each of
+  2,000 briefs took 48 seconds of the 60 Claude Code gives a hook, past
+  which a write goes ahead, and looked up take well under one.
+- What stays as it was: where spec-brief cannot be asked, the line that
+  says so names the shortest id, `brief rotate` for `brief/rotate-tokens`;
+  and a branch that carries no id, as one whose id opens with a letter of
+  another script that looks like a Latin one, names no brief, and every
+  write goes ahead, as ADR-0004 has it.
+- Accepted: such a letter inside the topic, `brief/001-rotate-tоkens` with
+  a Cyrillic о, ends the run there, so the branch carries 001, `001-rotate`
+  and `001-rotate-t`, and is brief 001 where `001-rotate-tokens` is listed
+  beside it, as `brief/001-rotate-tokenz` is: a misspelt topic is the
+  branch's own.
 - `premises` reads a branch that names two briefs as no round, as it reads
   one that names none: every premise is held to account.
 - `tests/unit/branch.test.ts` runs spec-core's conformance vector's branch
@@ -124,8 +169,9 @@ as recommended". spec-harness reads a branch by candidates:
   disagreement the vector does not list for spec-harness. It lists none,
   and none is met. The same file holds every id of every short name under
   every short template to a reading written character by character, the
-  first of them to 0.27.0's, and places generated record names where a
-  template puts the id and where it does not.
+  first of them to 0.27.0's, places generated record names where a
+  template puts the id and where it does not, and times the long name
+  above against 2,000 briefs.
 
 ## Rules changed
 
