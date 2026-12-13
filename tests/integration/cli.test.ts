@@ -842,9 +842,11 @@ describe('doctor on a brief or a base that names nothing', () => {
     // branch used again, which closed-round.test.ts reads further. A branch
     // whose ids name 001 and 001-rotate-tokens names both, and neither is
     // taken for it (ADR-0004, amended 2026-12-13), whatever joins its topic
-    // on: `+fix` let the round run as 001.
+    // on: `+fix` let the round run as 001. A word before `+` is an id, where
+    // `brief/999+fix` named no brief and every write went ahead.
     for (const [branch, line, mend] of [
       ['brief/999-nowhere', 'the branch names brief 999, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
+      ['brief/999+fix', 'the branch names brief 999, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
       ['brief/003-old', 'the branch names brief 003, which is archived; a closed round writes nothing', 'The round is archived and ends when this branch merges: write on the branch of a live brief.'],
       ['fix/brief-list-order', 'the branch names brief list, and spec-brief knows no such brief', 'Fix the brief or the branch before writing.'],
       [
@@ -874,6 +876,22 @@ describe('doctor on a brief or a base that names nothing', () => {
     expect(parsed(json)).toMatchObject({ brief: '001', briefProblem: 'the branch names more than one brief spec-brief knows, 001 and 001-rotate-tokens, and a round works on one' });
     named.git('checkout', '-q', '-B', 'brief/001-rotate', 'main');
     expect(await cli(['doctor'], named.root)).toMatchObject({ code: 0, stderr: '' });
+    // brief/001+fix named none; it is brief 001 now.
+    named.git('checkout', '-q', '-B', 'brief/001+fix', 'main');
+    expect(parsed(await cli(['doctor', '--format', 'json'], named.root))).toMatchObject({ brief: '001', briefProblem: null });
+  });
+
+  it('refuses a branch whose ids under a star name two briefs, where one is a word before a character that is no separator', async () => {
+    // `*-{id}` read no id from 001+x-002-next at its first place, and took
+    // 002 from the second without a word.
+    const starred = repository({ [BRIEF_FILE]: brief(), 'briefs/002_next.md': brief({ title: '002 - Next' }) }, { branches: ['*-{id}'] });
+    starred.git('checkout', '-q', '-b', 'fix-001+x-002-next');
+    const line = 'the branch names more than one brief spec-brief knows, 001 and 002, and a round works on one';
+    const result = await cli(['doctor'], starred.root);
+    expect(result.code).toBe(1);
+    expect(briefLine(result.stdout)).toBe(`none: ${line}`);
+    const write = JSON.stringify({ cwd: starred.root, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: join(starred.root, 'src', 'a.ts') } });
+    expect(await cli(['hook', 'claude'], starred.root, { stdin: write, env: { CLAUDE_PROJECT_DIR: starred.root } })).toEqual({ code: 2, stdout: '', stderr: `spec-harness: ${line}. Fix the brief or the branch before writing.\n` });
   });
 
   it('fails where the branch names a brief spec-brief cannot be asked about, which the hook holds every write for, and for the flag, SPEC_BRIEF or another branch fails nothing', async () => {

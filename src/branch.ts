@@ -13,8 +13,9 @@
  * `brief/012-rotate-tokens` names 012, 012-rotate and 012-rotate-tokens, and
  * the brief is the longest of them that spec-brief lists, two of them
  * listed being no name at all (briefs.ts, findActive). Each ends before a
- * hyphen or where the letters, digits and hyphens end, so `brief/012x` names
- * 012x, never 012 (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+ * hyphen or where the letters, digits and hyphens end, whatever ends them,
+ * so `brief/012x` names 012x, never 012, and `brief/012+x` names 012
+ * (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
  */
 
 /**
@@ -26,29 +27,21 @@
 const RUN = /^[A-Za-z0-9][A-Za-z0-9-]*/;
 
 /**
- * What follows a run of one word that makes it an id: `_`, `/`, `.` or the
- * end of the name. Any other character, as in `brief/012+x`, makes it none,
- * as before 0.28.0, so that a corpus of numbered briefs reads each branch as
- * it did: a word of digits it gained would be a number such a corpus lists.
- */
-const ENDS_A_WORD = /^(?:[_/.]|$)/;
-
-/**
  * The ids that open `rest`: the run, cut before each of its hyphens, and
- * whole. A run of two words or more is whole whatever follows it, so that
- * `brief/001-rotate-tokens+fix` carries 001-rotate-tokens beside 001, and
- * the two listed are refused rather than 001 taken without a word; a run of
- * one word is an id only where `ENDS_A_WORD` says. Shortest first, so the
- * first is the one id a branch named before 0.28.0, the letters and digits
- * before the first separator, and every later one holds a hyphen, which no
- * number does. `012--x` gives `012-` among them, as spec-core's conformance
- * vector reads a run, and no brief spec-brief lists has that id.
+ * whole, whatever follows it. A character that is no separator ends a run
+ * as `_` does: read as ending none, it let `brief/001-rotate-tokens+fix`
+ * run as 001 beside a listed 001-rotate-tokens, and `brief/001+fix` name
+ * no brief, so that no write was checked. Reading more ids only adds
+ * candidates, and two that name briefs are refused. Shortest first, so
+ * where a branch named an id before 0.28.0, the letters and digits before
+ * the first separator, it is the first here. `012--x` gives `012-` among
+ * them, as spec-core's conformance vector reads a run, and no brief
+ * spec-brief lists has that id.
  */
 function idsAt(rest: string): string[] {
   const run = RUN.exec(rest)?.[0];
   if (run === undefined) return [];
-  const cut = [...run.matchAll(/-/g)].map((hyphen) => run.slice(0, hyphen.index));
-  return cut.length > 0 || ENDS_A_WORD.test(rest.slice(run.length)) ? [...cut, run] : cut;
+  return [...[...run.matchAll(/-/g)].map((hyphen) => run.slice(0, hyphen.index)), run];
 }
 
 /**
@@ -96,12 +89,13 @@ export function templateError(template: string): string | null {
 /**
  * The brief ids a branch name carries under one template: the ids at every
  * place the template's prefix can end, each once, in the order of those
- * places and shortest first at each, so the first is the one id the name
- * carried before 0.28.0. A star before `{id}`, as in `*-{id}`, can end at
- * more than one place, and every place counts: `x-12-y` gives 12, 12-y and
- * y. Taking the first place that gives one would choose between two briefs
- * the name could mean without saying so, where every place lets two that
- * name briefs be refused (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
+ * places and shortest first at each, so the first a place gives is the one
+ * id it gave before 0.28.0, where it gave one. A star before `{id}`, as in
+ * `*-{id}`, can end at more than one place, and every place counts:
+ * `x-12-y` gives 12, 12-y and y. Taking the first place that gives one
+ * would choose between two briefs the name could mean without saying so,
+ * where every place lets two that name briefs be refused
+ * (docs/records/2026-12-13-a-branch-names-the-longest-brief.md).
  *
  * The cost is the ids of each place: a name of n characters has at most n
  * places a star ends at, and each at most n ids, so a name read through a
