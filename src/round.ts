@@ -17,7 +17,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Foreign } from './answers.js';
-import type { AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
+import type { AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, NotRunAssertion, UnreadableAssertion, UnrecordedAssertions } from './audit.js';
 import { SiblingOutputError } from './briefs.js';
 import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
 import { sameId } from './branch.js';
@@ -934,16 +934,31 @@ async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base)
   // an absent one stopped it there; the check is for the type.
   if ('absent' in answer) return { unavailable: answer.absent };
   if (answer.code === 2) return { unavailable: 'spec-brief could not plan the archive' };
-  return answer.read();
+  const plan = answer.read();
+  // spec-brief exits 1 exactly where a reason blocks the archive (cli.ts,
+  // 0.2.0 to 0.17.0): an exit that says otherwise is a run that cannot be
+  // trusted, not a plan to read either way.
+  const exits = plan.blocking.length > 0 ? 1 : 0;
+  if (answer.code !== exits) {
+    throw new SiblingOutputError(`spec-brief archive exited ${answer.code} with ${plan.blocking.length} reason(s) blocking the archive, where spec-brief exits ${exits}`);
+  }
+  return plan;
 }
 
-/** The brief's assertions as spec-guard ran them, and those it could not read, which are no results: the gate finds them by the run's version. */
-async function briefAssertions(
-  workspace: Workspace,
-  brief: BriefRow,
-  text: string,
-  reader: DocumentReader,
-): Promise<{ outcomes: AssertionOutcome[]; unreadable: UnreadableAssertion[] } | { unavailable: string }> {
+interface BriefAssertions {
+  readonly outcomes: AssertionOutcome[];
+  readonly unreadable: UnreadableAssertion[];
+  readonly notRun: NotRunAssertion[];
+  readonly unrecorded: UnrecordedAssertions | undefined;
+}
+
+/**
+ * The brief's assertions as spec-guard ran them; those it could not read and
+ * those it did not run, which are no results, and which the gate finds by the
+ * run's version; and the `@assert` comments it recorded nothing for.
+ */
+async function briefAssertions(workspace: Workspace, brief: BriefRow, text: string, reader: DocumentReader): Promise<BriefAssertions | { unavailable: string }> {
+  const { unrecordedAssertions } = await import('./audit.js');
   const answer = await workspace.siblings.ask('guard run', [brief.file, '--ignore-status', '--json']);
   if ('absent' in answer) return { unavailable: answer.absent };
   if (answer.code === 2) return { unavailable: 'spec-guard could not run the brief\'s assertions' };
@@ -956,7 +971,9 @@ async function briefAssertions(
       return { ok: result.ok, description: result.description, message: result.message, line, section: reader.sectionAt(text, line), enclosing: reader.sectionsAt(text, line) };
     });
   const unreadable = report.errors.filter((error) => own(error.spec)).map((error) => ({ message: error.message, line: error.spec?.line ?? 0, raw: error.raw }));
-  return { outcomes, unreadable };
+  const notRun = report.notRun.filter((entry) => own(entry.spec)).map((entry) => ({ line: entry.spec.line, subject: entry.subject, reason: entry.reason }));
+  const unrecorded = unrecordedAssertions(text, reader.assertOpenings(text), brief.file, report, () => true);
+  return { outcomes, unreadable, notRun, unrecorded };
 }
 
 /**
@@ -1002,11 +1019,12 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
   ]);
   const unmeasured =
     base.kind === 'unresolved' ? base.reason : base.mergeBase === base.head ? `${base.ref} and HEAD are the same commit: there is nothing to measure` : null;
-  // The outcomes and the assertions spec-guard could not read, under one
-  // test: a run it could not make has neither. Two tests of the same thing
-  // left the second, whose list the audit reads as empty when absent, a
-  // mutant no test could tell.
-  const [outcomes, unreadable] = 'unavailable' in assertions ? [assertions, []] : [assertions.outcomes, assertions.unreadable];
+  // The outcomes and the assertions spec-guard could not read, did not run
+  // or recorded nothing for, under one test: a run it could not make has
+  // none of them. Two tests of the same thing left the second, whose list
+  // the audit reads as empty when absent, a mutant no test could tell.
+  const [outcomes, unreadable, notRun, unrecorded] =
+    'unavailable' in assertions ? [assertions, [], [], undefined] : [assertions.outcomes, assertions.unreadable, assertions.notRun, assertions.unrecorded];
   const report = audit({
     brief,
     unmeasured,
@@ -1016,6 +1034,8 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
     archive,
     assertions: outcomes,
     unreadableAssertions: unreadable,
+    notRunAssertions: notRun,
+    unrecordedAssertions: unrecorded,
     premiseSections: workspace.config.assertions.premises,
     unverifiedRulings: rulings.unverified,
     verifiedRulings: rulings.verified,

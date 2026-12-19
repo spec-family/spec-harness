@@ -41,6 +41,12 @@ export interface DocumentReader {
   sectionTables(text: string, section: string): SectionTables;
   citations(text: string): Citation[];
   /**
+   * The offset of each `@assert` opening, `<!-- @assert`, as spec-guard
+   * finds one, in order: what a run must have an entry for, so that one it
+   * has none for is told.
+   */
+  assertOpenings(text: string): number[];
+  /**
    * The first level-one heading, and the front matter's `status`. YAML front
    * matter opened on line 1 and never closed is `unclosedFrontMatter`: none
    * of it is read, so a status its author wrote there reads as none. A line

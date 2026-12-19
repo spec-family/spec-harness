@@ -5,7 +5,7 @@ import type { Finding } from '../../src/types.js';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { brief, BRIEF_FILE, cleanup, cli, cloned, git, guardCannotRead, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, cloned, git, guardCannotRead, guardRecordsNeverClosed, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -103,6 +103,8 @@ describe('audit of a round', () => {
       goals: { held: 2, failed: 0 },
       premises: { retired: 1, holding: 0 },
       unreadableAssertions: 0,
+      notRunAssertions: 0,
+      unrecordedAssertions: 0,
       rulings: { verified: 0, unverified: 0, bound: 0, changed: 0 },
       dependencies: { changed: 4, unread: 0 },
       installScripts: { changed: 0 },
@@ -133,6 +135,62 @@ describe('audit of a round', () => {
     expect(result.code).toBe(0);
     expect((await cli(['audit', '--strict'], r.root)).code).toBe(1);
     expect((await cli(['audit'], r.root)).stdout).toContain('\nmeasured: goals: none declared · premises: none declared · unreadable assertions: 2 · archive: asked');
+  });
+
+  it('reports each assertion spec-guard did not run, and an @assert comment it recorded nothing for, as warnings', async () => {
+    const body = [
+      '## Goals',
+      '',
+      '<!-- @assert-absence target="src" symbol="<!-- @assert-count" -->',
+      '',
+      '```text',
+      '<!-- @assert-absence target="src" symbol="Foo" -->',
+      '```',
+      '',
+      '<!-- @assert-absence target="src" symbol="Bar"',
+      '',
+      '<!-- @assert-absence target="src" symbol="Baz"',
+      '',
+    ].join('\n');
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }), 'src/a.ts': 'a\n' }));
+    r.git('checkout', '-q', '-b', 'brief/001-x');
+    r.write('src/b.ts', 'b\n');
+    r.commit('work');
+    const result = await cli(['audit', '--format', 'json'], r.root);
+    const report = parsed<Report & { measured: { goals: unknown; notRunAssertions: number; unrecordedAssertions: number } }>(result);
+    const told = report.findings.filter((f) => f.rule === 'assertion-not-run' || f.rule === 'assertion-unrecorded');
+    const masked = ['assertion-not-run', 'warning', 25, 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'];
+    // The opening quoted in the first assertion is its value, which spec-guard ran. From 0.36.0 it records the
+    // first comment never closed as not run, and nothing for the second, which the first holds; before it, it
+    // records neither, and the harness cannot tell a comment never closed from one an earlier comment holds.
+    if (guardRecordsNeverClosed()) {
+      expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
+        masked,
+        ['assertion-not-run', 'warning', 28, 'spec-guard did not run an assertion in the brief (never closed), so nothing it states was checked'],
+        [
+          'assertion-unrecorded',
+          'warning',
+          30,
+          'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 30: an earlier comment that is not closed holds it, so nothing it states was checked',
+        ],
+      ]);
+      expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 2, unrecordedAssertions: 1 });
+    } else {
+      expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
+        masked,
+        [
+          'assertion-unrecorded',
+          'warning',
+          28,
+          'spec-guard recorded nothing for 2 @assert comment(s) in this brief, the first at line 28, so nothing they state was checked: the comment is never closed, which spec-guard before 0.36.0 does not record, or an earlier comment that is not closed holds it',
+        ],
+      ]);
+      expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 1, unrecordedAssertions: 2 });
+    }
+    expect(result.code).toBe(0);
+    const strict = await cli(['audit', '--strict'], r.root);
+    expect(strict.code).toBe(1);
+    expect(strict.stdout).toContain(guardRecordsNeverClosed() ? ' · assertions not run: 2 · unrecorded assertions: 1 · archive: asked' : ' · assertions not run: 1 · unrecorded assertions: 2 · archive: asked');
   });
 
   it('counts a ruling row it cannot read among its warnings, first in the report', async () => {
@@ -354,7 +412,7 @@ describe('audit of a round', () => {
     });
 
     it('prints a reason the archive places in no file without a place', async () => {
-      const plan = archive({ plan: { blocking: [{ rule: 'no-base', severity: 'error', message: 'the archive has no base', hint: 'name one' }], warnings: [] } });
+      const plan = archive({ plan: { refused: true, blocking: [{ rule: 'no-base', severity: 'error', message: 'the archive has no base', hint: 'name one' }], warnings: [] } });
       const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), 'spec-brief': fakeBrief(plan, 1) } });
       expect((await cli(['audit', '1'], r.root)).stdout).toContain('\nerror    the archive has no base  archive/no-base\n         name one\n');
     });
@@ -369,8 +427,8 @@ describe('audit of a round', () => {
         const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), ...tools } });
         return cli(['audit', '1', '--format', 'json'], r.root);
       };
-      expect(await run({ 'spec-guard': printing('{"schemaVersion":2,"results":5,"findings":[]}') })).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-guard printed results that is not a list\n' });
-      expect(await run({ 'spec-guard': printing('{"schemaVersion":1,"results":[{"ok":"no","description":"d","message":"m"}],"errors":[]}') })).toEqual({
+      expect(await run({ 'spec-guard': printing('{"tool":"spec-guard","command":"check","schemaVersion":2,"results":5,"findings":[]}') })).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-guard printed results that is not a list\n' });
+      expect(await run({ 'spec-guard': printing('{"tool":"spec-guard","command":"check","schemaVersion":1,"results":[{"ok":"no","description":"d","message":"m"}],"errors":[]}') })).toEqual({
         code: 2,
         stdout: '',
         stderr: 'spec-harness: spec-guard printed results[0].ok that is not true or false\n',
@@ -384,7 +442,7 @@ describe('audit of a round', () => {
     });
 
     it('reads a plan with both lists empty as refusing nothing, and refuses a document without the plan', async () => {
-      const report = await audited({ 'spec-brief': fakeBrief(archive({ plan: { blocking: [], warnings: [] } }), 0) });
+      const report = await audited({ 'spec-brief': fakeBrief(archive({ plan: { refused: false, blocking: [], warnings: [] } }), 0) });
       expect(report.measured['archive']).toBe('asked');
       expect(report.findings.filter((f) => f.rule.startsWith('archive'))).toEqual([]);
       // spec-brief writes the plan in every version read: a document without one is of another shape, not a plan that refuses nothing.
@@ -392,15 +450,31 @@ describe('audit of a round', () => {
       expect(await cli(['audit', '1', '--format', 'json'], r.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-brief archive printed a document without plan\n' });
     });
 
+    it('stops with exit 2 where spec-brief exits otherwise than its plan says, as it exits 1 exactly where a reason blocks the archive', async () => {
+      const exiting = async (plan: Record<string, unknown>, code: number) => {
+        const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), 'spec-brief': fakeBrief(archive({ plan }), code) } });
+        return cli(['audit', '1', '--format', 'json'], r.root);
+      };
+      const blocked = { refused: true, blocking: [{ rule: 'open-task', severity: 'error', message: 'm' }], warnings: [] };
+      expect(await exiting({ refused: false, blocking: [], warnings: [] }, 1)).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: 'spec-harness: spec-brief archive exited 1 with 0 reason(s) blocking the archive, where spec-brief exits 0\n',
+      });
+      expect(await exiting(blocked, 0)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-brief archive exited 0 with 1 reason(s) blocking the archive, where spec-brief exits 1\n' });
+    });
+
     it('says the assertions could not be run when spec-guard exits 2', async () => {
       const report = await audited({ 'spec-guard': guard() });
-      expect(report.measured['assertions']).toBe('unavailable');
+      expect(report.measured).toMatchObject({ assertions: 'unavailable', unreadableAssertions: 0, notRunAssertions: 0, unrecordedAssertions: 0 });
       expect(report.findings.find((f) => f.rule === 'assertions-unchecked')?.message).toContain("spec-guard could not run the brief's assertions");
     });
   });
 
   it('counts what spec-guard places in the brief, however the path is written, or places nowhere, and nothing it places elsewhere', async () => {
     const report = {
+      tool: 'spec-guard',
+      command: 'check',
       schemaVersion: 1,
       results: [
         { ok: false, description: 'd', message: 'placed in the brief', spec: { file: 'briefs\\001_rotate-tokens.md', line: 22 } },
@@ -411,11 +485,15 @@ describe('audit of a round', () => {
         { message: 'placed nowhere, written nowhere' },
         { message: 'placed elsewhere', raw: '<!-- x -->', spec: { file: 'docs/adr/0003.md', line: 2 } },
       ],
+      maskedDirectives: [
+        { spec: { file: 'briefs\\001_rotate-tokens.md', line: 23, column: 1 }, inside: 'fenced code' },
+        { spec: { file: 'docs/adr/0003.md', line: 7, column: 1 }, inside: 'fenced code' },
+      ],
     };
     const fake = temp();
     write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`);
-    write(fake, 'empty.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 2, results: [], findings: [] }));\n');
-    write(fake, 'moved.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 2, results: [] }));\n');
+    write(fake, 'empty.js', 'process.stdout.write(JSON.stringify({ tool: "spec-guard", command: "check", schemaVersion: 2, results: [], findings: [], directives: [] }));\n');
+    write(fake, 'moved.js', 'process.stdout.write(JSON.stringify({ tool: "spec-guard", command: "check", schemaVersion: 2, results: [] }));\n');
     const tools = (script: string): Record<string, string[]> => ({ 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, script)] });
     const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('guard.js') });
     const audited = parsed<Report & { measured: { goals: unknown } }>(await cli(['audit', '1', '--format', 'json'], r.root));
@@ -426,6 +504,9 @@ describe('audit of a round', () => {
       { rule: 'assertion-unreadable', line: 0, subject: '' },
     ]);
     expect(judged[0]?.message).toContain('placed in the brief');
+    expect(audited.findings.filter((f) => f.rule === 'assertion-not-run').map((f) => [f.line, f.subject, f.message])).toEqual([
+      [23, '@assert', 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'],
+    ]);
     const empty = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('empty.js') });
     const none = parsed<Report & { measured: { goals: unknown; unreadableAssertions: unknown } }>(await cli(['audit', '1', '--format', 'json'], empty.root));
     expect(none.measured).toMatchObject({ goals: { held: 0, failed: 0 }, unreadableAssertions: 0 });

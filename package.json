@@ -74,6 +74,7 @@
     }
   },
   "devDependencies": {
+    "@babel/parser": "^8.0.10",
     "@spec-family/spec-brief": "^0.17.0",
     "@spec-family/spec-guard": "^0.37.0",
     "@stryker-mutator/core": "^10.1.1",

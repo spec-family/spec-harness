@@ -346,3 +346,66 @@ describe('one scan, many questions', () => {
     expect(fresh.titleAndStatus('# Two\n').title).toBe('Two');
   });
 });
+
+describe('@assert openings', () => {
+  const openings = (text: string): number[] => createReader().assertOpenings(text);
+  /** The offset of each needle, each the first after the one before. */
+  const at = (text: string, ...needles: string[]): number[] => {
+    let from = 0;
+    return needles.map((needle) => {
+      from = text.indexOf(needle, from);
+      expect(from, needle).toBeGreaterThanOrEqual(0);
+      return from;
+    });
+  };
+
+  it('finds each opening spec-guard runs as an assertion, closed or not, whatever its case, and nothing else', () => {
+    expect(openings('# B\n\n<!-- @assert-count min="1"\n')).toEqual([5]);
+    expect(openings('<!-- @assert-a\n<!-- @assert-b\n')).toEqual([0, 15]);
+    expect(openings('<!-- @assert-count min="1" -->')).toEqual([0]);
+    expect(openings('<!-- @assert-a --> <!-- @assert-b -->')).toEqual([0, 19]);
+    expect(openings('<!--@Assert-count min="1" -->\n<!--\t@ASSERT-absence\n')).toEqual([0, 30]);
+    expect(openings('# B\n\n<!-- note -->\n<!-- @spec-scope x -->\n@assert-count <!-- assert-count -->\n')).toEqual([]);
+    expect(openings('# B\n\n```\n<!-- @spec-scope x -->\n```\n')).toEqual([]);
+  });
+
+  it('finds an opening an earlier comment holds: after an unclosed @spec- opening, and in the body of a comment a later --> closes', () => {
+    expect(openings('<!-- @spec-foo\n<!-- @assert-count\n')).toEqual([15]);
+    const swallowed = '<!-- @assert-a x="1"\n<!-- @assert-b -->';
+    expect(openings(swallowed)).toEqual(at(swallowed, '<!-- @assert-a', '<!-- @assert-b'));
+  });
+
+  it('finds no opening in a quoted value of an enclosing @assert comment, in double quotes or single, which spec-guard reads as that value', () => {
+    expect(openings('<!-- @assert-absence pattern="<!-- @assert-count" files="docs/**" -->')).toEqual([0]);
+    expect(openings("<!-- @assert-absence pattern='<!-- @assert-count' files=\"docs/**\" -->")).toEqual([0]);
+    expect(openings('<!-- @assert-absence p="<!-- @assert-count" -->')).toEqual([0]);
+    expect(openings('<!-- @assert-absence p="a \\" <!-- @assert-count" -->')).toEqual([0]);
+    const second = 'text <!-- @assert-a --> <!-- @assert-absence q="1" pattern="x <!-- @assert-count y" -->';
+    expect(openings(second)).toEqual(at(second, '<!-- @assert-a', '<!-- @assert-absence'));
+    // A quote never closed starts no value, so an opening after it is one; a quote that a later quote closes does.
+    const unclosed = '<!-- @assert-absence files="docs/**" pattern="<!-- @assert-count -->';
+    expect(openings(unclosed)).toEqual(at(unclosed, '<!-- @assert-absence', '<!-- @assert-count'));
+    expect(openings('<!-- @assert-absence pattern="<!-- @assert-count files="docs/**" -->')).toEqual([0]);
+    // A value of another kind of comment is no assertion's text: spec-guard records none of what it holds.
+    const scoped = '<!-- @spec-note text="<!-- @assert-count" -->';
+    expect(openings(scoped)).toEqual(at(scoped, '<!-- @assert-count'));
+    // A value that is not quoted holds no opening.
+    const bare = '<!-- @assert-absence pattern=<!-- @assert-count -->';
+    expect(openings(bare)).toEqual(at(bare, '<!-- @assert-absence', '<!-- @assert-count'));
+  });
+
+  it('finds each opening code, raw HTML or front matter hides, quoted or not, as spec-guard records each masked', () => {
+    const fenced = '# B\n\n```\n<!-- @assert-absence pattern="<!-- @assert-count" -->\n```\n';
+    expect(openings(fenced)).toEqual(at(fenced, '<!-- @assert-absence', '<!-- @assert-count'));
+    expect(openings('`<!-- @assert-x -->`')).toEqual([1]);
+    expect(openings('---\nnote: <!-- @assert-x\n---\n# B\n')).toEqual([10]);
+    const html = '<div>\n<!-- @spec-x --> <!-- @assert-x -->\n</div>\n';
+    expect(openings(html)).toEqual(at(html, '<!-- @assert-x'));
+  });
+
+  it('gives the openings in order, wherever each was found, at their offsets in the text after a byte-order mark', () => {
+    const text = 'x\n<!-- @assert-a -->\n\n```\n<!-- @assert-b -->\n```\n\n<!-- @assert-c -->\n\n    <!-- @assert-d -->\n';
+    expect(openings(text)).toEqual(at(text, '<!-- @assert-a', '<!-- @assert-b', '<!-- @assert-c', '<!-- @assert-d'));
+    expect(openings('\uFEFF<!-- @assert-x -->\n`<!-- @assert-y -->`')).toEqual([1, 21]);
+  });
+});
