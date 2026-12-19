@@ -54,7 +54,7 @@ const reader = createReader();
  * lists: a positional id, else the active one. The command line refuses the
  * id beside `--brief` before it gets here (usage.ts).
  */
-async function namedBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ active: ActiveBrief; briefs: BriefRow[] }> {
+async function namedBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ active: ActiveBrief; briefs: readonly BriefRow[] }> {
   const briefs = await workspace.siblings.briefs();
   return { active: findActive(briefs, { argument: positional, flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } }), briefs };
 }
@@ -68,7 +68,7 @@ function briefNamed(active: ActiveBrief): BriefRow {
 }
 
 /** The brief a command acts on: a positional id, else the active one. */
-export async function targetBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ brief: BriefRow; briefs: BriefRow[] }> {
+export async function targetBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ brief: BriefRow; briefs: readonly BriefRow[] }> {
   const { active, briefs } = await namedBrief(workspace, options, io, positional);
   return { brief: briefNamed(active), briefs };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { idFromBranch, idKey, sameId } from '../../src/branch.js';
-import { findActive, inputsOf, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS, type ActiveBrief } from '../../src/briefs.js';
+import { readForeign } from '../../src/answers.js';
+import { findActive, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS, type ActiveBrief } from '../../src/briefs.js';
 import type { BriefRow } from '../../src/types.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 import { row } from './helpers.js';
@@ -31,9 +32,12 @@ const FULL = {
   waitingOn: ['7'],
 };
 
+/** What spec-brief printed: a document, as JSON text. */
+const text = (value: unknown): string => JSON.stringify(value);
+
 function refusal(value: unknown): string {
   try {
-    parseBriefList(value);
+    parseBriefList(text(value));
   } catch (error) {
     expect(error).toBeInstanceOf(SiblingOutputError);
     expect((error as Error).name).toBe('SiblingOutputError');
@@ -44,48 +48,61 @@ function refusal(value: unknown): string {
 
 describe('spec-brief list documents', () => {
   it('reads every field of a row', () => {
-    expect(parseBriefList(document([FULL]))).toEqual([FULL]);
+    expect(parseBriefList(text(document([FULL])))).toEqual([FULL]);
   });
 
-  it('reads every schema version it knows: 1 from spec-brief 0.1.0, and 2 and 3', () => {
-    expect(SUPPORTED_SCHEMA_VERSIONS).toEqual([1, 2, 3]);
-    for (const schemaVersion of [1, 2, 3]) expect(parseBriefList(document([FULL], { schemaVersion }))).toHaveLength(1);
+  it('reads the schema versions the gate reads, 2 and 3, and no longer 1, the version of spec-brief 0.1.0', () => {
+    expect(SUPPORTED_SCHEMA_VERSIONS).toEqual([2, 3]);
+    for (const schemaVersion of [2, 3]) expect(parseBriefList(text(document([FULL], { schemaVersion })))).toHaveLength(1);
+    const reads = 'this spec-harness reads schemaVersion 2 and schemaVersion 3: upgrade spec-harness, or pin spec-brief to a release this one reads';
+    expect(refusal(document([FULL], { schemaVersion: 1 }))).toBe(`spec-brief list printed schemaVersion 1; ${reads}`);
+    expect(refusal(document([FULL], { schemaVersion: 4 }))).toBe(`spec-brief list printed schemaVersion 4; ${reads}`);
+    expect(refusal(document([FULL], { schemaVersion: '2' }))).toBe(`spec-brief list printed schemaVersion "2", text where spec-brief writes a number; ${reads}`);
+    expect(refusal(document([FULL], { schemaVersion: undefined }))).toBe(`spec-brief list printed a list without schemaVersion; ${reads}`);
   });
 
-  it('refuses a schema version it does not know, rather than half-reading it', () => {
-    expect(refusal(document([FULL], { schemaVersion: 4 }))).toBe('spec-brief printed schemaVersion 4; this harness reads 1, 2, 3');
-    expect(refusal(document([FULL], { schemaVersion: 0 }))).toContain('schemaVersion 0');
-    expect(refusal(document([FULL], { schemaVersion: '2' }))).toContain('schemaVersion 2;');
-    expect(refusal(document([FULL], { schemaVersion: undefined }))).toContain('schemaVersion undefined');
+  it('takes the text spec-brief printed, and says so to a caller that hands it a parsed document', () => {
+    for (const value of [document([FULL]), null, [FULL]]) {
+      expect(() => parseBriefList(value as never)).toThrow(new TypeError('parseBriefList takes the text spec-brief list printed since spec-harness 0.30.0, not a parsed document'));
+    }
+    expect(() => parseBriefList('not json')).toThrow(new SiblingOutputError('spec-brief exited 0 without JSON: not json'));
   });
 
   it('refuses what is not a list document from spec-brief', () => {
-    const message = 'spec-brief did not print a list document';
-    expect(refusal(null)).toBe(message);
-    expect(refusal([FULL])).toBe(message);
-    expect(refusal('text')).toBe(message);
-    expect(refusal(document([FULL], { tool: 'spec-guard' }))).toBe(message);
-    expect(refusal(document([FULL], { command: 'lint' }))).toBe(message);
-    expect(refusal(document([FULL], { briefs: {} }))).toBe('spec-brief list has no "briefs"');
+    expect(refusal(null)).toBe('spec-brief list printed a document that is not an object');
+    expect(refusal([FULL])).toBe('spec-brief list printed a document that is not an object');
+    expect(refusal('text')).toBe('spec-brief list printed a document that is not an object');
+    expect(refusal(document([FULL], { tool: 'spec-guard' }))).toBe('spec-brief list printed tool "spec-guard" where spec-brief writes "spec-brief"');
+    expect(refusal(document([FULL], { command: 'lint' }))).toBe('spec-brief list printed command "lint" where spec-brief writes "list"');
+    expect(refusal(document([FULL], { briefs: {} }))).toBe('spec-brief list printed briefs that is not a list');
+    expect(refusal(document([FULL], { briefs: undefined }))).toBe('spec-brief list printed a document without briefs');
   });
 
-  it('refuses a row of the wrong shape, naming it', () => {
-    expect(refusal(document([FULL, 'x']))).toBe('briefs[1] is not an object');
-    expect(refusal(document([[FULL]]))).toBe('briefs[0] is not an object');
-    expect(refusal(document([{ ...FULL, id: 12 }]))).toBe('briefs[0] has no id or file');
-    expect(refusal(document([{ ...FULL, file: undefined }]))).toBe('briefs[0] has no id or file');
-    expect(refusal(document([{ ...FULL, phase: 'done' }]))).toBe('briefs[0].phase is "done"');
-    expect(refusal(document([{ ...FULL, title: 3 }]))).toBe('briefs[0].title is not a string');
-    expect(refusal(document([{ ...FULL, status: false }]))).toBe('briefs[0].status is not a string');
-    expect(refusal(document([{ ...FULL, type: {} }]))).toBe('briefs[0].type is not a string');
-    expect(refusal(document([{ ...FULL, dependsOn: '7' }]))).toBe('briefs[0].dependsOn is not a list of strings');
-    expect(refusal(document([{ ...FULL, affectedFiles: [1] }]))).toBe('briefs[0].affectedFiles is not a list of strings');
-    expect(refusal(document([{ ...FULL, protectedFiles: 'src/**' }]))).toBe('briefs[0].protectedFiles is not a list of strings');
-    expect(refusal(document([{ ...FULL, waitingOn: [null] }]))).toBe('briefs[0].waitingOn is not a list of strings');
+  it('refuses a row of the wrong shape, naming the field', () => {
+    const refused = (row: unknown, at = 0) => refusal(document(at === 0 ? [row] : [FULL, row]));
+    expect(refused('x', 1)).toBe('spec-brief list printed briefs[1] that is not an object');
+    expect(refused([FULL])).toBe('spec-brief list printed briefs[0] that is not an object');
+    expect(refused({ ...FULL, id: 12 })).toBe('spec-brief list printed briefs[0].id that is not text');
+    expect(refused({ ...FULL, file: undefined })).toBe('spec-brief list printed briefs[0].file that is not text');
+    expect(refused({ ...FULL, phase: 'done' })).toBe('spec-brief list printed briefs[0].phase that is not "live" or "archived"');
+    expect(refused({ ...FULL, title: 3 })).toBe('spec-brief list printed briefs[0].title that is not text');
+    expect(refused({ ...FULL, status: false })).toBe('spec-brief list printed briefs[0].status that is not text');
+    expect(refused({ ...FULL, type: {} })).toBe('spec-brief list printed briefs[0].type that is not text');
+    expect(refused({ ...FULL, dependsOn: '7' })).toBe('spec-brief list printed briefs[0].dependsOn that is not a list');
+    expect(refused({ ...FULL, affectedFiles: [1] })).toBe('spec-brief list printed briefs[0].affectedFiles[0] that is not text');
+    expect(refused({ ...FULL, protectedFiles: 'src/**' })).toBe('spec-brief list printed briefs[0].protectedFiles that is not a list');
+    expect(refused({ ...FULL, waitingOn: ['7', null] })).toBe('spec-brief list printed briefs[0].waitingOn[1] that is not text');
+  });
+
+  it('refuses a row without a list spec-brief always writes, where it read as an empty one', () => {
+    for (const key of ['dependsOn', 'affectedFiles', 'protectedFiles', 'waitingOn']) {
+      expect(refusal(document([FULL, { ...FULL, [key]: undefined }])), key).toBe(`spec-brief list printed a document without briefs[1].${key}`);
+    }
   });
 
   it('fills what a row leaves out with the empty reading, never a guess', () => {
-    const [read] = parseBriefList(document([{ id: '1', file: 'briefs/001.md', phase: 'archived' }]));
+    const lists = { dependsOn: [], affectedFiles: [], protectedFiles: [], waitingOn: [] };
+    const [read] = parseBriefList(text(document([{ id: '1', file: 'briefs/001.md', phase: 'archived', ...lists }])));
     expect(read).toEqual({
       id: '1',
       file: 'briefs/001.md',
@@ -94,13 +111,11 @@ describe('spec-brief list documents', () => {
       status: null,
       type: null,
       wave: null,
-      dependsOn: [],
-      affectedFiles: [],
-      protectedFiles: [],
+      ...lists,
       tasks: { total: 0, checked: 0 },
       ready: false,
-      waitingOn: [],
     });
+    expect(read).not.toHaveProperty('problems');
   });
 
   it('reads what spec-brief could not read of a brief, and nothing where it says nothing', () => {
@@ -108,29 +123,33 @@ describe('spec-brief list documents', () => {
       { rule: 'field', field: 'protectedFiles', line: 6, message: '"protectedFiles" is an inline list with no closing ]' },
       { rule: 'encoding', field: null, line: 1, message: 'the brief is UTF-16' },
     ];
-    expect(parseBriefList(document([{ ...FULL, problems }]))).toEqual([{ ...FULL, problems }]);
+    expect(parseBriefList(text(document([{ ...FULL, problems }])))).toEqual([{ ...FULL, problems }]);
     // Read whole, and a spec-brief that cannot say, are told apart.
-    expect(parseBriefList(document([{ ...FULL, problems: [] }]))).toEqual([{ ...FULL, problems: [] }]);
-    expect(parseBriefList(document([FULL]))[0]).not.toHaveProperty('problems');
-    expect(refusal(document([{ ...FULL, problems: {} }]))).toBe('briefs[0].problems is not a list');
-    expect(refusal(document([{ ...FULL, problems: ['x'] }]))).toBe('briefs[0].problems[0] is not an object');
-    const shape = 'briefs[0].problems[0] is not a rule, a field or null, a line and a message';
-    for (const bad of [{ ...problems[0], rule: 1 }, { ...problems[0], field: 2 }, { ...problems[0], line: '6' }, { ...problems[0], message: null }, { rule: 'field', line: 1, message: 'm' }]) {
-      expect(refusal(document([{ ...FULL, problems: [bad] }])), JSON.stringify(bad)).toBe(shape);
+    expect(parseBriefList(text(document([{ ...FULL, problems: [] }])))).toEqual([{ ...FULL, problems: [] }]);
+    expect(parseBriefList(text(document([FULL])))[0]).not.toHaveProperty('problems');
+    expect(refusal(document([{ ...FULL, problems: {} }]))).toBe('spec-brief list printed briefs[0].problems that is not a list');
+    expect(refusal(document([{ ...FULL, problems: ['x'] }]))).toBe('spec-brief list printed briefs[0].problems[0] that is not an object');
+    const bad: readonly [Record<string, unknown>, string][] = [
+      [{ ...problems[0], rule: 1 }, 'rule that is not text'],
+      [{ ...problems[0], field: 2 }, 'field that is not text'],
+      [{ rule: 'field', line: 1, message: 'm' }, 'field that is not text'],
+      [{ ...problems[0], line: '6' }, 'line that is not a number'],
+      [{ ...problems[0], message: null }, 'message that is not text'],
+    ];
+    for (const [problem, said] of bad) {
+      expect(refusal(document([{ ...FULL, problems: [problems[1], problem] }])), JSON.stringify(problem)).toBe(`spec-brief list printed briefs[0].problems[1].${said}`);
     }
   });
 
   it('reads a wave, tasks and readiness only when they have their types', () => {
-    const [read] = parseBriefList(
-      document([{ ...FULL, wave: '2', tasks: { total: '3', checked: 1 }, ready: 'yes', title: null }]),
-    );
+    const [read] = parseBriefList(text(document([{ ...FULL, wave: '2', tasks: { total: '3', checked: 1 }, ready: 'yes', title: null }])));
     expect(read?.wave).toBeNull();
     expect(read?.tasks).toEqual({ total: 0, checked: 1 });
     expect(read?.ready).toBe(false);
     expect(read?.title).toBeNull();
-    const [counted] = parseBriefList(document([{ ...FULL, tasks: { total: 3, checked: '1' } }]));
+    const [counted] = parseBriefList(text(document([{ ...FULL, tasks: { total: 3, checked: '1' } }])));
     expect(counted?.tasks).toEqual({ total: 3, checked: 0 });
-    const [other] = parseBriefList(document([{ ...FULL, tasks: [3, 1], ready: true }]));
+    const [other] = parseBriefList(text(document([{ ...FULL, tasks: [3, 1], ready: true }])));
     expect(other?.tasks).toEqual({ total: 0, checked: 0 });
     expect(other?.ready).toBe(true);
   });
@@ -483,7 +502,8 @@ describe('what a list answer was read from', () => {
     directories: [{ path: 'briefs', entries: ['001_a.md', 'README.md'] }],
     git: { index: B, ignores: [{ path: '.gitignore', sha256: null }, { path: 'C:/repo/.git/info/exclude', sha256: A }] },
   };
-  const of = (inputs: unknown): unknown => inputsOf(document([FULL], { inputs }));
+  // Read through the gate, as every list is: the rows are read whatever the inputs answer.
+  const of = (inputs: unknown): unknown => readForeign('brief list', { code: 0, stdout: text(document([FULL], { inputs })), stderr: '' }).read().inputs;
 
   it('reads every input it lists, and git as not asked where it says so', () => {
     expect(of(INPUTS)).toEqual({ tool: '0.10.0', files: INPUTS.files, directories: INPUTS.directories, git: INPUTS.git });
@@ -500,9 +520,7 @@ describe('what a list answer was read from', () => {
   });
 
   it('is none where the answer may not be kept: no inputs, keep anything but true, no version', () => {
-    expect(inputsOf(document([FULL]))).toBeNull();
-    expect(inputsOf(null)).toBeNull();
-    expect(inputsOf([INPUTS])).toBeNull();
+    expect(of(undefined)).toBeNull();
     for (const inputs of [null, [], 'inputs', { ...INPUTS, keep: false }, { ...INPUTS, keep: 'true' }, { ...INPUTS, keep: 1 }, { ...INPUTS, keep: undefined }, { ...INPUTS, tool: undefined }, { ...INPUTS, tool: 10 }]) {
       expect(of(inputs), JSON.stringify(inputs)).toBeNull();
     }

@@ -29,7 +29,7 @@ const PROBLEM = 'the branch names brief 020, which is archived; a closed round w
 /** A spec-brief that lists brief 020 in `phase`, at `file`, wherever it is asked. */
 function specBrief(phase: 'archived' | 'live' = 'archived', file = phase === 'archived' ? ARCHIVED : LIVE): string[] {
   const directory = temp();
-  const row = { id: '020', file, phase, status: phase === 'archived' ? 'archived' : 'active', title: 'Compute', affectedFiles: ['src/app/**'], protectedFiles: ['src/db/**'] };
+  const row = { id: '020', file, phase, status: phase === 'archived' ? 'archived' : 'active', title: 'Compute', dependsOn: [], affectedFiles: ['src/app/**'], protectedFiles: ['src/db/**'], waitingOn: [] };
   const document = JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 2, briefs: [row] });
   write(directory, 'spec-brief.js', `process.stdout.write(${JSON.stringify(document)});\n`);
   return ['node', join(directory, 'spec-brief.js')];

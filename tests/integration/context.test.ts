@@ -452,7 +452,7 @@ describe('context', () => {
 
   it('says the rules could not be read when spec-guard answers a query with a document of another shape, and gives the rest of the packet', async () => {
     const fake = temp();
-    write(fake, 'guard.js', 'process.stdout.write(JSON.stringify({ results: 5 }));\n');
+    write(fake, 'guard.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 2, specFiles: [], results: 5 }));\n');
     const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, 'guard.js')] } });
     const result = await cli(['context', '1'], r.root);
     expect(result.code).toBe(0);

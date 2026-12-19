@@ -11,7 +11,7 @@ function workspace(): Workspace {
     root: '/repo',
     locate: () => ({ kind: 'absent', reason: 'not in a unit test' }),
     briefs: async () => [],
-    json: async () => ({ absent: 'not in a unit test' }),
+    ask: async () => ({ absent: 'not in a unit test' }),
     keeping: () => siblings,
   };
   return { root: '/repo', commonDir: '/repo/.git', config: DEFAULT_CONFIG, siblings, branch: null, cwd: '/repo' };

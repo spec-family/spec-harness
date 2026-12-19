@@ -690,7 +690,11 @@ describe('the siblings', () => {
     const tool = fake("process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 9, briefs: [] }));");
     const repo = repository({}, { tools: { 'spec-brief': tool } });
     const result = await cli(['guard', 'a.ts', '--brief', '1'], repo.root);
-    expect(result).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-brief printed schemaVersion 9; this harness reads 1, 2, 3\n' });
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'spec-harness: spec-brief list printed schemaVersion 9; this spec-harness reads schemaVersion 2 and schemaVersion 3: upgrade spec-harness, or pin spec-brief to a release this one reads\n',
+    });
   });
 
   it('refuses a sibling that prints no JSON, quoting what it said', async () => {
@@ -753,7 +757,7 @@ describe('the siblings', () => {
   });
 
   it('stops with exit 2, not a stack trace, when the brief spec-brief names cannot be read', async () => {
-    const tool = fake("process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 2, briefs: [{ id: '001', file: 'briefs/gone.md', phase: 'live' }] }));");
+    const tool = fake("process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 2, briefs: [{ id: '001', file: 'briefs/gone.md', phase: 'live', dependsOn: [], affectedFiles: [], protectedFiles: [], waitingOn: [] }] }));");
     const repo = repository({}, { tools: { 'spec-brief': tool } });
     expect(await cli(['context', '1'], repo.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: briefs/gone.md cannot be read\n' });
   });
@@ -761,7 +765,7 @@ describe('the siblings', () => {
   it('passes arguments to a sibling as they are, never through a shell', async () => {
     // The sibling reports the arguments it received as the brief's title.
     const tool = fake(
-      "process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 2, briefs: [{ id: '001', file: 'briefs/001_rotate-tokens.md', phase: 'live', title: JSON.stringify(process.argv.slice(2)) }] }));",
+      "process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 2, briefs: [{ id: '001', file: 'briefs/001_rotate-tokens.md', phase: 'live', title: JSON.stringify(process.argv.slice(2)), dependsOn: [], affectedFiles: [], protectedFiles: [], waitingOn: [] }] }));",
     );
     const repo = repository({ [BRIEF_FILE]: brief() }, { tools: { 'spec-brief': [...tool, 'a b;c', '$(exit 7)', '%PATH%'] } });
     const result = await cli(['context', '1'], repo.root);

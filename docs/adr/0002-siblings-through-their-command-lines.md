@@ -989,6 +989,42 @@ changes, and no tool of the family reads the field. SARIF keeps the release
 in `tool.driver.version`, which is SARIF's. A field removed is a minor
 release (spec-core's ADR-0009).
 
+*Amended 2026-12-20.* **Sibling output is parsed in one place, and nothing
+parsed leaves it.** The Decision reads a document only at a `schemaVersion`
+this release knows. That held for spec-guard's run and spec-brief's list,
+each checked where it was read; spec-guard's query and spec-brief's archive
+plan were read at any version, and a list that every version writes was
+read as an empty one where it was absent, so a document of another shape
+passed as one that says nothing: an archive document without `plan` was a
+plan that refuses nothing. From 0.30.0 the sentence is this rule:
+
+- Every document a sibling prints is parsed by one gate, `readForeign` in
+  `answers.ts`, which hands out each kind's reading and never the parsed
+  document. `tests/source.test.ts` counts every parse of JSON in `src/` by
+  file and function, each other one with its reason, and holds the gate's
+  exports to `readForeign`, `foreignVersions` and `SiblingOutputError`.
+- Every document passes, in order: it is an object; its identity, where
+  its sibling writes one in every version read, so spec-brief's `tool` and
+  `command` and none of spec-guard's, which wrote them only from 0.35.0;
+  its version, the newest version field it writes, as a number on an
+  allowlist kept per kind and field; and every list that version writes.
+- A list is optional only for a reason named beside its reading: the
+  query's `unmatchedSpecs`, which spec-guard leaves out where every pattern
+  matched a file; a list row's `problems`, which a spec-brief before 0.15.0
+  that `tools` names does not write, read as "cannot say"; and `inputs`,
+  where a doubt keeps the answer from being given again and changes
+  nothing of it.
+- A document refused is a `SiblingOutputError` that names what printed it,
+  the field, and the versions this release reads. A sibling that printed
+  no JSON is one too, in the words it had. Callers keep their mapping: the
+  query's leaves the rules unavailable, and a refused archive plan, run or
+  list stops the command with exit 2. A kept list of spec-brief's is read
+  through the gate whole before a file it names is hashed.
+
+A version is read once a reading and a fixture of its printed text are
+added for it. A release that refuses a document it read is a minor one
+(spec-core's ADR-0009).
+
 ## Consequences
 
 Each tool is released, pinned and dropped on its own, and the harness adds no

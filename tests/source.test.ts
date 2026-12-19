@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { minimumsOf } from '../scripts/minimum-siblings.js';
+import { babel } from '../scripts/mutation-unmeasured.mjs';
 import { pluginDrift, releaseOf } from '../scripts/release.js';
 import { ConfigError, parseConfig, SIBLINGS } from '../src/config.js';
 import { GUARD_HOOK, mcpServer, mergeClaudeSettings, mergeMcp, PROJECT_DIR, PROJECT_DIR_OR_HERE, withSessionStart } from '../src/configure.js';
@@ -103,6 +104,169 @@ describe('no shell', () => {
       expect(source, path).not.toMatch(/(?<![.\w])(?:exec|execSync|spawn|spawnSync)\(/);
       expect(source, path).toMatch(/\bexecFile\(/);
     }
+  });
+});
+
+/** A node of a source Babel parsed, as far as these tests read one. */
+interface AstNode {
+  readonly type: string;
+  readonly loc: { readonly start: { readonly line: number } };
+  readonly [key: string]: unknown;
+}
+
+const isNode = (value: unknown): value is AstNode => typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
+
+/** The keys of a node that hold no code: its comments, among them, are no nodes here. */
+const NOT_CODE = new Set(['leadingComments', 'trailingComments', 'innerComments', 'loc', 'extra']);
+
+/** Each node of a parsed source, with the nodes it stands in, outermost first. */
+function* nodesOf(node: AstNode, around: readonly AstNode[] = []): Generator<{ readonly node: AstNode; readonly around: readonly AstNode[] }> {
+  yield { node, around };
+  const inner = [...around, node];
+  for (const [key, value] of Object.entries(node)) {
+    if (NOT_CODE.has(key)) continue;
+    for (const child of Array.isArray(value) ? value : [value]) if (isNode(child)) yield* nodesOf(child, inner);
+  }
+}
+
+/** The name of the function declaration a node stands in, nearest first, or `(module)`. */
+function declaredIn(around: readonly AstNode[]): string {
+  const declaration = around.findLast((node) => node.type === 'FunctionDeclaration');
+  return declaration === undefined ? '(module)' : String((declaration['id'] as AstNode)['name']);
+}
+
+type Parsed = (source: string) => AstNode;
+
+const parser = async (): Promise<Parsed> => {
+  const parse = await babel();
+  return (source) => (parse(source) as { program: AstNode }).program;
+};
+
+/**
+ * Each place a source reaches `JSON` for anything but to write it, by the
+ * function declaration it stands in: `JSON.parse` called or not, `JSON['parse']`
+ * in any quotes, `JSON` taken apart or named again, and `JSON` handed on.
+ * Read from the parsed source, so a comment or a string that names it is no
+ * place, and any spacing is one.
+ */
+function jsonReached(parse: Parsed, source: string): string[] {
+  const places: string[] = [];
+  for (const { node, around } of nodesOf(parse(source))) {
+    if (node.type !== 'Identifier' || node['name'] !== 'JSON') continue;
+    const parent = around.at(-1);
+    const property = parent?.['property'];
+    const writes = parent !== undefined && parent.type.endsWith('MemberExpression') && parent['object'] === node && parent['computed'] === false && isNode(property) && property['name'] === 'stringify';
+    if (!writes) places.push(declaredIn(around));
+  }
+  return places;
+}
+
+/**
+ * Each reference to `name`, an export of `src/fs.ts`, by the function
+ * declaration it stands in: under the name each import binds it to, and
+ * under its own, outside its definition and the imports.
+ */
+function referencesTo(parse: Parsed, path: string, name: string): string[] {
+  const program = parse(text(path));
+  const names = new Set([name]);
+  for (const statement of program['body'] as AstNode[]) {
+    if (statement.type !== 'ImportDeclaration') continue;
+    for (const specifier of statement['specifiers'] as AstNode[]) {
+      const imported = specifier['imported'];
+      if (specifier.type === 'ImportSpecifier' && isNode(imported) && (imported['name'] ?? imported['value']) === name) names.add(String((specifier['local'] as AstNode)['name']));
+    }
+  }
+  const places: string[] = [];
+  for (const { node, around } of nodesOf(program)) {
+    if (node.type !== 'Identifier' || !names.has(String(node['name']))) continue;
+    const parent = around.at(-1);
+    if (parent?.type === 'ImportSpecifier' || (parent?.type === 'FunctionDeclaration' && parent['id'] === node)) continue;
+    places.push(declaredIn(around));
+  }
+  return places;
+}
+
+const counted = (places: readonly string[]): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const place of places) counts[place] = (counts[place] ?? 0) + 1;
+  return counts;
+};
+
+describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-20)", () => {
+  /**
+   * Every parse of JSON in the harness's source, by file and function
+   * declaration, with how many it holds and why it reads no sibling's
+   * output. A parse outside the list, or one more inside a function listed,
+   * fails until it is listed here with its reason.
+   */
+  const PARSES: Readonly<Record<string, readonly [number, string]>> = {
+    'src/answers.ts readForeign': [1, 'the gate: every document a sibling prints'],
+    'src/siblings.ts declaredVersion': [1, "a package.json's version, npm's format, which only checkVersion reads, as semver"],
+    'src/round.ts pluginFile': [1, "the harness's own installed manifest, for the file its plugin export names"],
+    'src/fs.ts keptAnswer': [1, "the harness's own envelope of a kept answer, whose text goes to the gate"],
+    'src/fs.ts readJsonObject': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
+    'src/config.ts configFromText': [1, "the harness's configuration"],
+    'src/hooks.ts otherAgent': [1, 'a hook payload'],
+    'src/hooks.ts parseClaudeHook': [1, 'a hook payload'],
+    'src/hooks.ts parseCodexHook': [1, 'a hook payload'],
+    'src/hooks.ts parseCopilotHook': [2, 'a hook payload, and the tool arguments it carries as text'],
+    'src/hooks.ts questionOf': [1, 'a hook payload'],
+    'src/hooks.ts toolInput': [1, 'the tool arguments a hook payload carries as text'],
+    'src/hooks.ts warningsKept': [1, "the harness's own record of a call's warnings"],
+    'src/manifests.ts readNpm': [1, 'a package manifest the round changed'],
+    'src/round.ts listEscalations': [1, "the harness's own escalation request"],
+    'src/workspace.ts version': [1, "the harness's own package.json"],
+  };
+
+  /**
+   * Every caller of `readJsonObject`, a parse under another name, with how
+   * many calls it makes and what it reads: files a person or init writes,
+   * which carry no version, never a sibling's command line.
+   */
+  const READ_JSON_OBJECT: Readonly<Record<string, readonly [number, string]>> = {
+    'src/cli.ts doctorCommand': [1, "another agent's hooks file, for whether it runs the guard"],
+    'src/round.ts specBriefPlugin': [1, "spec-brief's configuration, for the plugins it loads"],
+    'src/round.ts pluginsRoot': [1, "Claude Code's record of the marketplaces it fetched"],
+    'src/round.ts pluginScripts': [1, "a cached plugin's hooks and MCP files"],
+    'src/round.ts claudeSettings': [1, "Claude Code's settings files"],
+    'src/round.ts claudeCodeWiring': [1, "the project's .mcp.json"],
+    'src/setup.ts plan': [10, 'the configuration and settings files init merges into, as readJson'],
+  };
+
+  it('reach JSON in each spelling of a parse, and are not misled by a comment, a string or spacing', async () => {
+    const parse = await parser();
+    const source = [
+      'function called(t: string) { return JSON.parse(t); }',
+      'function uncalled(ts: string[]) { return ts.map(JSON . parse); }',
+      'function indexed(t: string) { return [JSON[\'parse\'](t), JSON [ "parse" ] (t), JSON[`parse`](t)]; }',
+      'function takenApart(t: string) { const { parse } = JSON; return parse(t); }',
+      'function namedAgain(t: string) { const j = JSON; return j.parse(t); }',
+      'function handedOn(t: string) { return Reflect.get(JSON, "parse")(t); }',
+      'function optional(t: string) { return JSON?.parse(t); }',
+      'function writes(v: unknown) { return JSON.stringify(v); }',
+      '// JSON.parse(t) in a comment',
+      'function said() { /* JSON.parse */ return "JSON.parse(t)" + `${"JSON"}`; }',
+      'const atTop = JSON.parse("1");',
+    ].join('\n');
+    expect(counted(jsonReached(parse, source))).toEqual({ called: 1, uncalled: 1, indexed: 3, takenApart: 1, namedAgain: 1, handedOn: 1, optional: 1, '(module)': 1 });
+  });
+
+  it('parse JSON only in the gate, and where the list says why it is no sibling\'s output, as many times as it says', async () => {
+    const parse = await parser();
+    const found = counted(sources.flatMap((path) => jsonReached(parse, text(path)).map((within) => `${path} ${within}`)));
+    expect(found).toEqual(Object.fromEntries(Object.entries(PARSES).map(([place, [count]]) => [place, count])));
+  });
+
+  it("read JSON through readJsonObject only where the list says why, under whatever name the import binds it", async () => {
+    const parse = await parser();
+    const found = counted(sources.flatMap((path) => referencesTo(parse, path, 'readJsonObject').map((within) => `${path} ${within}`)));
+    expect(found).toEqual(Object.fromEntries(Object.entries(READ_JSON_OBJECT).map(([place, [count]]) => [place, count])));
+    // The bound name is read: setup.ts calls it as readJson.
+    expect(text('src/setup.ts')).toMatch(/readJsonObject as readJson\b/);
+  });
+
+  it('leave the gate as its readings alone: nothing parsed is exported from answers.ts', async () => {
+    expect(Object.keys(await import('../src/answers.js')).sort()).toEqual(['SiblingOutputError', 'foreignVersions', 'readForeign']);
   });
 });
 

@@ -1,17 +1,87 @@
 /**
- * What spec-guard and spec-brief answer in JSON, besides the brief list
- * briefs.ts reads: a query's rules, a run's results and errors, and an
- * archive's plan. Each is checked for the fields the harness reads, with the
- * types it reads them as, and a document of another shape is an error that
- * names the tool and the field (ADR-0002): the command that asked stops with
- * exit 2, as for any sibling that printed something it cannot read, rather
- * than crash halfway through the document or count what it could not read as
- * clean. Fields the harness does not read are not checked, so a sibling may
- * add to its documents freely.
+ * The gate every document a sibling prints passes through, and the only
+ * place one is parsed (ADR-0002, amended 2026-12-20): spec-guard's run over
+ * the briefs and its query, spec-brief's archive plan and its list of the
+ * briefs. Each is checked for who printed it, where every release read
+ * writes that, then for a version this release knows, checked by type, then
+ * for every list that version always writes, and read into typed values.
+ * A document that fails any of them is an error that names the tool and
+ * what it printed: the command that asked stops with exit 2, as for any
+ * sibling that printed something it cannot read, rather than crash halfway
+ * through the document or count what it could not read as clean. Fields the
+ * harness does not read are not checked, so a sibling may add to its
+ * documents freely.
+ *
+ * Nothing parsed leaves this module but the typed reading: a caller holds a
+ * `ForeignAnswer`, and a field of sibling output it has not passed the
+ * checks for is out of its reach.
  */
 
 import type { ArchiveReason } from './audit.js';
-import { SiblingOutputError } from './briefs.js';
+import type { BriefInputs, InputDirectory, InputFile } from './briefs.js';
+import type { SiblingRun } from './siblings.js';
+import type { BriefProblem, BriefRow } from './types.js';
+
+export class SiblingOutputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SiblingOutputError';
+  }
+}
+
+/** Where spec-guard places a directive. */
+export interface Spec {
+  readonly file: string;
+  readonly line: number;
+}
+
+export interface QueryRule {
+  readonly document: string;
+  readonly line: number;
+  readonly kind: string;
+  readonly description: string;
+  readonly reason: string | null;
+  /** Absent from a document that says nothing of it, which is in force. */
+  readonly inForce: boolean;
+}
+
+export interface GuardResult {
+  readonly ok: boolean;
+  readonly description: string;
+  readonly message: string;
+  readonly spec?: Spec | undefined;
+}
+
+export interface GuardError {
+  readonly message: string;
+  readonly raw: string;
+  readonly spec?: Spec | undefined;
+}
+
+/** What each document a sibling prints reads as, once it passed the gate. */
+export interface Foreign {
+  /** `spec-guard <files> --ignore-status --json`: its results, and the directives it could not read. */
+  readonly 'guard run': { readonly results: readonly GuardResult[]; readonly errors: readonly GuardError[] };
+  /** `spec-guard query <paths> --json`: the spec files read, the patterns that matched none, and the rules of each result, in order. */
+  readonly 'guard query': { readonly specFiles: readonly string[]; readonly unmatchedSpecs: readonly string[]; readonly results: readonly (readonly QueryRule[])[] };
+  /** `spec-brief archive <id> --dry-run --format json`: what it would refuse and warn about. */
+  readonly 'brief archive': { readonly blocking: readonly ArchiveReason[]; readonly warnings: readonly ArchiveReason[] };
+  /** `spec-brief list --archived --format json`: the briefs, and what the answer was read from, or `null` where it is not to be given again. */
+  readonly 'brief list': { readonly rows: readonly BriefRow[]; readonly inputs: BriefInputs | null };
+}
+
+export type ForeignKind = keyof Foreign;
+
+/**
+ * What a sibling printed, parsed and not yet read: its exit code and what it
+ * said on stderr, which a caller checks first, and its document, read by
+ * `read()` and refused there if it fails a check.
+ */
+export interface ForeignAnswer<K extends ForeignKind> {
+  readonly code: number;
+  readonly stderr: string;
+  read(): Foreign[K];
+}
 
 type Json = Record<string, unknown>;
 
@@ -24,14 +94,15 @@ function reader(printer: string) {
   const refuse = (where: string, expected: string): never => {
     throw new SiblingOutputError(`${printer} printed ${where} that is not ${expected}`);
   };
+  const absent = (where: string): never => {
+    throw new SiblingOutputError(`${printer} printed a document without ${where}`);
+  };
+  const object = (value: unknown, where: string): Json => (isObject(value) ? value : refuse(where, 'an object'));
   return {
-    object(value: unknown, where: string): Json {
-      return isObject(value) ? value : refuse(where, 'an object');
-    },
-    /** A list that is absent is an empty one. */
-    list(value: unknown, where: string): unknown[] {
-      if (value === undefined) return [];
-      return Array.isArray(value) ? (value as unknown[]) : refuse(where, 'a list');
+    object,
+    /** An object the document always writes. */
+    requiredObject(value: unknown, where: string): Json {
+      return value === undefined ? absent(where) : object(value, where);
     },
     /**
      * A list the document always writes, so that one absent is a document
@@ -39,7 +110,15 @@ function reader(printer: string) {
      * unreadable directives moved to another field reads as one with none.
      */
     requiredList(value: unknown, where: string): unknown[] {
-      if (value === undefined) throw new SiblingOutputError(`${printer} printed a document without ${where}`);
+      if (value === undefined) return absent(where);
+      return Array.isArray(value) ? value : refuse(where, 'a list');
+    },
+    /**
+     * A list a document may leave out, `undefined` where it does: what that
+     * says is the caller's to decide, and to write beside the call.
+     */
+    optionalList(value: unknown, where: string): unknown[] | undefined {
+      if (value === undefined) return undefined;
       return Array.isArray(value) ? value : refuse(where, 'a list');
     },
     text(value: unknown, where: string): string {
@@ -61,29 +140,164 @@ function reader(printer: string) {
   };
 }
 
-/** Where spec-guard places a directive. */
-export interface Spec {
-  readonly file: string;
-  readonly line: number;
+type Reader = ReturnType<typeof reader>;
+
+/** The fields a version is written in. */
+type VersionField = 'formatVersion' | 'schemaVersion';
+
+/** A document of one version read, once it is known to be of that version. */
+type Reading<K extends ForeignKind> = (read: Reader, top: Json) => Foreign[K];
+
+interface Kind<K extends ForeignKind> {
+  /** The sibling that prints it. */
+  readonly sibling: 'spec-guard' | 'spec-brief';
+  /** The sibling and its command, as every refusal names them. */
+  readonly printer: string;
+  /** The document, as a refusal of one without a version names it. */
+  readonly noun: string;
+  /**
+   * The `command` every release read writes, beside `tool`; `null` where
+   * one read does not: spec-guard writes them only from 0.35.0.
+   */
+  readonly command: string | null;
+  /**
+   * Each field a version is written in, oldest first, with the versions of
+   * it read, each by its own reading. A document is read by the newest field
+   * it writes. Keyed by number, so that a version written as text is no key.
+   */
+  readonly versions: ReadonlyMap<VersionField, ReadonlyMap<number, Reading<K>>>;
 }
 
-export interface QueryRule {
-  readonly document: string;
-  readonly line: number;
-  readonly kind: string;
-  readonly description: string;
-  readonly reason: string | null;
-  /** Absent from a document that says nothing of it, which is in force. */
-  readonly inForce: boolean;
+const KINDS: { readonly [K in ForeignKind]: Kind<K> } = {
+  // spec-guard wrote `formatVersion` 1 to 0.34, `schemaVersion` 1 beside it
+  // in 0.35.0, and from 0.36.0 `schemaVersion` 2 alone, which moved the
+  // unreadable directives from `errors` to `findings`.
+  'guard run': {
+    sibling: 'spec-guard',
+    printer: 'spec-guard',
+    noun: 'a run',
+    command: null,
+    versions: new Map([
+      ['formatVersion', new Map([[1, guardRun(versionOneErrors)]])],
+      [
+        'schemaVersion',
+        new Map([
+          [1, guardRun(versionOneErrors)],
+          [2, guardRun(versionTwoErrors)],
+        ]),
+      ],
+    ]),
+  },
+  'guard query': {
+    sibling: 'spec-guard',
+    printer: 'spec-guard query',
+    noun: 'an answer',
+    command: null,
+    versions: new Map([
+      ['formatVersion', new Map([[1, guardQuery]])],
+      [
+        'schemaVersion',
+        new Map([
+          [1, guardQuery],
+          [2, guardQuery],
+        ]),
+      ],
+    ]),
+  },
+  // Version 2 changed only `matrix`, which the harness never reads; 1, the
+  // version of spec-brief 0.1.0, is no longer read.
+  'brief archive': {
+    sibling: 'spec-brief',
+    printer: 'spec-brief archive',
+    noun: 'a plan',
+    command: 'archive',
+    versions: new Map([
+      [
+        'schemaVersion',
+        new Map([
+          [2, archivePlan],
+          [3, archivePlan],
+        ]),
+      ],
+    ]),
+  },
+  'brief list': {
+    sibling: 'spec-brief',
+    printer: 'spec-brief list',
+    noun: 'a list',
+    command: 'list',
+    versions: new Map([
+      [
+        'schemaVersion',
+        new Map([
+          [2, briefList],
+          [3, briefList],
+        ]),
+      ],
+    ]),
+  },
+};
+
+/** The versions of a kind this release reads, as a refusal names them: `formatVersion 1`, `schemaVersion 2`. */
+export function foreignVersions(kind: ForeignKind): readonly string[] {
+  return [...KINDS[kind].versions].flatMap(([field, readings]) => [...readings.keys()].map((version) => `${field} ${version}`));
 }
 
-/** The rules in each of the results of `spec-guard query --json`, in order. */
-export function readQueryRules(document: unknown): QueryRule[][] {
-  const read = reader('spec-guard query');
+/**
+ * What a sibling printed, parsed at once: text that is no JSON is refused
+ * here, before a caller reads the exit code, as it was before the gate.
+ * The checks wait for `read()`, so that a caller that reads an exit code
+ * first says what it says of that code.
+ */
+export function readForeign<K extends ForeignKind>(kind: K, printed: SiblingRun): ForeignAnswer<K> {
+  let document: unknown;
+  try {
+    document = JSON.parse(printed.stdout);
+  } catch {
+    const said = (printed.stderr.trim() || printed.stdout.trim()).split('\n').slice(0, 3).join(' ');
+    throw new SiblingOutputError(`${KINDS[kind].sibling} exited ${printed.code} without JSON${said ? `: ${said}` : ''}`);
+  }
+  return { code: printed.code, stderr: printed.stderr, read: () => checked(kind, document) };
+}
+
+/** A document checked in the gate's order, and read: an object, from the sibling, of a version read, with the lists it writes. */
+function checked<K extends ForeignKind>(kind: K, document: unknown): Foreign[K] {
+  const { sibling, printer, noun, command, versions } = KINDS[kind];
+  const read = reader(printer);
   const top = read.object(document, 'a document');
-  return read.list(top['results'], 'results').map((value, index) => {
+  if (command !== null) {
+    identity(printer, sibling, top, 'tool', sibling);
+    identity(printer, sibling, top, 'command', command);
+  }
+  const labels = foreignVersions(kind);
+  const reads = `this spec-harness reads ${labels.slice(0, -1).join(', ')} and ${labels.at(-1)!}: upgrade spec-harness, or pin ${sibling} to a release this one reads`;
+  const fields = [...versions.keys()];
+  const field = fields.findLast((name) => top[name] !== undefined);
+  if (field === undefined) throw new SiblingOutputError(`${printer} printed ${noun} without ${fields.toReversed().join(' or ')}; ${reads}`);
+  const version = top[field];
+  // The type is checked before the version is looked up, and said apart:
+  // a version written as text is no version, whatever number it spells.
+  if (typeof version !== 'number') {
+    throw new SiblingOutputError(`${printer} printed ${field} ${JSON.stringify(version)}${typeof version === 'string' ? ', text' : ''} where ${sibling} writes a number; ${reads}`);
+  }
+  const reading = versions.get(field)!.get(version);
+  if (reading === undefined) throw new SiblingOutputError(`${printer} printed ${field} ${version}; ${reads}`);
+  return reading(read, top);
+}
+
+/** Refuses a document that does not name the sibling, or the command, it was asked of. */
+function identity(printer: string, sibling: string, top: Json, field: 'tool' | 'command', expected: string): void {
+  const value = top[field];
+  if (value === expected) return;
+  const printed = value === undefined ? `no ${field}` : `${field} ${JSON.stringify(value)}`;
+  throw new SiblingOutputError(`${printer} printed ${printed} where ${sibling} writes "${expected}"`);
+}
+
+/** The rules in each of the results of a query, in order. */
+function readQueryRules(read: Reader, top: Json): QueryRule[][] {
+  return read.requiredList(top['results'], 'results').map((value, index) => {
     const result = read.object(value, `results[${index}]`);
-    return read.list(result['rules'], `results[${index}].rules`).map((ruleValue, at) => {
+    return read.requiredList(result['rules'], `results[${index}].rules`).map((ruleValue, at) => {
       const where = `results[${index}].rules[${at}]`;
       const rule = read.object(ruleValue, where);
       const reason = rule['reason'];
@@ -101,42 +315,18 @@ export function readQueryRules(document: unknown): QueryRule[][] {
   });
 }
 
-/**
- * The spec patterns `spec-guard query --json` says matched no file, as
- * written. A document that says nothing of them names none: spec-guard has
- * written the field since 0.22.0, and only where there is such a pattern.
- */
-export function readQueryUnmatched(document: unknown): string[] {
-  const read = reader('spec-guard query');
-  const top = read.object(document, 'a document');
-  return read.list(top['unmatchedSpecs'], 'unmatchedSpecs').map((value, index) => read.text(value, `unmatchedSpecs[${index}]`));
+/** A query's answer: the spec files read, the spec patterns that matched no file, as written, and the rules of each result. */
+function guardQuery(read: Reader, top: Json): Foreign['guard query'] {
+  const texts = (values: readonly unknown[], where: string): string[] => values.map((value, index) => read.text(value, `${where}[${index}]`));
+  return {
+    specFiles: texts(read.requiredList(top['specFiles'], 'specFiles'), 'specFiles'),
+    // The one absent list read as empty: spec-guard writes the patterns that
+    // matched no file only where one did, "Absent when each matched one"
+    // (query.ts, since 0.30.0).
+    unmatchedSpecs: texts(read.optionalList(top['unmatchedSpecs'], 'unmatchedSpecs') ?? [], 'unmatchedSpecs'),
+    results: readQueryRules(read, top),
+  };
 }
-
-export interface GuardResult {
-  readonly ok: boolean;
-  readonly description: string;
-  readonly message: string;
-  readonly spec?: Spec | undefined;
-}
-
-export interface GuardError {
-  readonly message: string;
-  readonly raw: string;
-  readonly spec?: Spec | undefined;
-}
-
-/**
- * The versions of a run's document this harness reads, each with where it
- * lists the directives spec-guard could not read. spec-guard wrote
- * `formatVersion` 1 to 0.34, `schemaVersion` 1 beside it in 0.35.0, and
- * from 0.36.0 `schemaVersion` 2 alone, which moved them from `errors` to
- * `findings`. `results` is the same in both. Keyed by what the document
- * holds, so that a version written as text is no key.
- */
-const GUARD_RUN_VERSIONS: ReadonlyMap<unknown, RunErrors> = new Map<unknown, RunErrors>([
-  [1, versionOneErrors],
-  [2, versionTwoErrors],
-]);
 
 /** A result spec-guard ran and found failed, as written, with where it is in the document. */
 interface FailedResult {
@@ -148,41 +338,29 @@ interface FailedResult {
 type RunErrors = (read: Reader, top: Json, failed: readonly FailedResult[]) => GuardError[];
 
 /**
- * The results and the unreadable directives of a spec-guard run over briefs,
- * `--json`. The version decides where the unreadable ones are, and a
- * document of another version, or without the list its version writes, is
- * refused: read as no list, every unreadable directive would pass unseen.
+ * The results and the unreadable directives of a spec-guard run over briefs.
+ * The version decides where the unreadable ones are, and a document without
+ * the list its version writes is refused: read as no list, every unreadable
+ * directive would pass unseen.
  */
-export function readGuardRun(document: unknown): { results: GuardResult[]; errors: GuardError[] } {
-  const read = reader('spec-guard');
-  const top = read.object(document, 'a document');
-  // spec-guard before 0.35.0 wrote only `formatVersion`.
-  const field = top['schemaVersion'] === undefined ? 'formatVersion' : 'schemaVersion';
-  const version = top[field];
-  const errorsOf = GUARD_RUN_VERSIONS.get(version);
-  if (errorsOf === undefined) {
-    const printed = version === undefined ? 'a run without schemaVersion' : `${field} ${JSON.stringify(version)}`;
-    throw new SiblingOutputError(
-      `spec-guard printed ${printed}; this spec-harness reads ${[...GUARD_RUN_VERSIONS.keys()].join(' and ')}: upgrade spec-harness, or pin spec-guard to a release this one reads`,
-    );
-  }
-  const failed: FailedResult[] = [];
-  const results = read.requiredList(top['results'], 'results').map((value, index) => {
-    const where = `results[${index}]`;
-    const result = read.object(value, where);
-    const entry = {
-      ok: read.flag(result['ok'], `${where}.ok`),
-      description: read.text(result['description'], `${where}.description`),
-      message: read.text(result['message'], `${where}.message`),
-      spec: placed(read, result['spec'], `${where}.spec`),
-    };
-    if (!entry.ok) failed.push({ result, where, spec: entry.spec });
-    return entry;
-  });
-  return { results, errors: errorsOf(read, top, failed) };
+function guardRun(errorsOf: RunErrors): Reading<'guard run'> {
+  return (read, top) => {
+    const failed: FailedResult[] = [];
+    const results = read.requiredList(top['results'], 'results').map((value, index) => {
+      const where = `results[${index}]`;
+      const result = read.object(value, where);
+      const entry = {
+        ok: read.flag(result['ok'], `${where}.ok`),
+        description: read.text(result['description'], `${where}.description`),
+        message: read.text(result['message'], `${where}.message`),
+        spec: placed(read, result['spec'], `${where}.spec`),
+      };
+      if (!entry.ok) failed.push({ result, where, spec: entry.spec });
+      return entry;
+    });
+    return { results, errors: errorsOf(read, top, failed) };
+  };
 }
-
-type Reader = ReturnType<typeof reader>;
 
 /** Where spec-guard placed a result or an error, by `file` and `line`. */
 function placed(read: Reader, value: unknown, where: string): Spec | undefined {
@@ -243,18 +421,17 @@ function versionTwoErrors(read: Reader, top: Json, failed: readonly FailedResult
 const SEVERITIES: readonly string[] = ['error', 'warning', 'note'];
 
 /**
- * What `spec-brief archive --dry-run --format json` would refuse and warn
- * about. A document with no plan plans nothing to refuse. spec-brief gives a
- * reason without a hint where it has no next step, and the reason is carried
- * as it gave it: a field it left out is undefined, which JSON leaves out too.
+ * What an archive would refuse and warn about. spec-brief writes the plan,
+ * and both of its lists, in every version read, so a document without one
+ * is of another shape, never a plan that refuses nothing. spec-brief gives a
+ * reason without a hint where it has no next step, and the reason is
+ * carried as it gave it: a field it left out is undefined, which JSON leaves
+ * out too.
  */
-export function readArchivePlan(document: unknown): { blocking: ArchiveReason[]; warnings: ArchiveReason[] } {
-  const read = reader('spec-brief archive');
-  const top = read.object(document, 'a document');
-  if (top['plan'] === undefined) return { blocking: [], warnings: [] };
-  const plan = read.object(top['plan'], 'plan');
+function archivePlan(read: Reader, top: Json): Foreign['brief archive'] {
+  const plan = read.requiredObject(top['plan'], 'plan');
   const reasons = (key: 'blocking' | 'warnings'): ArchiveReason[] =>
-    read.list(plan[key], `plan.${key}`).map((value, index) => {
+    read.requiredList(plan[key], `plan.${key}`).map((value, index) => {
       const where = `plan.${key}[${index}]`;
       const reason = read.object(value, where);
       const severity = read.text(reason['severity'], `${where}.severity`);
@@ -275,4 +452,135 @@ export function readArchivePlan(document: unknown): { blocking: ArchiveReason[];
       return carried as ArchiveReason;
     });
   return { blocking: reasons('blocking'), warnings: reasons('warnings') };
+}
+
+/** The briefs spec-brief lists, and what its answer was read from. */
+function briefList(read: Reader, top: Json): Foreign['brief list'] {
+  const rows = read.requiredList(top['briefs'], 'briefs').map((value, index) => briefRow(read, value, `briefs[${index}]`));
+  return { rows, inputs: inputsOf(top['inputs']) };
+}
+
+function briefRow(read: Reader, value: unknown, where: string): BriefRow {
+  const row = read.object(value, where);
+  const file = read.text(row['file'], `${where}.file`);
+  const problems = problemsOf(read, row['problems'], `${where}.problems`);
+  // spec-brief lists a brief whose id it cannot read, with `id: null`. A
+  // branch may name that brief, so the list is refused whole: read without
+  // the row, a brief found would be one unknown.
+  if (row['id'] === null) {
+    const why = problems === undefined ? '' : problems.map((problem) => problem.message).join('; ');
+    throw new SiblingOutputError(`spec-brief cannot read the id of ${file}${why === '' ? '' : `: ${why}`}; fix it, so the harness can tell which brief it is`);
+  }
+  const phase = row['phase'];
+  const tasks = row['tasks'];
+  const wave = row['wave'];
+  const texts = (key: 'dependsOn' | 'affectedFiles' | 'protectedFiles' | 'waitingOn'): string[] =>
+    read.requiredList(row[key], `${where}.${key}`).map((item, index) => read.text(item, `${where}.${key}[${index}]`));
+  const nullable = (key: 'title' | 'status' | 'type'): string | null => {
+    const text = row[key];
+    return text === null || text === undefined ? null : read.text(text, `${where}.${key}`);
+  };
+  return {
+    id: read.text(row['id'], `${where}.id`),
+    file,
+    title: nullable('title'),
+    phase: phase === 'live' || phase === 'archived' ? phase : read.refuse(`${where}.phase`, '"live" or "archived"'),
+    status: nullable('status'),
+    type: nullable('type'),
+    wave: typeof wave === 'number' ? wave : null,
+    dependsOn: texts('dependsOn'),
+    affectedFiles: texts('affectedFiles'),
+    protectedFiles: texts('protectedFiles'),
+    tasks: {
+      total: isObject(tasks) && typeof tasks['total'] === 'number' ? tasks['total'] : 0,
+      checked: isObject(tasks) && typeof tasks['checked'] === 'number' ? tasks['checked'] : 0,
+    },
+    ready: row['ready'] === true,
+    waitingOn: texts('waitingOn'),
+    ...(problems === undefined ? {} : { problems }),
+  };
+}
+
+/**
+ * What a row says spec-brief could not read of the brief, none where it read
+ * the whole. A row without the list is one of a spec-brief older than
+ * 0.15.0 that `tools` names, whose version is not checked: it cannot say,
+ * and is not read as saying none (types.ts, versions.ts PROBLEMS_SINCE).
+ */
+function problemsOf(read: Reader, value: unknown, where: string): BriefProblem[] | undefined {
+  return read.optionalList(value, where)?.map((item, index) => {
+    const at = `${where}[${index}]`;
+    const problem = read.object(item, at);
+    const field = problem['field'];
+    return {
+      rule: read.text(problem['rule'], `${at}.rule`),
+      field: field === null ? null : read.text(field, `${at}.field`),
+      line: read.number(problem['line'], `${at}.line`),
+      message: read.text(problem['message'], `${at}.message`),
+    };
+  });
+}
+
+const DIGEST = /^[0-9a-f]{64}$/;
+
+function inputPath(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+function digestOf(value: unknown): string | null | undefined {
+  return value === null || (typeof value === 'string' && DIGEST.test(value)) ? value : undefined;
+}
+
+function inputFiles(value: unknown): InputFile[] | null {
+  if (!Array.isArray(value)) return null;
+  const files: InputFile[] = [];
+  for (const item of value) {
+    if (!isObject(item) || !inputPath(item['path'])) return null;
+    const sha256 = digestOf(item['sha256']);
+    if (sha256 === undefined) return null;
+    files.push({ path: item['path'], sha256 });
+  }
+  return files;
+}
+
+function inputDirectories(value: unknown): InputDirectory[] | null {
+  if (!Array.isArray(value)) return null;
+  const directories: InputDirectory[] = [];
+  for (const item of value) {
+    if (!isObject(item) || !inputPath(item['path'])) return null;
+    const entries = item['entries'];
+    // A name listed twice is a list that is not of one directory's files.
+    if (entries !== null && (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string') || new Set(entries).size !== entries.length)) return null;
+    directories.push({ path: item['path'], entries });
+  }
+  return directories;
+}
+
+/**
+ * What a list says its answer was read from, where it may be given again;
+ * `null` where it lists nothing, where `keep` is anything but `true`, where
+ * it names nothing, and where anything on it is in a form not read here.
+ * Each is a doubt, and a doubt starts spec-brief as before (ADR-0002). The
+ * rows are read whatever this answers: a list of inputs this cannot read
+ * keeps an answer from being given again, and changes nothing of it.
+ */
+function inputsOf(inputs: unknown): BriefInputs | null {
+  if (!isObject(inputs) || inputs['keep'] !== true || typeof inputs['tool'] !== 'string') return null;
+  const files = inputFiles(inputs['files']);
+  const directories = inputDirectories(inputs['directories']);
+  const git = inputs['git'];
+  let asked: BriefInputs['git'];
+  if (git === null) {
+    asked = null;
+  } else {
+    if (!isObject(git)) return null;
+    const index = digestOf(git['index']);
+    const ignores = inputFiles(git['ignores']);
+    if (index === undefined || ignores === null) return null;
+    asked = { index, ignores };
+  }
+  // A list that names nothing is an answer that cannot be told from one that
+  // was read from nowhere.
+  if (files === null || directories === null || files.length + directories.length === 0) return null;
+  return { tool: inputs['tool'], files, directories, git: asked };
 }

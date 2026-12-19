@@ -340,6 +340,8 @@ describe('audit of a round', () => {
       write(fake, 'guard.js', 'process.stdout.write("{}"); process.exit(2);\n');
       return ['node', join(fake, 'guard.js')];
     };
+    /** An archive document as spec-brief prints it, with `fields` of the test's own. */
+    const archive = (fields: Record<string, unknown>): string => JSON.stringify({ tool: 'spec-brief', command: 'archive', schemaVersion: 3, ...fields });
     const audited = async (tools: Record<string, string[]>) => {
       const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), ...tools } });
       return parsed<Report & { measured: Record<string, unknown> }>(await cli(['audit', '1', '--format', 'json'], r.root));
@@ -352,8 +354,8 @@ describe('audit of a round', () => {
     });
 
     it('prints a reason the archive places in no file without a place', async () => {
-      const plan = { plan: { blocking: [{ rule: 'no-base', severity: 'error', message: 'the archive has no base', hint: 'name one' }], warnings: [] } };
-      const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), 'spec-brief': fakeBrief(JSON.stringify(plan), 1) } });
+      const plan = archive({ plan: { blocking: [{ rule: 'no-base', severity: 'error', message: 'the archive has no base', hint: 'name one' }], warnings: [] } });
+      const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), 'spec-brief': fakeBrief(plan, 1) } });
       expect((await cli(['audit', '1'], r.root)).stdout).toContain('\nerror    the archive has no base  archive/no-base\n         name one\n');
     });
 
@@ -373,7 +375,7 @@ describe('audit of a round', () => {
         stdout: '',
         stderr: 'spec-harness: spec-guard printed results[0].ok that is not true or false\n',
       });
-      const plan = JSON.stringify({ plan: { blocking: [{ rule: 'open-task', severity: 'fatal', message: 'm' }] } });
+      const plan = archive({ plan: { blocking: [{ rule: 'open-task', severity: 'fatal', message: 'm' }], warnings: [] } });
       expect(await run({ 'spec-brief': fakeBrief(plan, 1) })).toEqual({
         code: 2,
         stdout: '',
@@ -381,10 +383,13 @@ describe('audit of a round', () => {
       });
     });
 
-    it('reads an archive plan that lists nothing as refusing nothing', async () => {
-      const report = await audited({ 'spec-brief': fakeBrief('{}', 0) });
+    it('reads a plan with both lists empty as refusing nothing, and refuses a document without the plan', async () => {
+      const report = await audited({ 'spec-brief': fakeBrief(archive({ plan: { blocking: [], warnings: [] } }), 0) });
       expect(report.measured['archive']).toBe('asked');
       expect(report.findings.filter((f) => f.rule.startsWith('archive'))).toEqual([]);
+      // spec-brief writes the plan in every version read: a document without one is of another shape, not a plan that refuses nothing.
+      const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), 'spec-brief': fakeBrief(archive({}), 0) } });
+      expect(await cli(['audit', '1', '--format', 'json'], r.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-brief archive printed a document without plan\n' });
     });
 
     it('says the assertions could not be run when spec-guard exits 2', async () => {

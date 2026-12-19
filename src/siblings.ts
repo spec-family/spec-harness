@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { inputsOf, parseBriefList, SiblingOutputError } from './briefs.js';
+import { readForeign, SiblingOutputError, type Foreign, type ForeignAnswer, type ForeignKind } from './answers.js';
 import type { HarnessConfig, SiblingName } from './config.js';
 import { hasher, isFile, keepAnswer, keptAnswer, readsAsListed, type Hash } from './fs.js';
 import { ANSWER_MS, stoppedAtLimit, timeFor, WORK_MS } from './git.js';
@@ -176,20 +176,21 @@ async function keeperOf(kept: Kept, root: string, sibling: Extract<Sibling, { ki
 
 /**
  * The briefs a kept answer gives, or `null` where it is not to be given:
- * nothing kept, or what was kept is not a list document that names what it
- * was read from in the version installed, or anything it names reads
- * otherwise.
+ * nothing kept, or what was kept is not a list the gate reads that names
+ * what it was read from in the version installed, or anything it names
+ * reads otherwise. The gate reads it whole before a file is hashed, so a
+ * kept list of a version not read hashes nothing.
  */
-async function givenAgain(stdout: string | null, version: string, root: string, hash: Hash): Promise<BriefRow[] | null> {
-  // JSON.parse reads null as null, which names no inputs, and a null read
-  // past the test of none below throws, which answers null: the two tests
-  // are the compiler's, and their mutants equivalent.
+async function givenAgain(stdout: string | null, version: string, root: string, hash: Hash): Promise<readonly BriefRow[] | null> {
+  // The gate parses null as null and refuses it as no list, and a null read
+  // past the test of no inputs below throws: either answers null, so the two
+  // tests are the compiler's.
   if (stdout === null) return null;
   try {
-    const document: unknown = JSON.parse(stdout);
-    const inputs = inputsOf(document);
+    // mutation-equivalent next-line StringLiteral `''` -> `"Stryker was here!"`: what spec-brief said on stderr is not kept, and a refusal's words are dropped below
+    const { rows, inputs } = readForeign('brief list', { code: 0, stdout, stderr: '' }).read();
     if (inputs === null || inputs.tool !== version || !(await readsAsListed(root, inputs, hash))) return null;
-    return parseBriefList(document);
+    return rows;
   } catch {
     // What another program wrote there is no answer of spec-brief's.
     return null;
@@ -203,15 +204,6 @@ export class SiblingError extends Error {
   }
 }
 
-function parseJson(name: string, run: SiblingRun): unknown {
-  try {
-    return JSON.parse(run.stdout);
-  } catch {
-    const said = (run.stderr.trim() || run.stdout.trim()).split('\n').slice(0, 3).join(' ');
-    throw new SiblingError(`${name} exited ${run.code} without JSON${said ? `: ${said}` : ''}`);
-  }
-}
-
 export interface Siblings {
   readonly root: string;
   locate(name: SiblingName): Sibling;
@@ -220,16 +212,29 @@ export interface Siblings {
    * too, and so is a spec-brief that does not answer within `limit`, the
    * time a question is given unless a caller gives another.
    */
-  briefs(limit?: number): Promise<BriefRow[]>;
+  briefs(limit?: number): Promise<readonly BriefRow[]>;
   /**
    * The same siblings, with spec-brief's list of the briefs kept for a
    * session under the common directory and given again to that session's
    * runs where every input it lists reads as listed (ADR-0002).
    */
   keeping(commonDir: string, session: string): Siblings;
-  /** A sibling's JSON output for a command line, with its exit code and what it said on stderr; `absent` says why it cannot be run, missing or outdated. */
-  json(name: SiblingName, args: readonly string[]): Promise<{ readonly code: number; readonly document: unknown; readonly stderr: string } | { readonly absent: string }>;
+  /**
+   * What the sibling that prints a kind of document printed for a command
+   * line, through the gate (answers.ts): its exit code, what it said on
+   * stderr, and its document, read by `read()`. `absent` says why it cannot
+   * be run, missing or outdated.
+   */
+  ask<K extends ForeignKind>(kind: K, args: readonly string[]): Promise<ForeignAnswer<K> | { readonly absent: string }>;
 }
+
+/** The sibling that prints each kind of document. */
+const SIBLING_OF = {
+  'guard run': 'spec-guard',
+  'guard query': 'spec-guard',
+  'brief archive': 'spec-brief',
+  'brief list': 'spec-brief',
+} satisfies { readonly [K in ForeignKind]: SiblingName };
 
 /** The command line spec-brief is asked for the briefs with. */
 const LIST: readonly string[] = ['list', '--archived', '--format', 'json', '--no-color'];
@@ -284,31 +289,29 @@ function siblingsOf(root: string, config: HarnessConfig, installs: readonly stri
       if (run.code === 2) {
         throw new SiblingError(`spec-brief could not list the briefs: ${run.stderr.trim().split('\n')[0] || 'exit 2'}`);
       }
-      let document: unknown;
-      let rows: BriefRow[];
+      let reading: Foreign['brief list'];
       try {
-        document = parseJson('spec-brief', run);
-        rows = parseBriefList(document);
+        reading = readForeign('brief list', run).read();
       } catch (error) {
-        // parseJson throws a SiblingError, which this would copy, and
-        // parseBriefList nothing but its own: the check is equivalent to its
-        // mutant, and keeps any other error the stack trace it needs.
+        // The gate throws nothing but its own: the check is equivalent to
+        // its mutant that reads every error as one, and keeps any other the
+        // stack trace it needs.
         if (error instanceof SiblingOutputError) throw new SiblingError(error.message);
         throw error;
       }
       // Kept only where spec-brief said all was well and named what it read,
       // in the version that answered: any other answer is read once.
-      if (keeper !== null && run.code === 0 && inputsOf(document)?.tool === keeper.version) {
+      if (keeper !== null && run.code === 0 && reading.inputs?.tool === keeper.version) {
         await keepAnswer(keeper.commonDir, keeper.name, keeper.key, run.stdout);
       }
-      return rows;
+      return reading.rows;
     },
     keeping: (commonDir, session) => siblingsOf(root, config, installs, { commonDir, session }),
-    async json(name, args) {
+    async ask(kind, args) {
+      const name = SIBLING_OF[kind];
       const sibling = locate(name, root, config, installs);
       if (sibling.kind !== 'found') return { absent: sibling.reason };
-      const run = await runSibling(name, sibling.command, args, root);
-      return { code: run.code, document: parseJson(name, run), stderr: run.stderr };
+      return readForeign(kind, await runSibling(name, sibling.command, args, root));
     },
   };
 }
