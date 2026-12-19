@@ -145,6 +145,24 @@ premise checked, where nothing it states was.
   drops the leading zeros, in time linear in the name, and keys a named id
   once rather than once for each listed brief. Which ids match is
   unchanged.
+- **`init` rewrites no list it cannot read.** Where spec-brief's
+  `plugins` was not a list, `init --write` replaced it with
+  `["@spec-family/spec-harness/spec-brief-plugin"]`; where spec-graph's
+  `historyPatterns` was not a list it was replaced, and a list's entries
+  that were not strings were dropped. Each sibling refuses such a
+  configuration whole, so what was written was lost without a word. `init`
+  now leaves the file as it is and says what to make the key, a list of
+  plugins or a list of path patterns, each a string (`advise`), as it does
+  for a Codex or agent hooks file in a shape it cannot read; it still exits
+  0, and writes the other files. Where `spec-brief init` itself writes such
+  a `plugins`, `init --write` stops with exit 2. `doctor` says such a
+  `plugins` as `not-a-list`, the file's to mend, where it said
+  `not-loaded` and named `init --write`. Upgrading: make the key a list,
+  and run `init` again. `mergeSpecGraph` throws a `TypeError` for such a
+  configuration, `"historyPatterns" is not a list of path patterns, each
+  a string, the shape spec-graph reads`, where it returned the list
+  replaced or filtered; a script that reads `doctor --format json` meets
+  `plugin.state` `not-a-list`.
 
 ## 0.29.0
 
