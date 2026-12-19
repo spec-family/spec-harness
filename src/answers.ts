@@ -133,7 +133,9 @@ export interface GuardError {
  * `invalid-directive`, placed by `file` and `line` where an error had
  * `spec`. `results` is the same in both.
  */
-const GUARD_RUN_VERSIONS: readonly number[] = [1, 2];
+// Typed to take whatever a document holds, so that `includes` alone refuses
+// what is not one of them, a version written as text included.
+const GUARD_RUN_VERSIONS: readonly unknown[] = [1, 2];
 
 /**
  * The results and the unreadable directives of a spec-guard run over briefs,
@@ -150,8 +152,7 @@ export function readGuardRun(document: unknown): { results: GuardResult[]; error
     return { file: read.text(placed['file'], `${where}.file`), line: read.number(placed['line'], `${where}.line`) };
   };
   const version = top['schemaVersion'] ?? top['formatVersion'];
-  // The list holds numbers alone, so `includes` refuses whatever is not one.
-  if (typeof version !== 'number' || !GUARD_RUN_VERSIONS.includes(version)) {
+  if (!GUARD_RUN_VERSIONS.includes(version)) {
     throw new SiblingOutputError(`spec-guard printed schemaVersion ${String(version)}; this harness reads ${GUARD_RUN_VERSIONS.join(', ')}`);
   }
   const results = read.requiredList(top['results'], 'results').map((value, index) => {
