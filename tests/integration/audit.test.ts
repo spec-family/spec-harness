@@ -103,6 +103,8 @@ describe('audit of a round', () => {
       goals: { held: 2, failed: 0 },
       premises: { retired: 1, holding: 0 },
       unreadableAssertions: 0,
+      notRunAssertions: 0,
+      unrecordedAssertions: 0,
       rulings: { verified: 0, unverified: 0, bound: 0, changed: 0 },
       dependencies: { changed: 4, unread: 0 },
       installScripts: { changed: 0 },
@@ -133,6 +135,46 @@ describe('audit of a round', () => {
     expect(result.code).toBe(0);
     expect((await cli(['audit', '--strict'], r.root)).code).toBe(1);
     expect((await cli(['audit'], r.root)).stdout).toContain('\nmeasured: goals: none declared · premises: none declared · unreadable assertions: 2 · archive: asked');
+  });
+
+  it('reports each assertion spec-guard did not run, and an @assert comment it recorded nothing for, as warnings', async () => {
+    const body = [
+      '## Goals',
+      '',
+      '<!-- @assert-absence target="src" symbol="<!-- @assert-count" -->',
+      '',
+      '```text',
+      '<!-- @assert-absence target="src" symbol="Foo" -->',
+      '```',
+      '',
+      '<!-- @assert-absence target="src" symbol="Bar"',
+      '',
+      '<!-- @assert-absence target="src" symbol="Baz"',
+      '',
+    ].join('\n');
+    const r = cloned(repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }), 'src/a.ts': 'a\n' }));
+    r.git('checkout', '-q', '-b', 'brief/001-x');
+    r.write('src/b.ts', 'b\n');
+    r.commit('work');
+    const result = await cli(['audit', '--format', 'json'], r.root);
+    const report = parsed<Report & { measured: { goals: unknown; notRunAssertions: number; unrecordedAssertions: number } }>(result);
+    const told = report.findings.filter((f) => f.rule === 'assertion-not-run' || f.rule === 'assertion-unrecorded');
+    // The opening quoted in the first assertion is its value, which spec-guard ran; the second comment never closed is one it records nothing for.
+    expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
+      ['assertion-not-run', 'warning', 25, 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'],
+      ['assertion-not-run', 'warning', 28, 'spec-guard did not run an assertion in the brief (never closed), so nothing it states was checked'],
+      [
+        'assertion-unrecorded',
+        'warning',
+        30,
+        'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 30: an earlier comment that is not closed holds it, so nothing it states was checked',
+      ],
+    ]);
+    expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 2, unrecordedAssertions: 1 });
+    expect(result.code).toBe(0);
+    const strict = await cli(['audit', '--strict'], r.root);
+    expect(strict.code).toBe(1);
+    expect(strict.stdout).toContain(' · assertions not run: 2 · unrecorded assertions: 1 · archive: asked');
   });
 
   it('counts a ruling row it cannot read among its warnings, first in the report', async () => {

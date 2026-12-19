@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { audit, describeMeasured, isPremise, premiseFinding, RULES, unreadablePremiseFinding, type AssertionOutcome, type AuditInput } from '../../src/audit.js';
+import { readForeign, type Foreign } from '../../src/answers.js';
+import {
+  audit,
+  describeMeasured,
+  isPremise,
+  notRunFinding,
+  premiseFinding,
+  RULES,
+  unreadablePremiseFinding,
+  unrecordedAssertions,
+  unrecordedFinding,
+  type AssertionOutcome,
+  type AuditInput,
+  type UnrecordedAssertions,
+} from '../../src/audit.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 import type { DependencyChange, InstallScriptChange, InstallScriptVerdict } from '../../src/manifests.js';
+import { createReader } from '../../src/reader.js';
 import { row } from './helpers.js';
 
 const FILE = 'briefs/012_rotate-tokens.md';
@@ -46,6 +61,8 @@ describe('a clean round', () => {
       goals: { held: 2, failed: 0 },
       premises: { retired: 1, holding: 0 },
       unreadableAssertions: 0,
+      notRunAssertions: 0,
+      unrecordedAssertions: 0,
       rulings: { verified: 0, unverified: 0, bound: 0, changed: 0 },
       dependencies: { changed: 0, unread: 0 },
       installScripts: { changed: 0 },
@@ -75,6 +92,8 @@ describe('what the audit measured', () => {
       goals: { held: 1, failed: 0 },
       premises: { retired: 1, holding: 1 },
       unreadableAssertions: 0,
+      notRunAssertions: 0,
+      unrecordedAssertions: 0,
       rulings: { verified: 2, unverified: 2, bound: 0, changed: 0 },
       dependencies: { changed: 0, unread: 0 },
       installScripts: { changed: 0 },
@@ -93,6 +112,8 @@ describe('what the audit measured', () => {
       'archive-unchecked',
       'assertions-unchecked',
       'assertion-unreadable',
+      'assertion-not-run',
+      'assertion-unrecorded',
       'goal-failed',
       'premise-holds',
       'premise-retired',
@@ -202,6 +223,241 @@ describe('an assertion spec-guard cannot read', () => {
     const report = audit(input({ assertions: [outcome(false, 'Invariants')], unreadableAssertions: unreadable.slice(0, 1), unverifiedRulings: [{ id: 'R-1', reason: 'r' }] }));
     expect(report.findings.map((f) => f.rule)).toEqual(['goal-failed', 'assertion-unreadable', 'ruling-unverified']);
     expect(audit(input({ unreadableAssertions: [] })).findings).toEqual([]);
+  });
+});
+
+const NOT_RUN = [
+  { line: 30, subject: '@assert-presence', reason: 'inside fenced code' },
+  { line: 34, subject: '@assert', reason: 'never closed' },
+];
+
+describe('an assertion spec-guard did not run', () => {
+  const hint = 'make spec-guard run it: close the comment with -->, or move it out of code, raw HTML or front matter; if it is an example, write it without the <!--';
+
+  it('is a warning each, with its reason, placed at its line with its kind, which fails the audit only under --strict', () => {
+    const report = audit(input({ notRunAssertions: NOT_RUN }));
+    expect(report.findings).toEqual([
+      {
+        rule: 'assertion-not-run',
+        severity: 'warning',
+        message: 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked',
+        hint,
+        file: FILE,
+        line: 30,
+        subject: '@assert-presence',
+      },
+      {
+        rule: 'assertion-not-run',
+        severity: 'warning',
+        message: 'spec-guard did not run an assertion in the brief (never closed), so nothing it states was checked',
+        hint,
+        file: FILE,
+        line: 34,
+        subject: '@assert',
+      },
+    ]);
+    expect(report.counts).toEqual({ error: 0, warning: 2, note: 0 });
+    expect(notRunFinding('briefs/other.md', NOT_RUN[0]!)).toEqual({ ...report.findings[0], file: 'briefs/other.md' });
+  });
+
+  it('is counted beside those spec-guard ran, and says nothing when there is none', () => {
+    const report = audit(input({ assertions: [outcome(true, 'Invariants')], notRunAssertions: NOT_RUN }));
+    expect(report.measured).toMatchObject({ notRunAssertions: 2, unreadableAssertions: 0, unrecordedAssertions: 0 });
+    expect(describeMeasured(report.measured)).toBe(
+      'measured: goals: 1 held, 0 failed · premises: none declared · assertions not run: 2 · archive: asked · rulings: none · dependencies: 0 changed, 0 unread',
+    );
+    expect(audit(input({ notRunAssertions: [] })).findings).toEqual([]);
+    expect(audit(input({ notRunAssertions: [] })).measured.notRunAssertions).toBe(0);
+  });
+});
+
+describe('an @assert comment spec-guard recorded nothing for', () => {
+  const V1 = 'close the comment, or the one before it, with -->; spec-guard 0.36.0 or later reports the first comment never closed; if it is an example, write it without the <!--';
+  const V2 = 'close the comment before it with -->; if it is an example, write it without the <!--';
+
+  it('is one warning for the brief, at the first, saying what can hide one where the run does not record a comment never closed', () => {
+    const report = audit(input({ unrecordedAssertions: { count: 2, line: 7, recordsNeverClosed: false } }));
+    expect(report.findings).toEqual([
+      {
+        rule: 'assertion-unrecorded',
+        severity: 'warning',
+        message:
+          'spec-guard recorded nothing for 2 @assert comment(s) in this brief, the first at line 7, so nothing they state was checked: the comment is never closed, which spec-guard before 0.36.0 does not record, or an earlier comment that is not closed holds it',
+        hint: V1,
+        file: FILE,
+        line: 7,
+        subject: '@assert',
+      },
+    ]);
+    expect(report.measured.unrecordedAssertions).toBe(2);
+    expect(describeMeasured(report.measured)).toBe(
+      'measured: goals: none declared · premises: none declared · unrecorded assertions: 2 · archive: asked · rulings: none · dependencies: 0 changed, 0 unread',
+    );
+  });
+
+  it('names an earlier unclosed comment alone where the run records one never closed', () => {
+    expect(unrecordedFinding(FILE, { count: 1, line: 9, recordsNeverClosed: true })).toEqual({
+      rule: 'assertion-unrecorded',
+      severity: 'warning',
+      message: 'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 9: an earlier comment that is not closed holds it, so nothing it states was checked',
+      hint: V2,
+      file: FILE,
+      line: 9,
+      subject: '@assert',
+    });
+  });
+
+  it('names both causes before 0.36.0 and 0.36.0 itself, and never says that upgrading records each one', () => {
+    const before = unrecordedFinding(FILE, { count: 1, line: 1, recordsNeverClosed: false });
+    expect(before.message).toContain('never closed');
+    expect(before.message).toContain('an earlier comment that is not closed holds it');
+    expect(before.message).toContain('0.36.0');
+    expect(before.hint).toContain('0.36.0');
+    for (const said of [before, unrecordedFinding(FILE, { count: 1, line: 1, recordsNeverClosed: true })]) expect(`${said.message} ${said.hint}`).not.toMatch(/\b(?:each|every|all)\b/);
+  });
+
+  it('is nothing where none was given', () => {
+    expect(audit(input({ unrecordedAssertions: undefined })).findings).toEqual([]);
+    expect(audit(input()).measured.unrecordedAssertions).toBe(0);
+  });
+});
+
+/** A spec-guard run as the gate reads it. */
+function guardRun(document: Record<string, unknown>): Foreign['guard run'] {
+  return readForeign('guard run', { code: 0, stdout: JSON.stringify(document), stderr: '' }).read();
+}
+
+const place = (line: number, file = FILE) => ({ file, line, column: 1 });
+
+/** A run of spec-guard 0.30-0.35, with a result, an error and a masked entry at each line given for it. */
+function versionOne(field: 'formatVersion' | 'schemaVersion', entries: { results?: number[]; errors?: number[]; masked?: number[] } = {}, file = FILE): Foreign['guard run'] {
+  return guardRun({
+    ...(field === 'formatVersion' ? { formatVersion: 1 } : { tool: 'spec-guard', command: 'check', schemaVersion: 1 }),
+    results: (entries.results ?? []).map((line) => ({ ok: true, description: 'd', message: 'm', kind: 'assert-count', spec: place(line, file) })),
+    errors: (entries.errors ?? []).map((line) => ({ message: 'e', raw: '<!-- @assert-x -->', spec: place(line, file) })),
+    maskedDirectives: (entries.masked ?? []).map((line) => ({ spec: place(line, file), inside: 'fenced code' })),
+  });
+}
+
+/** A run of spec-guard 0.36 or later, with a directive of each outcome at each line given for it, and results that are no directive. */
+function versionTwo(directives: { line: number; outcome: string; file?: string }[], results: number[] = []): Foreign['guard run'] {
+  return guardRun({
+    tool: 'spec-guard',
+    command: 'check',
+    schemaVersion: 2,
+    results: results.map((line) => ({ ok: true, description: 'd', message: 'm', kind: 'assert-count', spec: place(line) })),
+    findings: [],
+    directives: directives.map(({ line, outcome, file }) => ({ spec: place(line, file), kind: 'assert-count', attributes: [], outcome, ...(outcome === 'not-run' ? { reason: 'never closed' } : {}) })),
+  });
+}
+
+describe("the @assert comments a run has no entry for", () => {
+  const reader = createReader();
+  const unrecorded = (text: string, run: Foreign['guard run'], counted: (line: number) => boolean = () => true): UnrecordedAssertions | undefined =>
+    unrecordedAssertions(text, reader.assertOpenings(text), FILE, run, counted);
+  const before = (count: number, line: number): UnrecordedAssertions => ({ count, line, recordsNeverClosed: false });
+  const since = (count: number, line: number): UnrecordedAssertions => ({ count, line, recordsNeverClosed: true });
+
+  it('are one never closed, which spec-guard records from 0.36.0 and not before', () => {
+    const text = '# B\n\n<!-- @assert-count min="1"\n';
+    expect(unrecorded(text, versionOne('formatVersion'))).toEqual(before(1, 3));
+    expect(unrecorded(text, versionOne('schemaVersion'))).toEqual(before(1, 3));
+    expect(unrecorded(text, versionTwo([{ line: 3, outcome: 'not-run' }]))).toBeUndefined();
+  });
+
+  it('are each never closed after the first, which no spec-guard records', () => {
+    const text = '<!-- @assert-a\n<!-- @assert-b\n';
+    expect(unrecorded(text, versionOne('schemaVersion'))).toEqual(before(2, 1));
+    expect(unrecorded(text, versionTwo([{ line: 1, outcome: 'not-run' }]))).toEqual(since(1, 2));
+    expect(unrecordedFinding(FILE, since(1, 2)).message).toContain('an earlier comment that is not closed holds it');
+  });
+
+  it('are none where each has an entry, of whatever kind the version writes, and on version 2 a result is none', () => {
+    const text = '<!-- @assert-a -->\n\n<!-- @assert-b x -->\n\n```\n<!-- @assert-c -->\n```\n<!-- @assert-d -->\n';
+    for (const field of ['formatVersion', 'schemaVersion'] as const) expect(unrecorded(text, versionOne(field, { results: [1, 8], errors: [3], masked: [6] })), field).toBeUndefined();
+    const outcomes = [
+      { line: 1, outcome: 'passed' },
+      { line: 3, outcome: 'invalid' },
+      { line: 6, outcome: 'not-run' },
+      { line: 8, outcome: 'failed' },
+    ];
+    expect(unrecorded(text, versionTwo(outcomes))).toBeUndefined();
+    expect(unrecorded(text, versionTwo([], [1, 3, 6, 8]))).toEqual(since(4, 1));
+  });
+
+  it('are those a line has beyond its entries, counted over every line, at the first line that has one', () => {
+    const text = '<!-- @assert-a --> <!-- @assert-b -->\nx\n<!-- @assert-c --> <!-- @assert-d --> <!-- @assert-e -->\n';
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1, 3] }))).toEqual(before(3, 1));
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1, 1, 3] }))).toEqual(before(2, 3));
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1, 1, 3, 3, 3] }))).toBeUndefined();
+    expect(unrecorded(text, versionTwo([{ line: 1, outcome: 'passed' }, { line: 1, outcome: 'passed' }, { line: 3, outcome: 'failed' }]))).toEqual(since(2, 3));
+    // An entry covers its own line alone, and one beyond the openings of its line covers no other.
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1, 1, 1, 2, 2, 2] }))).toEqual(before(3, 3));
+  });
+
+  it('are none where the brief has no opening, whatever the run holds', () => {
+    expect(unrecorded('# B\n\nText, and <!-- a comment -->.\n', versionOne('schemaVersion', { results: [3] }))).toBeUndefined();
+    expect(unrecorded('', versionTwo([]))).toBeUndefined();
+  });
+
+  it('are counted for the brief alone: an entry in another file covers nothing, and one written with backslashes is the brief\'s', () => {
+    const text = '<!-- @assert-a -->\n';
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1] }, 'docs/adr/0001.md'))).toEqual(before(1, 1));
+    expect(unrecorded(text, versionTwo([{ line: 1, outcome: 'passed', file: 'docs/adr/0001.md' }]))).toEqual(since(1, 1));
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1] }, FILE.replace(/\//g, '\\')))).toBeUndefined();
+  });
+
+  it('are on the lines the caller counts, and the first is the first of those', () => {
+    const text = '<!-- @assert-a\n<!-- @assert-b\n<!-- @assert-c\n';
+    expect(unrecorded(text, versionOne('schemaVersion'), (line) => line !== 1)).toEqual(before(2, 2));
+    expect(unrecorded(text, versionOne('schemaVersion'), () => false)).toBeUndefined();
+  });
+
+  it('are found after an unclosed @spec- opening, and where an earlier comment a later --> closes swallows one', () => {
+    const scoped = '<!-- @spec-foo\n<!-- @assert-count\n';
+    expect(unrecorded(scoped, versionOne('schemaVersion'))).toEqual(before(1, 2));
+    expect(unrecorded(scoped, versionTwo([]))).toEqual(since(1, 2));
+    const swallowed = '<!-- @assert-a x="1"\n<!-- @assert-b\n-->\n';
+    expect(unrecorded(swallowed, versionOne('schemaVersion', { errors: [1] }))).toEqual(before(1, 2));
+    expect(unrecorded(swallowed, versionTwo([{ line: 1, outcome: 'passed' }]))).toEqual(since(1, 2));
+  });
+
+  it('are found whatever the case of the kind, as the harness reads it', () => {
+    expect(unrecorded('<!--@Assert-count min="1" -->\n', versionOne('schemaVersion'))).toEqual(before(1, 1));
+  });
+
+  it('are none inside a quoted value of an enclosing @assert comment, in either quote, which spec-guard reads as that value', () => {
+    for (const text of ['<!-- @assert-absence pattern="<!-- @assert-count" files="docs/**" -->\n', "<!-- @assert-absence pattern='<!-- @assert-count' files=\"docs/**\" -->\n"]) {
+      expect(unrecorded(text, versionOne('schemaVersion', { results: [1] })), text).toBeUndefined();
+      expect(unrecorded(text, versionTwo([{ line: 1, outcome: 'passed' }])), text).toBeUndefined();
+    }
+    // A quote with no closing quote after it starts no value, and the opening after it is one.
+    const unclosed = '<!-- @assert-absence files="docs/**" pattern="<!-- @assert-count -->\n';
+    expect(unrecorded(unclosed, versionOne('schemaVersion', { results: [1] }))).toEqual(before(1, 1));
+    expect(unrecorded(unclosed, versionTwo([{ line: 1, outcome: 'passed' }]))).toEqual(since(1, 1));
+  });
+
+  it('are none for an enclosing comment and its quoted opening in a fence, each with the masked entry spec-guard writes, which are not run', () => {
+    const text = '# B\n\n```\n<!-- @assert-absence pattern="<!-- @assert-count" files="docs/**" -->\n```\n';
+    const one = versionOne('schemaVersion', { masked: [4, 4] });
+    expect(one.notRun.map((entry) => entry.reason)).toEqual(['inside fenced code', 'inside fenced code']);
+    expect(unrecorded(text, one)).toBeUndefined();
+    const two = versionTwo([{ line: 4, outcome: 'not-run' }, { line: 4, outcome: 'not-run' }]);
+    expect(two.notRun).toHaveLength(2);
+    expect(unrecorded(text, two)).toBeUndefined();
+  });
+
+  it("place an opening by the run's own line counter: a lone carriage return ends a line from schemaVersion 1 on, and not before", () => {
+    const text = 'a\r<!-- @assert-x -->\n';
+    expect(unrecorded(text, versionOne('formatVersion', { results: [1] }))).toBeUndefined();
+    expect(unrecorded(text, versionOne('formatVersion', { results: [2] }))).toEqual(before(1, 1));
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [2] }))).toBeUndefined();
+    expect(unrecorded(text, versionOne('schemaVersion', { results: [1] }))).toEqual(before(1, 2));
+    expect(unrecorded(text, versionTwo([{ line: 2, outcome: 'passed' }]))).toBeUndefined();
+    expect(unrecorded(text, versionTwo([{ line: 1, outcome: 'passed' }]))).toEqual(since(1, 2));
+    const crlf = 'a\r\n<!-- @assert-x -->\r\n<!-- @assert-y -->\r\n';
+    for (const field of ['formatVersion', 'schemaVersion'] as const) expect(unrecorded(crlf, versionOne(field, { results: [2, 3] })), field).toBeUndefined();
+    expect(unrecorded(crlf, versionTwo([{ line: 2, outcome: 'passed' }, { line: 3, outcome: 'failed' }]))).toBeUndefined();
   });
 });
 
@@ -861,6 +1117,8 @@ describe('the report', () => {
         archive: { blocking: [{ rule: 'protected-file', severity: 'error', message: 'm', hint: 'h' }], warnings: [] },
         assertions: [outcome(false, 'Invariants'), outcome(false, 'Premises')],
         unreadableAssertions: [{ message: 'm', line: 3, raw: 'r' }],
+        notRunAssertions: NOT_RUN.slice(0, 1),
+        unrecordedAssertions: { count: 1, line: 40, recordsNeverClosed: true },
         unverifiedRulings: [{ id: 'R-1', reason: 'r' }],
         dependencies: {
           changes: [change(null, '1'), change('1', null)],
@@ -877,6 +1135,8 @@ describe('the report', () => {
       'goal-failed',
       'premise-retired',
       'assertion-unreadable',
+      'assertion-not-run',
+      'assertion-unrecorded',
       'ruling-unverified',
       'manifest-name-unread',
       'manifest-name-rooted',
@@ -887,7 +1147,7 @@ describe('the report', () => {
       'install-script-denied',
       'install-script-entry-removed',
     ]);
-    expect(report.counts).toEqual({ error: 2, warning: 8, note: 4 });
+    expect(report.counts).toEqual({ error: 2, warning: 10, note: 4 });
     // An archive reason with no file names none, and with no path is about nothing narrower than its rule.
     expect('file' in (report.findings[1] as object)).toBe(false);
     expect('subject' in (report.findings[1] as object)).toBe(false);

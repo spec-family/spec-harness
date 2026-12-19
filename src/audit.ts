@@ -24,6 +24,7 @@
  * nothing (spec-core ADR-0005).
  */
 
+import type { Foreign } from './answers.js';
 import { CONFIG_FILE } from './config.js';
 import { EARLIER_PLUGIN, PLUGIN } from './configure.js';
 import { rooted, rulingFor, type VerifiedRuling } from './guard.js';
@@ -48,6 +49,26 @@ export interface UnreadableAssertion {
   readonly line: number;
   /** The directive as written. */
   readonly raw: string;
+}
+
+/** An assertion spec-guard recorded and did not run: nothing it states was checked. */
+export interface NotRunAssertion {
+  readonly line: number;
+  /** The directive's kind as `@<kind>`; `@assert` where the run names none. */
+  readonly subject: string;
+  /** Why it was not run, in spec-guard's words, or what it gave in their place. */
+  readonly reason: string;
+}
+
+/**
+ * The `@assert` comments of a brief a spec-guard run recorded nothing for:
+ * how many, where the first is, and whether that run records a comment never
+ * closed, which says what can have hidden them.
+ */
+export interface UnrecordedAssertions {
+  readonly count: number;
+  readonly line: number;
+  readonly recordsNeverClosed: boolean;
 }
 
 /** A reason spec-brief's archive gives; a `protected-file` refusal names its `path`. */
@@ -104,6 +125,10 @@ export interface AuditInput {
   readonly assertions: readonly AssertionOutcome[] | { readonly unavailable: string };
   /** The assertions in the brief spec-guard could not read; none when not given. */
   readonly unreadableAssertions?: readonly UnreadableAssertion[] | undefined;
+  /** The assertions in the brief spec-guard recorded and did not run; none when not given. */
+  readonly notRunAssertions?: readonly NotRunAssertion[] | undefined;
+  /** The `@assert` comments in the brief spec-guard recorded nothing for; none when not given. */
+  readonly unrecordedAssertions?: UnrecordedAssertions | undefined;
   /** Section names whose assertions are premises. Compared without case, emphasis, a leading number or a trailing colon. */
   readonly premiseSections: readonly string[];
   readonly unverifiedRulings: readonly { readonly id: string; readonly reason: string }[];
@@ -143,6 +168,10 @@ export interface Measured {
   readonly premises: { readonly retired: number; readonly holding: number };
   /** Assertions spec-guard could not read, so ran none of. */
   readonly unreadableAssertions: number;
+  /** Assertions spec-guard recorded and did not run. */
+  readonly notRunAssertions: number;
+  /** `@assert` comments spec-guard recorded nothing for, so ran none of. */
+  readonly unrecordedAssertions: number;
   /**
    * The rulings that allow something, by whether their signatures verify;
    * of the verified, those bound to content, and those whose content HEAD
@@ -173,6 +202,8 @@ export const RULES: Readonly<Record<string, string>> = {
   'archive-unchecked': "spec-brief's archive could not be asked what it would refuse.",
   'assertions-unchecked': "The brief's assertions could not be run.",
   'assertion-unreadable': 'An assertion in the brief spec-guard cannot read, so nothing it states was run.',
+  'assertion-not-run': 'An assertion in the brief spec-guard did not run, inside code, raw HTML or front matter, or in a comment never closed, so nothing it states was checked.',
+  'assertion-unrecorded': 'An @assert comment in the brief that spec-guard recorded nothing for, so nothing it states was run.',
   'goal-failed': 'A goal the brief asserts does not hold.',
   'premise-holds': 'A premise still holds after the round meant to change it.',
   'premise-retired': 'A premise no longer holds, as the round on the brief intends.',
@@ -277,6 +308,72 @@ export function unreadablePremiseFinding(brief: Pick<BriefRow, 'id' | 'file'>, a
     assertion.line,
     assertion.raw.trim(),
   );
+}
+
+/**
+ * An assertion spec-guard did not run, as the audit and `premises` report
+ * it: a warning, as an unreadable one is, which fails the run under
+ * `--strict`. Without its `<!--` an example is no directive to spec-guard,
+ * so the hint can say how to keep one.
+ */
+export function notRunFinding(file: string, assertion: NotRunAssertion): Finding {
+  return finding(
+    'assertion-not-run',
+    'warning',
+    `spec-guard did not run an assertion in the brief (${assertion.reason}), so nothing it states was checked`,
+    'make spec-guard run it: close the comment with -->, or move it out of code, raw HTML or front matter; if it is an example, write it without the <!--',
+    file,
+    assertion.line,
+    assertion.subject,
+  );
+}
+
+/**
+ * The `@assert` comments a spec-guard run recorded nothing for, as the audit
+ * and `premises` report them. A run that records a comment never closed
+ * (`schemaVersion` 2) records only the first, and none an earlier unclosed
+ * comment holds; an earlier one records neither, and spec-guard 0.36.0
+ * still leaves the second kind unrecorded, so upgrading is no answer to it.
+ */
+export function unrecordedFinding(file: string, unrecorded: UnrecordedAssertions): Finding {
+  const recorded = `spec-guard recorded nothing for ${unrecorded.count} @assert comment(s) in this brief, the first at line ${unrecorded.line}`;
+  const [message, hint] = unrecorded.recordsNeverClosed
+    ? [`${recorded}: an earlier comment that is not closed holds it, so nothing it states was checked`, 'close the comment before it with -->; if it is an example, write it without the <!--']
+    : [
+        `${recorded}, so nothing they state was checked: the comment is never closed, which spec-guard before 0.36.0 does not record, or an earlier comment that is not closed holds it`,
+        'close the comment, or the one before it, with -->; spec-guard 0.36.0 or later reports the first comment never closed; if it is an example, write it without the <!--',
+      ];
+  return finding('assertion-unrecorded', 'warning', message, hint, file, unrecorded.line, '@assert');
+}
+
+/**
+ * The `@assert` comments of a brief a spec-guard run has no entry for, on
+ * the lines `counted` keeps. An opening is placed by the run's own line
+ * counter, as spec-guard placed the entry it made for it, and a line holds
+ * an unrecorded one where it has more openings than entries in the brief's
+ * file. Every entry stands for one opening, whatever became of it, so a
+ * line that has as many is whole.
+ */
+export function unrecordedAssertions(
+  text: string,
+  openings: readonly number[],
+  file: string,
+  run: Pick<Foreign['guard run'], 'covering' | 'lines' | 'recordsNeverClosed'>,
+  counted: (line: number) => boolean,
+): UnrecordedAssertions | undefined {
+  const lineOf = run.lines(text);
+  const excess = new Map<number, number>();
+  for (const offset of openings) {
+    const line = lineOf(offset);
+    excess.set(line, (excess.get(line) ?? 0) + 1);
+  }
+  for (const spec of run.covering) {
+    if (spec.file.replace(/\\/g, '/') === file) excess.set(spec.line, (excess.get(spec.line) ?? 0) - 1);
+  }
+  // The openings came in order, so the first line kept is the first that has one.
+  const uncovered = [...excess].filter(([line, count]) => count > 0 && counted(line));
+  if (uncovered.length === 0) return undefined;
+  return { count: uncovered.reduce((sum, [, count]) => sum + count, 0), line: uncovered[0]![0], recordsNeverClosed: run.recordsNeverClosed };
 }
 
 /**
@@ -412,6 +509,12 @@ export function audit(input: AuditInput): AuditReport {
       ),
     );
   }
+  // So is one spec-guard recorded and did not run, and one it recorded
+  // nothing for.
+  const notRun = input.notRunAssertions ?? [];
+  for (const assertion of notRun) out.push(notRunFinding(brief.file, assertion));
+  const unrecorded = input.unrecordedAssertions;
+  if (unrecorded !== undefined) out.push(unrecordedFinding(brief.file, unrecorded));
 
   for (const ruling of input.unverifiedRulings) {
     out.push(
@@ -583,6 +686,8 @@ export function audit(input: AuditInput): AuditReport {
     goals,
     premises,
     unreadableAssertions: unreadable.length,
+    notRunAssertions: notRun.length,
+    unrecordedAssertions: unrecorded?.count ?? 0,
     rulings: {
       verified: input.verifiedRulings.length,
       unverified: input.unverifiedRulings.length,
@@ -617,6 +722,8 @@ export function describeMeasured(measured: Measured): string {
     parts.push(premises.retired + premises.holding === 0 ? 'premises: none declared' : `premises: ${premises.retired} retired, ${premises.holding} holding`);
   }
   if (measured.unreadableAssertions > 0) parts.push(`unreadable assertions: ${measured.unreadableAssertions}`);
+  if (measured.notRunAssertions > 0) parts.push(`assertions not run: ${measured.notRunAssertions}`);
+  if (measured.unrecordedAssertions > 0) parts.push(`unrecorded assertions: ${measured.unrecordedAssertions}`);
   parts.push(measured.archive === 'asked' ? 'archive: asked' : 'archive: not asked');
   parts.push(rulings.verified + rulings.unverified === 0 ? 'rulings: none' : `rulings: ${rulings.verified} verified, ${rulings.unverified} unverified`);
   parts.push(measured.changes === 'unmeasured' ? 'dependencies: not measured' : `dependencies: ${dependencies.changed} changed, ${dependencies.unread} unread`);

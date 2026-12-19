@@ -7,7 +7,7 @@ export { main, run, EXIT_ERROR, EXIT_FAILED, EXIT_OK, UsageError, version } from
 export type { CliIO } from './cli.js';
 
 export { audit, describeMeasured } from './audit.js';
-export type { AssertionOutcome, AuditInput, AuditReport, Measured, UnreadableAssertion } from './audit.js';
+export type { AssertionOutcome, AuditInput, AuditReport, Measured, NotRunAssertion, UnreadableAssertion, UnrecordedAssertions } from './audit.js';
 export { briefIdFromBranch, briefIdsFromBranch, idFromBranch, sameId, templateError } from './branch.js';
 export { findActive, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS } from './briefs.js';
 export type { ActiveBrief, ActiveSource, NamedBranch, SharedNumber } from './briefs.js';
