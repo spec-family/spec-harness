@@ -269,11 +269,11 @@ export interface NamedBranch {
  */
 function branchOf(branch: unknown): NamedBranch | null {
   if (branch === undefined || branch === null) return null;
-  if (typeof branch === 'object' && !Array.isArray(branch)) {
-    const { templates, name } = branch as { readonly templates?: unknown; readonly name?: unknown };
-    if (Array.isArray(templates) && templates.every((template) => typeof template === 'string') && (name === null || typeof name === 'string')) {
-      return { templates: templates as readonly string[], name };
-    }
+  // What has no list of templates is refused whatever else it is: a string or
+  // a list of ids has none.
+  const { templates, name } = branch as { readonly templates?: unknown; readonly name?: unknown };
+  if (Array.isArray(templates) && templates.every((template) => typeof template === 'string') && (name === null || typeof name === 'string')) {
+    return { templates: templates as readonly string[], name };
   }
   throw new TypeError("findActive's branch is { templates, name } since spec-harness 0.30.0: the templates as branches configures them, and the branch's name or null");
 }

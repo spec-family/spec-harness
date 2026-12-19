@@ -449,7 +449,7 @@ describe('a branch more than one template reads', () => {
   it('is read from the templates and the name, and from no other shape', () => {
     const message =
       "findActive's branch is { templates, name } since spec-harness 0.30.0: the templates as branches configures them, and the branch's name or null";
-    for (const branch of [['12'], '12', { name: 'x' }, { templates: 'brief/{id}', name: 'x' }, { templates: ['brief/{id}'] }, { templates: [1], name: 'x' }, { templates: [], name: 1 }]) {
+    for (const branch of [['12'], '12', { name: 'x' }, { templates: 'brief/{id}', name: 'x' }, { templates: ['brief/{id}'] }, { templates: [1], name: 'x' }, { templates: ['brief/{id}', 1], name: 'x' }, 5, { templates: [], name: 1 }]) {
       expect(() => findActive([row()], { branch: branch as never }), JSON.stringify(branch)).toThrow(new TypeError(message));
     }
     for (const branch of [null, undefined]) {
