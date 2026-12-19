@@ -1939,6 +1939,13 @@ describe('doctor on the rest of what a ruling and a commit need', () => {
     expect(doctor.plugin).toMatchObject({ state: 'unreadable', file: '.spec-brief.json' });
   });
 
+  it('says a spec-brief plugins that is not a list is the file\'s to mend, where init leaves it', async () => {
+    const r = repository({ [BRIEF_FILE]: brief(), '.spec-brief.json': JSON.stringify({ plugins: '@spec-family/spec-harness/spec-brief-plugin' }) });
+    const doctor = parsed<{ plugin: { state: string; file: string | null; detail: string } }>(await cli(['doctor', '--format', 'json'], r.root));
+    expect(doctor.plugin).toMatchObject({ state: 'not-a-list', file: '.spec-brief.json' });
+    expect(doctor.plugin.detail).not.toContain('init --write');
+  });
+
   it('reads a spec-brief plugin loaded by a path to this package\'s plugin as loaded', async () => {
     const repo = repository({ '.spec-brief.json': JSON.stringify({ plugins: [{ module: './node_modules/@spec-family/spec-harness/plugin.js' }] }) });
     installHarness(repo.root);
