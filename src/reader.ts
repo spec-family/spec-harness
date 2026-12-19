@@ -42,6 +42,41 @@ function unreadLines(text: string, front: FrontMatter | null): UnreadableFrontMa
     .map((problem) => ({ line: problem.line + 1, text: lines[problem.line] as string, reason: problem.message }));
 }
 
+// Copied from spec-guard's src/parser.ts, the same at every tag from v0.30.0
+// to v0.37.0: the harness reads spec-guard through its command line alone
+// (ADR-0002), so it keeps copies, and tests/guard-patterns.test.ts holds
+// them to the patterns of the spec-guard installed beside it.
+export const DIRECTIVE_RE = /<!--\s*@([a-zA-Z][\w-]*)([\s\S]*?)-->/g;
+export const DIRECTIVE_SHAPE_RE = /<!--\s*@([a-zA-Z][\w-]*)/g;
+export const ATTRIBUTE_RE = /([a-zA-Z][\w-]*)(?:\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s"'=<>`]+)))?/g;
+
+/** A kind spec-guard runs as an assertion: it lowercases every kind before it asks. */
+const asserts = (kind: string): boolean => kind.toLowerCase().startsWith('assert');
+
+/**
+ * The `@assert` openings of a document, as spec-guard finds them. It reads
+ * directives in the text with code, raw HTML and front matter blanked, and
+ * finds in the text as written each opening that blanked, which it records as
+ * masked: so does this. One opening it does not count: one in a quoted value
+ * of an enclosing `@assert` comment is the text that assertion is about, as
+ * `pattern="<!-- @assert-count"` is, and spec-guard reads it as that value.
+ */
+function assertOpenings(text: string, scanned: MarkdownScan): number[] {
+  const view = text.slice(0, scanned.bom) + scanned.masks.directives;
+  const masked = [...text.matchAll(DIRECTIVE_SHAPE_RE)].filter((match) => asserts(match[1]!) && !view.startsWith('<!--', match.index)).map((match) => match.index);
+  const valued = new Set<number>();
+  for (const comment of view.matchAll(DIRECTIVE_RE)) {
+    if (!asserts(comment[1]!)) continue;
+    const body = comment[2]!;
+    // The body ends where the comment's `-->` begins.
+    const at = comment.index + comment[0].length - 3 - body.length;
+    // A name or an unquoted value holds no `<`, so an opening in an attribute is in its quoted value.
+    for (const attribute of body.matchAll(ATTRIBUTE_RE)) for (const inner of attribute[0].matchAll(DIRECTIVE_SHAPE_RE)) valued.add(at + attribute.index + inner.index);
+  }
+  const visible = [...view.matchAll(DIRECTIVE_SHAPE_RE)].filter((match) => asserts(match[1]!) && !valued.has(match.index)).map((match) => match.index);
+  return [...masked, ...visible].sort((a, b) => a - b);
+}
+
 function scanOf(text: string, cache: { text: string; scan: MarkdownScan } | null): MarkdownScan {
   // The scan kept spares a scan of the same text and changes no answer, so
   // the mutant that never uses it is equivalent.
@@ -124,6 +159,10 @@ export function createReader(): DocumentReader {
       return scan(text)
         .links.filter((link) => !link.image && link.form !== 'autolink' && link.form !== 'definition')
         .map((link) => ({ target: link.target, line: link.line }));
+    },
+
+    assertOpenings(text: string): number[] {
+      return assertOpenings(text, scan(text));
     },
 
     titleAndStatus(text: string): {
