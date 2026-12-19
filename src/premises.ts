@@ -17,11 +17,13 @@
  * branch, a premise that no longer holds is the work being done.
  *
  * A premise spec-guard cannot read is checked by nothing, and is a warning,
- * as it is in the audit: `--strict` fails the run on it.
+ * as it is in the audit: `--strict` fails the run on it. So is one it did
+ * not run, and an `@assert` comment in a premise section it recorded
+ * nothing for.
  */
 
 import type { Spec } from './answers.js';
-import { isPremise, premiseFinding, unreadablePremiseFinding } from './audit.js';
+import { isPremise, notRunFinding, premiseFinding, unreadablePremiseFinding, unrecordedAssertions, unrecordedFinding } from './audit.js';
 import { findActive } from './briefs.js';
 import { CONFIG_FILE } from './config.js';
 import { formatFindings } from './formats.js';
@@ -65,10 +67,11 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
     io.stderr.write('spec-harness: spec-guard could not run the briefs\' assertions\n');
     return EXIT_ERROR;
   }
-  // A directive spec-guard cannot read is no result, and the gate finds it
-  // where the run's version lists it; one in a premise section is a premise
-  // nothing checks.
-  const { results, errors } = answer.read();
+  // A directive spec-guard cannot read or did not run is no result, and the
+  // gate finds it where the run's version lists it; one in a premise section
+  // is a premise nothing checks.
+  const run = answer.read();
+  const { results, errors, notRun } = run;
   // A directive is a brief's when spec-guard places it in the brief's file;
   // one it places nowhere is no brief's.
   const inBrief = <T extends { readonly spec?: Spec | undefined }>(item: T, file: string): item is T & { readonly spec: Spec } =>
@@ -78,8 +81,9 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
   for (const brief of live) {
     const own = results.filter((result) => inBrief(result, brief.file));
     const unread = errors.filter((error) => inBrief(error, brief.file));
-    // Only saves reading a brief with nothing to judge: going on finds nothing, so that mutant is equivalent.
-    if (own.length === 0 && unread.length === 0) continue;
+    const skipped = notRun.filter((entry) => inBrief(entry, brief.file));
+    // Every live brief is read, whatever the run says of it: an @assert
+    // comment it recorded nothing for can be the brief's only one.
     const text = await briefText(workspace, brief);
     const premise = (line: number): boolean => isPremise(reader.sectionsAt(text, line), workspace.config.assertions.premises);
     for (const result of own) {
@@ -93,19 +97,30 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
       const { line } = error.spec;
       if (premise(line)) findings.push(unreadablePremiseFinding(brief, { message: error.message, line, raw: error.raw }));
     }
+    for (const entry of skipped) {
+      const { line } = entry.spec;
+      if (premise(line)) findings.push(notRunFinding(brief.file, { line, subject: entry.subject, reason: entry.reason }));
+    }
+    const unrecorded = unrecordedAssertions(text, reader.assertOpenings(text), brief.file, run, premise);
+    if (unrecorded !== undefined) findings.push(unrecordedFinding(brief.file, unrecorded));
   }
-  const stale = findings.filter((finding) => finding.severity === 'error').length;
-  const retired = findings.filter((finding) => finding.severity === 'note').length;
-  const unreadable = findings.filter((finding) => finding.severity === 'warning').length;
+  const counted = (rule: string): number => findings.filter((finding) => finding.rule === rule).length;
+  const stale = counted('stale-premise');
+  const retired = counted('premise-retired');
+  const unreadable = counted('assertion-unreadable');
+  const unrun = counted('assertion-not-run');
+  const unrecorded = counted('assertion-unrecorded');
   // Only the round on the active brief retires a premise, so with one retired
   // there is an active brief, and dropping the second test is equivalent.
   const intended = retired === 0 || active.kind !== 'found' ? '' : `, and ${retired} retired by the round on brief ${active.brief.id}, as it intends`;
   const unchecked = unreadable === 0 ? '' : `; ${unreadable} premise(s) spec-guard cannot read, so not checked`;
-  const summary = `${premises} premise(s) in ${live.length} live brief(s), ${stale} no longer hold${intended}${unchecked}`;
+  const skippedSaid = unrun === 0 ? '' : `; ${unrun} premise(s) spec-guard did not run`;
+  const unrecordedSaid = unrecorded === 0 ? '' : `; ${unrecorded} brief(s) with an @assert comment in a premise section spec-guard recorded nothing for`;
+  const summary = `${premises} premise(s) in ${live.length} live brief(s), ${stale} no longer hold${intended}${unchecked}${skippedSaid}${unrecordedSaid}`;
   // As the audit does: a warning fails the run under --strict.
-  const failed = stale > 0 || (options.strict && unreadable > 0);
+  const failed = stale > 0 || (options.strict && unreadable + unrun + unrecorded > 0);
   if (options.format === 'json') {
-    io.stdout.write(json('premises', { ok: !failed, briefs: live.length, premises, unreadable, findings }));
+    io.stdout.write(json('premises', { ok: !failed, briefs: live.length, premises, unreadable, notRun: unrun, unrecorded, findings }));
   } else if (options.format === 'pretty') {
     for (const finding of findings) io.stdout.write(`${finding.severity.padEnd(8)} ${finding.file}:${finding.line}  ${finding.message}\n         ${finding.hint}\n`);
     io.stdout.write(`${summary}\n`);

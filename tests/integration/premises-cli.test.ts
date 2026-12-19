@@ -268,6 +268,85 @@ describe('premises for a brief that is named and is not one', () => {
   });
 });
 
+describe('a premise spec-guard did not run', () => {
+  const fenced = (lines: string[]): string[] => ['```text', ...lines, '```', ''];
+
+  it('is a warning, where it was not run, which fails the run under --strict; one in a goal is the audit\'s', async () => {
+    const body = [
+      '## The Defect, Measured',
+      '',
+      ...fenced(['<!-- @assert-count target="src" min="1" -->']),
+      '## Goals',
+      '',
+      ...fenced(['<!-- @assert-absence target="src" -->']),
+    ].join('\n');
+    const repo = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }), 'src/a.ts': 'a\n' });
+    const result = await cli(['premises'], repo.root);
+    expect(result).toEqual({
+      code: 0,
+      stdout: [
+        `warning  ${BRIEF_FILE}:23  spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked`,
+        '         make spec-guard run it: close the comment with -->, or move it out of code, raw HTML or front matter; if it is an example, write it without the <!--',
+        '0 premise(s) in 1 live brief(s), 0 no longer hold; 1 premise(s) spec-guard did not run',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+    const strict = await cli(['premises', '--strict', '--format', 'json'], repo.root);
+    expect(strict.code).toBe(1);
+    expect(parsed(strict)).toMatchObject({ ok: false, premises: 0, unreadable: 0, notRun: 1, unrecorded: 0, findings: [{ rule: 'assertion-not-run', line: 23, subject: '@assert-count' }] });
+    const goal = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: ['## Goals', '', ...fenced(['<!-- @assert-absence target="src" -->'])].join('\n') }), 'src/a.ts': 'a\n' });
+    expect(await cli(['premises', '--strict'], goal.root)).toEqual({ code: 0, stdout: '0 premise(s) in 1 live brief(s), 0 no longer hold\n', stderr: '' });
+  });
+
+  it('is an @assert comment in a premise section it recorded nothing for, in a brief it has nothing else of, which fails the run under --strict', async () => {
+    const body = ['## The Defect, Measured', '', '<!-- @spec-scope', '<!-- @assert-count target="src" min="1"', ''].join('\n');
+    const repo = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }), 'src/a.ts': 'a\n' });
+    const result = await cli(['premises', '--format', 'json'], repo.root);
+    expect(result.code).toBe(0);
+    expect(parsed(result)).toMatchObject({
+      ok: true,
+      premises: 0,
+      unreadable: 0,
+      notRun: 0,
+      unrecorded: 1,
+      findings: [{ rule: 'assertion-unrecorded', severity: 'warning', line: 23 }],
+    });
+    expect((await cli(['premises', '--strict'], repo.root)).stdout).toContain(
+      '\n0 premise(s) in 1 live brief(s), 0 no longer hold; 1 brief(s) with an @assert comment in a premise section spec-guard recorded nothing for\n',
+    );
+    expect((await cli(['premises', '--strict'], repo.root)).code).toBe(1);
+    // Outside a premise section the same comment is the audit's.
+    const goal = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: body.replace('The Defect, Measured', 'Goals') }), 'src/a.ts': 'a\n' });
+    expect(parsed(await cli(['premises', '--strict', '--format', 'json'], goal.root))).toMatchObject({ ok: true, unrecorded: 0, findings: [] });
+  });
+
+  it('is a comment never closed in a premise section on spec-guard before 0.36.0, which records nothing for it, and a masked one it lists', async () => {
+    const fake = temp();
+    const masked = { formatVersion: 1, results: [], errors: [], maskedDirectives: [{ spec: { file: BRIEF_FILE, line: 23, column: 1 }, inside: 'fenced code' }] };
+    write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(masked))});\n`);
+    const body = ['## The Defect, Measured', '', ...fenced(['<!-- @assert-count target="src" min="2" -->']), '<!-- @assert-count target="src" min="1"', ''].join('\n');
+    const repo = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }) }, { tools: { 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, 'guard.js')] } });
+    const strict = await cli(['premises', '--strict', '--format', 'json'], repo.root);
+    expect(strict.code).toBe(1);
+    expect(parsed(strict)).toMatchObject({
+      ok: false,
+      notRun: 1,
+      unrecorded: 1,
+      findings: [
+        { rule: 'assertion-not-run', line: 23, subject: '@assert', message: 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked' },
+        {
+          rule: 'assertion-unrecorded',
+          line: 26,
+          message:
+            'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 26, so nothing they state was checked: the comment is never closed, which spec-guard before 0.36.0 does not record, or an earlier comment that is not closed holds it',
+        },
+      ],
+    });
+    expect((await cli(['premises'], repo.root)).code).toBe(0);
+  });
+});
+
 describe('a premise spec-guard cannot read', () => {
   const body = [
     '## The Defect, Measured',
