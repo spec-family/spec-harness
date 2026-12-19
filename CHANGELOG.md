@@ -9,7 +9,12 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
-## Unreleased
+## 0.29.0
+
+A run of spec-guard 0.36.0 or later is read as it is written: an assertion
+spec-guard cannot read is reported again, and fails `--strict`, and a run
+document of a version or a shape this harness does not read stops the
+command with exit 2.
 
 ### Fixed
 

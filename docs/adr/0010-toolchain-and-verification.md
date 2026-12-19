@@ -308,6 +308,16 @@ four killed and one a survivor the baseline holds, so no Timeout of the
 clock is left. Its 244 undetected mutants are the baseline's, 214 entries,
 and none it holds is gone, so the baseline is unchanged.
 
+For 0.29.0, where a run of spec-guard is read by its version and every
+finding of a run of `schemaVersion` 2 is accounted for, the full run of
+b802f50 (run 50501703373), with spec-guard 0.37.0 installed, read 98.36%
+over 14,884 mutants, 98.07% with every timeout lost, in shards of 17m14s
+to 37m9s against their 120, and the score holds nothing. Its first pass
+stopped five mutants on Stryker's clock; rerun alone with every limit four
+times wider, all five were killed, so no Timeout of the clock is left. Its
+244 undetected mutants are the baseline's, 214 entries, and none it holds
+is gone, so the baseline is unchanged.
+
 One runner took 69 to 130 minutes for the full sweep. Before any sharded
 sweep ran, the report of eb39599 was cut into shards the way Stryker writes
 them and put back by the merge: all 7,507 verdicts came back with their
