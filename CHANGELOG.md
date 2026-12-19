@@ -85,8 +85,10 @@ against a brief chosen by the order of a list.
   a `plugins`, `init --write` stops with exit 2. `doctor` says such a
   `plugins` as `not-a-list`, the file's to mend, where it said
   `not-loaded` and named `init --write`. Upgrading: make the key a list,
-  and run `init` again. `mergeSpecGraph` returns `'unread'` for such a
-  configuration, and a script that reads `doctor --format json` meets
+  and run `init` again. `mergeSpecGraph` throws a `TypeError` for such a
+  configuration, `"historyPatterns" is not a list of path patterns, each
+  a string, the shape spec-graph reads`, where it returned the list
+  replaced or filtered; a script that reads `doctor --format json` meets
   `plugin.state` `not-a-list`.
 
 ## 0.29.0

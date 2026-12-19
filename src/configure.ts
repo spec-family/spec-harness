@@ -2683,9 +2683,23 @@ export function describeGraph(archiveGlob: string, briefs: string, reads: boolea
  * under it; a list rewritten without the entry, or replaced, would drop
  * what the person wrote, so init leaves the file to them.
  */
-export function mergeSpecGraph(current: Json, archiveGlob: string): Json | null | 'unread' {
+export function mergeHistory(current: Json, archiveGlob: string): Json | null | 'unread' {
   const patterns = current['historyPatterns'] === undefined ? [] : current['historyPatterns'];
   if (!Array.isArray(patterns) || !patterns.every((pattern) => typeof pattern === 'string')) return 'unread';
   if (patterns.includes(archiveGlob)) return null;
   return { ...current, historyPatterns: [...patterns, archiveGlob] };
+}
+
+/** What is said of a `historyPatterns` spec-graph refuses, by init and by {@link mergeSpecGraph}. */
+export const HISTORY_UNREAD = '"historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads';
+
+/**
+ * {@link mergeHistory} for a program, which throws a TypeError where init
+ * advises: a caller that writes whatever is not `null` would otherwise
+ * write a word over what the person wrote.
+ */
+export function mergeSpecGraph(current: Json, archiveGlob: string): Json | null {
+  const merged = mergeHistory(current, archiveGlob);
+  if (merged === 'unread') throw new TypeError(HISTORY_UNREAD);
+  return merged;
 }

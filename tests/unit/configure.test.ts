@@ -910,9 +910,16 @@ describe('spec-graph\'s history', () => {
     });
   });
 
-  it('leaves to the person history patterns that are not a list of strings, which spec-graph refuses, and drops nothing they wrote', () => {
+  it('throws a TypeError for history patterns that are not a list of strings, which spec-graph refuses, and returns nothing a caller would write', () => {
     for (const historyPatterns of ['old/**', null, { a: 'old/**' }, ['old/**', 3], [3, 'briefs/archive/**'], [null]]) {
-      expect(mergeSpecGraph({ historyPatterns }, 'briefs/archive/**'), JSON.stringify(historyPatterns)).toBe('unread');
+      let thrown: unknown = null;
+      try {
+        mergeSpecGraph({ historyPatterns }, 'briefs/archive/**');
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown, JSON.stringify(historyPatterns)).toBeInstanceOf(TypeError);
+      expect((thrown as Error).message).toBe('"historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads');
     }
     expect(mergeSpecGraph({ historyPatterns: [] }, 'a/**')).toEqual({ historyPatterns: ['a/**'] });
   });

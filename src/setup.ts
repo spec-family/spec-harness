@@ -59,7 +59,8 @@ import {
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
   mergeSpecBrief,
-  mergeSpecGraph,
+  mergeHistory,
+  HISTORY_UNREAD,
   missingGitHook,
   ON_FAILURE_SINCE,
   ONE_STRING,
@@ -298,9 +299,9 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       if (current === 'unreadable') {
         steps.push({ file, action: 'advise', detail: `cannot be read as JSON; add "historyPatterns": ["${archiveGlob}"] by hand` });
       } else {
-        const merged = mergeSpecGraph(current ?? {}, archiveGlob);
+        const merged = mergeHistory(current ?? {}, archiveGlob);
         if (merged === 'unread') {
-          steps.push({ file, action: 'advise', detail: `its "historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads; make it one that holds "${archiveGlob}" by hand` });
+          steps.push({ file, action: 'advise', detail: `its ${HISTORY_UNREAD}; make it one that holds "${archiveGlob}" by hand` });
         } else {
           const detail = describeGraph(archiveGlob, briefs, graphReadsBriefs(current ?? {}, briefs), merged !== null);
           if (merged === null) steps.push({ file, action: 'keep', detail });
