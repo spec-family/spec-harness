@@ -61,6 +61,7 @@ describe('premises on the command line', () => {
         { message: 'placed nowhere' },
         { message: 'written nowhere', spec: { file: 'briefs/002_next.md', line: 24 } },
       ],
+      maskedDirectives: [],
     };
     const fake = temp();
     write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`);

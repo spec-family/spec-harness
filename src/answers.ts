@@ -21,6 +21,7 @@ import type { ArchiveReason } from './audit.js';
 import type { BriefInputs, InputDirectory, InputFile } from './briefs.js';
 import type { SiblingRun } from './siblings.js';
 import type { BriefProblem, BriefRow } from './types.js';
+import { lineStarts, locate } from './vendor/spec-core/text/index.js';
 
 export class SiblingOutputError extends Error {
   constructor(message: string) {
@@ -58,10 +59,32 @@ export interface GuardError {
   readonly spec?: Spec | undefined;
 }
 
+/** A directive spec-guard recorded and did not run, with why. */
+export interface NotRun {
+  readonly spec: Spec;
+  /** The directive, `@<kind>`, as a finding names it. */
+  readonly subject: string;
+  readonly reason: string;
+}
+
+/** The line of an offset, in a text, as one release of spec-guard counts lines. */
+export type LineCounter = (text: string) => (offset: number) => number;
+
 /** What each document a sibling prints reads as, once it passed the gate. */
 export interface Foreign {
-  /** `spec-guard <files> --ignore-status --json`: its results, and the directives it could not read. */
-  readonly 'guard run': { readonly results: readonly GuardResult[]; readonly errors: readonly GuardError[] };
+  /** `spec-guard <files> --ignore-status --json`: its results, the directives it could not read, and what it recorded of the rest. */
+  readonly 'guard run': {
+    readonly results: readonly GuardResult[];
+    readonly errors: readonly GuardError[];
+    /** The directives it recorded and did not run. */
+    readonly notRun: readonly NotRun[];
+    /** Where it placed each entry that stands for an `@assert` opening it found: what an opening it recorded nothing for is told by. */
+    readonly covering: readonly Spec[];
+    /** Whether it records a comment never closed, as spec-guard does from 0.36.0. */
+    readonly recordsNeverClosed: boolean;
+    /** How it counted the lines it placed its entries on, so that an opening is placed on the line its entry is. */
+    readonly lines: LineCounter;
+  };
   /** `spec-guard query <paths> --json`: the spec files read, the patterns that matched none, and the rules of each result, in order. */
   readonly 'guard query': { readonly specFiles: readonly string[]; readonly unmatchedSpecs: readonly string[]; readonly results: readonly (readonly QueryRule[])[] };
   /** `spec-brief archive <id> --dry-run --format json`: what it would refuse and warn about. */
@@ -173,19 +196,21 @@ interface Kind<K extends ForeignKind> {
 const KINDS: { readonly [K in ForeignKind]: Kind<K> } = {
   // spec-guard wrote `formatVersion` 1 to 0.34, `schemaVersion` 1 beside it
   // in 0.35.0, and from 0.36.0 `schemaVersion` 2 alone, which moved the
-  // unreadable directives from `errors` to `findings`.
+  // unreadable directives from `errors` to `findings` and records each
+  // directive in `directives`. 0.35.0 counts lines as spec-core does, where
+  // a lone `\r` ends one, and the releases before it at `\n` alone.
   'guard run': {
     sibling: 'spec-guard',
     printer: 'spec-guard',
     noun: 'a run',
     command: 'check',
     versions: new Map([
-      ['formatVersion', new Map([[1, guardRun(versionOneErrors)]])],
+      ['formatVersion', new Map([[1, guardRun(versionOne(newlineLines))]])],
       [
         'schemaVersion',
         new Map([
-          [1, guardRun(versionOneErrors)],
-          [2, guardRun(versionTwoErrors)],
+          [1, guardRun(versionOne(documentLines))],
+          [2, guardRun(versionTwo)],
         ]),
       ],
     ]),
@@ -341,15 +366,22 @@ interface FailedResult {
   readonly spec: Spec | undefined;
 }
 
-type RunErrors = (read: Reader, top: Json, failed: readonly FailedResult[]) => GuardError[];
+/**
+ * What a version of the run says beyond its results: which directives it
+ * could not read, which it did not run, which entries stand for an
+ * `@assert` opening, whether it records a comment never closed, and how it
+ * counts lines. Every field is the version's to say, so a version added
+ * must say how its lines are counted.
+ */
+type RunReading = (read: Reader, top: Json, results: readonly GuardResult[], failed: readonly FailedResult[]) => Omit<Foreign['guard run'], 'results'>;
 
 /**
- * The results and the unreadable directives of a spec-guard run over briefs.
- * The version decides where the unreadable ones are, and a document without
- * the list its version writes is refused: read as no list, every unreadable
- * directive would pass unseen.
+ * The results of a spec-guard run over briefs, and what its version says of
+ * the rest. A document without a list its version writes is refused: read
+ * as no list, every unreadable directive, or every one not run, would pass
+ * unseen.
  */
-function guardRun(errorsOf: RunErrors): Reading<'guard run'> {
+function guardRun(rest: RunReading): Reading<'guard run'> {
   return (read, top) => {
     const failed: FailedResult[] = [];
     const results = read.requiredList(top['results'], 'results').map((value, index) => {
@@ -364,15 +396,56 @@ function guardRun(errorsOf: RunErrors): Reading<'guard run'> {
       if (!entry.ok) failed.push({ result, where, spec: entry.spec });
       return entry;
     });
-    return { results, errors: errorsOf(read, top, failed) };
+    return { results, ...rest(read, top, results, failed) };
   };
 }
 
-/** Where spec-guard placed a result or an error, by `file` and `line`. */
+/** Where spec-guard placed a result or an error, by `file` and `line`, if it did. */
 function placed(read: Reader, value: unknown, where: string): Spec | undefined {
   if (value === undefined) return undefined;
-  const at = read.object(value, where);
+  return place(read, value, where);
+}
+
+/** Where spec-guard placed what it always places, by `file` and `line`. */
+function place(read: Reader, value: unknown, where: string): Spec {
+  const at = read.requiredObject(value, where);
   return { file: read.text(at['file'], `${where}.file`), line: read.number(at['line'], `${where}.line`) };
+}
+
+/** The places of the entries that are placed: one placed nowhere stands for no opening. */
+function places(entries: readonly { readonly spec?: Spec | undefined }[]): Spec[] {
+  return entries.flatMap((entry) => (entry.spec === undefined ? [] : [entry.spec]));
+}
+
+/** Lines ended at `\n` alone, as spec-guard counted them before 0.35.0 (text.ts, `lineStarts`): a lone `\r` ends none. */
+function newlineLines(text: string): (offset: number) => number {
+  return (offset) => text.slice(0, offset).split('\n').length;
+}
+
+/** Lines ended at `\n`, `\r\n` and a lone `\r`, by spec-core's own table, as spec-guard counts them from 0.35.0 (parser.ts, `documentLineStarts`). */
+function documentLines(text: string): (offset: number) => number {
+  const starts = lineStarts(text);
+  return (offset) => locate(starts, offset).line;
+}
+
+/**
+ * A run of `formatVersion` or `schemaVersion` 1: its unreadable directives in
+ * `errors`, and in `maskedDirectives` the `@assert` comments it found in
+ * code, raw HTML or front matter, each not run. It records nothing of a
+ * comment never closed, and every entry stands for an `@assert` opening:
+ * every kind it runs is one, and it lists no other there.
+ */
+function versionOne(lines: LineCounter): RunReading {
+  return (read, top, results) => {
+    const errors = versionOneErrors(read, top);
+    const notRun = read.requiredList(top['maskedDirectives'], 'maskedDirectives').map((value, index) => {
+      const where = `maskedDirectives[${index}]`;
+      const masked = read.object(value, where);
+      // Worded as spec-guard 0.36.0 words the same directive, so a brief reads alike on both.
+      return { spec: place(read, masked['spec'], `${where}.spec`), subject: '@assert', reason: `inside ${read.text(masked['inside'], `${where}.inside`)}` };
+    });
+    return { errors, notRun, covering: [...places(results), ...places(errors), ...notRun.map((entry) => entry.spec)], recordsNeverClosed: false, lines };
+  };
 }
 
 /** The unreadable directives of a run of `schemaVersion` 1: `errors`, each placed by `spec` where spec-guard places it. */
@@ -425,6 +498,44 @@ function versionTwoErrors(read: Reader, top: Json, failed: readonly FailedResult
 }
 
 const SEVERITIES: readonly string[] = ['error', 'warning', 'note'];
+
+/**
+ * A run of `schemaVersion` 2: its unreadable directives in `findings`, and
+ * in `directives` one record of each `@assert` comment it found, closed,
+ * hidden in code or the first never closed. Those records alone stand for
+ * the openings: `results` beside them would count a directive that ran
+ * twice, and cover a second opening on its line that nothing recorded.
+ */
+function versionTwo(read: Reader, top: Json, _results: readonly GuardResult[], failed: readonly FailedResult[]): Omit<Foreign['guard run'], 'results'> {
+  const errors = versionTwoErrors(read, top, failed);
+  const covering: Spec[] = [];
+  const notRun = read.requiredList(top['directives'], 'directives').flatMap((value, index) => {
+    const where = `directives[${index}]`;
+    const directive = read.object(value, where);
+    const spec = place(read, directive['spec'], `${where}.spec`);
+    const subject = `@${read.text(directive['kind'], `${where}.kind`)}`;
+    covering.push(spec);
+    const reason = notRunReason(read, directive, where);
+    return reason === undefined ? [] : [{ spec, subject, reason }];
+  });
+  return { errors, notRun, covering, recordsNeverClosed: true, lines: documentLines };
+}
+
+/**
+ * Why a directive of a run of `schemaVersion` 2 was not run, or `undefined`
+ * for one that was, or that could not be read, which `errors` holds. An
+ * outcome this release does not know is never read as run.
+ */
+function notRunReason(read: Reader, directive: Json, where: string): string | undefined {
+  const outcome = directive['outcome'];
+  if (typeof outcome !== 'string') return 'spec-guard gave no outcome';
+  if (ACCOUNTED.includes(outcome)) return undefined;
+  if (outcome === 'not-run') return read.text(directive['reason'], `${where}.reason`);
+  return `spec-guard gave the outcome "${outcome}"`;
+}
+
+/** The outcomes another list accounts for: `results` for those run, `errors` for one that could not be read. */
+const ACCOUNTED: readonly string[] = ['passed', 'failed', 'invalid'];
 
 /**
  * What an archive would refuse and warn about. spec-brief writes the plan,
