@@ -8,9 +8,9 @@ export type { CliIO } from './cli.js';
 
 export { audit, describeMeasured } from './audit.js';
 export type { AssertionOutcome, AuditInput, AuditReport, Measured, UnreadableAssertion } from './audit.js';
-export { briefIdFromBranch, idFromBranch, sameId, templateError } from './branch.js';
+export { briefIdFromBranch, briefIdsFromBranch, idFromBranch, sameId, templateError } from './branch.js';
 export { findActive, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS } from './briefs.js';
-export type { ActiveBrief, ActiveSource } from './briefs.js';
+export type { ActiveBrief, ActiveSource, NamedBranch } from './briefs.js';
 export { ConfigError, CONFIG_FILE, DEFAULT_CONFIG, parseConfig, SIBLINGS } from './config.js';
 export type { HarnessConfig, OutOfScope, SiblingName } from './config.js';
 export { renderContext } from './context.js';

@@ -8,7 +8,7 @@
  * a best-effort reading of half the fields (ADR-0002).
  */
 
-import { idKey, sameId } from './branch.js';
+import { briefIdsFromBranch, idKey, sameId } from './branch.js';
 import type { BriefProblem, BriefRow } from './types.js';
 
 /**
@@ -223,24 +223,67 @@ export function inputsOf(document: unknown): BriefInputs | null {
  */
 export type ActiveSource = 'argument' | 'flag' | 'environment' | 'branch';
 
+/** A name given to a run, which is not read from the branch. */
+type GivenSource = Exclude<ActiveSource, 'branch'>;
+
 /**
- * Which brief a name names. `ambiguous` is a branch whose ids name more than
- * one brief spec-brief lists, each id once in `ids` as the branch spells it:
- * a round works on one, and taking either would be a guess (ADR-0004,
- * amended 2026-12-13).
+ * Which brief a name names.
+ *
+ * `ambiguous` is a name that names more than one brief spec-brief lists, and
+ * a round works on one, so taking either would be a guess (ADR-0004): a
+ * branch whose templates' ids name more than one brief, each id once in
+ * `ids` as the branch spells it, or a number two listed briefs share, live or
+ * archived, `012` and `12`, the ids as spec-brief lists them, whatever
+ * named it.
+ *
+ * A brief the branch names carries `spelled`, the branch's spelling of its
+ * id. `later` is a brief a later template reads where the first template
+ * that yields ids names none: it is for the message, and is never passed back
+ * as a name, which would take the brief the rule refused to take.
  */
 export type ActiveBrief =
-  | { readonly kind: 'found'; readonly brief: BriefRow; readonly source: ActiveSource }
+  | { readonly kind: 'found'; readonly brief: BriefRow; readonly source: GivenSource }
+  | { readonly kind: 'found'; readonly brief: BriefRow; readonly source: 'branch'; readonly spelled: string }
   | { readonly kind: 'none'; readonly reason: string }
-  | { readonly kind: 'unknown'; readonly id: string; readonly source: ActiveSource }
-  | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: ActiveSource }
+  | { readonly kind: 'unknown'; readonly id: string; readonly source: GivenSource }
+  | {
+      readonly kind: 'unknown';
+      readonly id: string;
+      readonly source: 'branch';
+      readonly later?: { readonly id: string; readonly archived: boolean };
+    }
+  | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: GivenSource }
+  | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: 'branch'; readonly spelled: string }
   | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly source: ActiveSource };
+
+/** The branch findActive reads: the templates `branches` configures, and the branch's name. */
+export interface NamedBranch {
+  readonly templates: readonly string[];
+  readonly name: string | null;
+}
+
+/**
+ * The branch as given, checked where the types are gone: a list of ids, as
+ * 0.28.0 to 0.29.0 took, or an id, as 0.27.0 did, would be read as a branch's
+ * templates or name, so `['12']` would read as ids 1 and 2.
+ */
+function branchOf(branch: unknown): NamedBranch | null {
+  if (branch === undefined || branch === null) return null;
+  if (typeof branch === 'object' && !Array.isArray(branch)) {
+    const { templates, name } = branch as { readonly templates?: unknown; readonly name?: unknown };
+    if (Array.isArray(templates) && templates.every((template) => typeof template === 'string') && (name === null || typeof name === 'string')) {
+      return { templates: templates as readonly string[], name };
+    }
+  }
+  throw new TypeError("findActive's branch is { templates, name } since spec-harness 0.30.0: the templates as branches configures them, and the branch's name or null");
+}
 
 /**
  * The brief a round is working on: named by an argument, by a flag, by
  * `SPEC_BRIEF`, or by the branch - never guessed from which brief happens to
- * be the only active one (ADR-0004). The branch gives its ids as
- * `briefIdFromBranch` reads them, shortest first.
+ * be the only active one (ADR-0004). findActive reads the branch itself, from
+ * its templates and its name, so no caller chooses which template's ids
+ * count.
  */
 export function findActive(
   briefs: readonly BriefRow[],
@@ -248,43 +291,66 @@ export function findActive(
     readonly argument?: string | undefined;
     readonly flag?: string | undefined;
     readonly environment?: string | undefined;
-    readonly branch?: readonly string[] | null | undefined;
+    readonly branch?: NamedBranch | null | undefined;
   },
 ): ActiveBrief {
-  const pick = (id: string, source: ActiveSource): ActiveBrief => {
-    const matches = briefs.filter((brief) => sameId(brief.id, id));
-    const live = matches.find((brief) => brief.phase === 'live');
-    if (live !== undefined) return { kind: 'found', brief: live, source };
-    const archived = matches[0];
-    if (archived !== undefined) return { kind: 'archived', brief: archived, source };
-    return { kind: 'unknown', id, source };
+  // Checked first, so that a caller written for 0.29.0 fails on its first
+  // call, whatever else names a brief.
+  const branch = branchOf(named.branch);
+  // The briefs an id names: more than one is a number two of them share,
+  // which spec-brief's duplicate-id lint refuses, live or archived. Taking
+  // the live one let `--brief 012` work under 12 where 012 was archived.
+  const matching = (id: string): BriefRow[] => briefs.filter((brief) => sameId(brief.id, id));
+  const pick = (id: string, source: GivenSource): ActiveBrief => {
+    const matches = matching(id);
+    const brief = matches[0];
+    if (brief === undefined) return { kind: 'unknown', id, source };
+    if (matches.length > 1) return { kind: 'ambiguous', ids: matches.map((each) => each.id), source };
+    return brief.phase === 'live' ? { kind: 'found', brief, source } : { kind: 'archived', brief, source };
   };
   if (named.argument !== undefined && named.argument.trim() !== '') return pick(named.argument.trim(), 'argument');
   if (named.flag !== undefined && named.flag.trim() !== '') return pick(named.flag.trim(), 'flag');
   if (named.environment !== undefined && named.environment.trim() !== '') return pick(named.environment.trim(), 'environment');
-  const ids = named.branch ?? [];
-  if (ids.length > 0) {
+  const groups = branch === null ? [] : briefIdsFromBranch(branch.templates, branch.name);
+  const first = groups[0];
+  if (first !== undefined) {
     // `brief/rotate-tokens` names rotate and rotate-tokens: the brief is the
     // longest that spec-brief lists, which is the one listed where only one
     // is. Where two are listed, the branch names both, and is refused
     // rather than read as the longer, which brief's id-prefix lint keeps a
-    // corpus it makes from holding. A branch read through a star before its
-    // id carries ids by the hundred thousand, so each is looked up once.
+    // corpus it makes from holding. So is a branch two templates read as two
+    // briefs, `brief-1_y/brief-5`: which template comes first is no reason
+    // to take either. A branch read through a star before its id carries ids
+    // by the hundred thousand, so each is looked up once.
     const listed = new Set(briefs.map((brief) => idKey(brief.id)));
     // Two ids name one brief only where they are its number with more or
     // fewer zeros, as `*{id}` reads 012 and 12 from `012`: the first of
-    // them stands for it.
+    // them, in the templates' order, stands for it.
     const naming = new Map<string, string>();
-    for (const id of ids) {
-      const key = idKey(id);
-      if (listed.has(key) && !naming.has(key)) naming.set(key, id);
+    for (const ids of groups) {
+      for (const id of ids) {
+        const key = idKey(id);
+        if (listed.has(key) && !naming.has(key)) naming.set(key, id);
+      }
     }
     const distinct = [...naming.values()];
+    if (distinct.length > 1) return { kind: 'ambiguous', ids: distinct, source: 'branch' };
+    const spelled = distinct[0];
     // None listed: the shortest is the id that names no brief, as the one id
     // the branch named before was.
-    if (distinct.length === 0) return { kind: 'unknown', id: ids[0]!, source: 'branch' };
-    if (distinct.length > 1) return { kind: 'ambiguous', ids: distinct, source: 'branch' };
-    return pick(distinct[0]!, 'branch');
+    if (spelled === undefined) return { kind: 'unknown', id: first[0]!, source: 'branch' };
+    const matches = matching(spelled);
+    // A number two briefs share is refused whichever template reads it, as
+    // it is by name, so `later` never offers one.
+    if (matches.length > 1) return { kind: 'ambiguous', ids: matches.map((each) => each.id), source: 'branch' };
+    const brief = matches[0]!;
+    // The first template's ids are the name, and one that names no brief is
+    // not passed over for a later template's (ADR-0004); the brief that one
+    // reads is said, so the branch can be renamed for it.
+    if (!first.some((id) => sameId(id, spelled))) {
+      return { kind: 'unknown', id: first[0]!, source: 'branch', later: { id: spelled, archived: brief.phase === 'archived' } };
+    }
+    return brief.phase === 'live' ? { kind: 'found', brief, source: 'branch', spelled } : { kind: 'archived', brief, source: 'branch', spelled };
   }
   return {
     kind: 'none',

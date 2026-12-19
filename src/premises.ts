@@ -22,22 +22,20 @@
 
 import { readGuardRun, type Spec } from './answers.js';
 import { isPremise, premiseFinding, unreadablePremiseFinding } from './audit.js';
-import { briefIdFromBranch } from './branch.js';
 import { findActive } from './briefs.js';
 import { CONFIG_FILE } from './config.js';
 import { formatFindings } from './formats.js';
 import { createReader } from './reader.js';
 import { briefText } from './round.js';
 import type { Finding } from './types.js';
-import { EXIT_ERROR, EXIT_FAILED, EXIT_OK, json, namesNoBrief, openWorkspace, UsageError, version, type CliIO, type Options } from './workspace.js';
+import { EXIT_ERROR, EXIT_FAILED, EXIT_OK, describeActive, json, openWorkspace, UsageError, version, type CliIO, type Options } from './workspace.js';
 
 export async function premisesCommand(options: Options, io: CliIO): Promise<number> {
   const workspace = await openWorkspace(options, io);
   const reader = createReader();
   const briefs = await workspace.siblings.briefs();
   const live = briefs.filter((brief) => brief.phase === 'live');
-  const fromBranch = briefIdFromBranch(workspace.config.branches, workspace.branch);
-  const active = findActive(briefs, { flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: fromBranch });
+  const active = findActive(briefs, { flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } });
   // A name given to this run that names no brief is not read as no round:
   // the run would hold the round's own premise against it, and answer for a
   // round other than the one its caller named (ADR-0004). The branch is not
@@ -47,8 +45,10 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
   // archived brief, whose round is closed and retires nothing: what the
   // round's own branch reads once it has archived its brief. And so is a
   // branch that names more than one brief: neither round's premise is
-  // retired by a run that cannot say which round it is.
-  if (active.kind === 'unknown' && active.source !== 'branch') throw new UsageError(namesNoBrief(active));
+  // retired by a run that cannot say which round it is. A name given to the
+  // run that names two briefs, a number two of them share, is refused as one
+  // that names none is.
+  if ((active.kind === 'unknown' || active.kind === 'ambiguous') && active.source !== 'branch') throw new UsageError(describeActive(active).problem!);
   const round = active.kind === 'found' ? active.brief.file : null;
   if (live.length === 0) {
     if (options.format === 'json') io.stdout.write(json('premises', { ok: true, checked: 0, findings: [] }));

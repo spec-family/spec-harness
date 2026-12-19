@@ -273,7 +273,7 @@ describe('the named id', () => {
 describe('describing the active brief', () => {
   it('gives the brief it found', () => {
     const brief = row();
-    expect(describeActive({ kind: 'found', brief, source: 'branch' })).toEqual({ brief, note: undefined, problem: null });
+    expect(describeActive({ kind: 'found', brief, source: 'branch', spelled: '001' })).toEqual({ brief, note: undefined, problem: null });
   });
 
   it('gives the reason there is none as a note, not a problem', () => {
@@ -305,6 +305,30 @@ describe('describing the active brief', () => {
     );
   });
 
+  it('says of two briefs of one number that they are one number, whatever named it, and what refuses such a corpus', () => {
+    for (const [source, by] of [['flag', 'the flag'], ['environment', 'the environment'], ['branch', 'the branch'], ['argument', '"brief"']] as const) {
+      expect(describeActive({ kind: 'ambiguous', ids: ['012', '12'], source }, '"brief"').problem, source).toBe(
+        `${by} names briefs 012 and 12, which are one number, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`,
+      );
+    }
+    // Two numbers and one of them twice is more than one brief.
+    expect(describeActive({ kind: 'ambiguous', ids: ['012', '12', '5'], source: 'branch' }).problem).toBe(
+      'the branch names more than one brief spec-brief knows, 012, 12 and 5, and a round works on one',
+    );
+  });
+
+  it('says the brief a later template reads beside a branch whose first names none, and offers a name only for a live one', () => {
+    // `later` is for this line and no more: the branch is still unknown,
+    // and every write under it is held.
+    expect(describeActive({ kind: 'unknown', id: '1', source: 'branch', later: { id: '5', archived: false } }).problem).toBe(
+      'the branch names brief 1, and spec-brief knows no such brief; a later template reads brief 5: rename the branch, or name brief 5 with --brief or SPEC_BRIEF',
+    );
+    // A closed round writes nothing, so naming it would hold every write again.
+    expect(namesNoBrief({ kind: 'unknown', id: '1', source: 'branch', later: { id: '5', archived: true } })).toBe(
+      'the branch names brief 1, and spec-brief knows no such brief; a later template reads brief 5, which is archived: rename the branch',
+    );
+  });
+
   it('says what named the brief: an argument is the argument, and a tool call\'s is its "brief", never the flag', () => {
     // `context 99` and start_round {"brief": "99"} were both told the flag
     // named it, and neither had one.
@@ -318,7 +342,7 @@ describe('describing the active brief', () => {
     );
     // Only an argument is the caller's to name: the flag, the environment and the branch are what they are.
     expect(describeActive({ kind: 'unknown', id: '99', source: 'flag' }, '"brief"').problem).toBe('the flag names brief 99, and spec-brief knows no such brief');
-    expect(describeActive({ kind: 'archived', brief: row({ id: '007' }), source: 'branch' }, '"brief"').problem).toBe(
+    expect(describeActive({ kind: 'archived', brief: row({ id: '007' }), source: 'branch', spelled: '7' }, '"brief"').problem).toBe(
       'the branch names brief 007, which is archived; a closed round writes nothing',
     );
     // The same line where a command says it without a brief to describe, as premises does.

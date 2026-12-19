@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
 import { findActive, type ActiveBrief, type ActiveSource } from './briefs.js';
-import { briefIdFromBranch, ciBranch } from './branch.js';
+import { briefIdFromBranch, ciBranch, sameId } from './branch.js';
 import type { HarnessConfig } from './config.js';
 import { holdsGit, isTop, loadConfig, mainWorkTree, reachedBy, realSpelling, repositoryPath } from './fs.js';
 import { commonDirectory, currentBranch, workTree, workTreeRoot, type WorkTree } from './git.js';
@@ -357,8 +357,7 @@ export async function activeBrief(workspace: Workspace, options: Pick<Options, '
     return findActive([], {});
   }
   const briefs = await workspace.siblings.briefs();
-  const fromBranch = briefIdFromBranch(workspace.config.branches, workspace.branch);
-  return findActive(briefs, { flag: options.brief, environment: env['SPEC_BRIEF'], branch: fromBranch });
+  return findActive(briefs, { flag: options.brief, environment: env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } });
 }
 
 /**
@@ -370,9 +369,19 @@ function namedBy(source: ActiveSource, argument: string): string {
   return source === 'argument' ? argument : `the ${source}`;
 }
 
-/** What is said of a name that names no brief spec-brief knows, by what named it. */
+/**
+ * What is said of a name that names no brief spec-brief knows, by what named
+ * it, and the brief a later template reads where one does: the branch is
+ * renamed for it, or it is named, unless it is archived, where naming it
+ * would only be refused again.
+ */
 export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, argument = 'the argument'): string {
-  return `${namedBy(active.source, argument)} names brief ${active.id}, and spec-brief knows no such brief`;
+  const said = `${namedBy(active.source, argument)} names brief ${active.id}, and spec-brief knows no such brief`;
+  const later = 'later' in active ? active.later : undefined;
+  if (later === undefined) return said;
+  return later.archived
+    ? `${said}; a later template reads brief ${later.id}, which is archived: rename the branch`
+    : `${said}; a later template reads brief ${later.id}: rename the branch, or name brief ${later.id} with --brief or SPEC_BRIEF`;
 }
 
 /**
@@ -382,6 +391,11 @@ export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, 
  */
 function namesMoreThanOne(active: Extract<ActiveBrief, { kind: 'ambiguous' }>, argument: string): string {
   const ids = `${active.ids.slice(0, -1).join(', ')} and ${active.ids.at(-1)!}`;
+  // The ids of one number are two briefs spec-brief lists under it, where
+  // the ids of a branch's briefs are one each.
+  if (active.ids.every((id) => sameId(id, active.ids[0]!))) {
+    return `${namedBy(active.source, argument)} names briefs ${ids}, which are one number, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`;
+  }
   return `${namedBy(active.source, argument)} names more than one brief spec-brief knows, ${ids}, and a round works on one`;
 }
 

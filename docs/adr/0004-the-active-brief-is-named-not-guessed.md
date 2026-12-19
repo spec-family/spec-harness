@@ -426,6 +426,27 @@ write waits until the brief or the branch is mended. Taking the longer
 would be a guess, which this decision rules out. Where none names a brief,
 the branch is said to name the shortest, the one id it named before.
 
+*Amended 2026-12-20.* **A branch two templates read names one brief or
+none.** Every template that gives ids is read. Where their ids together
+name more than one listed brief, the branch is refused, as a branch whose
+ids name two briefs within one template is: `brief-1_y/brief-5` and
+`brief-1+y/brief-5`, where both are listed, named brief 1 under the
+default templates, and brief 5 had `*/brief-{id}` come first. Otherwise
+the first template's answer stands, so a branch whose first template
+names no brief is still unknown where a later one names a brief, and the
+line that refuses it names that brief. The order of the templates, default
+or configured, therefore chooses between a brief and none, never between
+two briefs. `findActive` reads the branch from the templates and its name,
+so no caller chooses which template's ids count. Two listed briefs of one
+number, `012` and `12`, are refused whatever names them and whatever
+their phases, where the live one was taken: spec-brief's `duplicate-id`
+lint refuses such a corpus, live or archived, and taking the live one
+read `--brief 012` as live 12 where 012 was archived. This supersedes the
+consequence that templates are still read in order and the first that
+gives an id is read, in [the record of 2026-12-13](../records/2026-12-13-a-branch-names-the-longest-brief.md)
+(Consequences); the record stays as written. With only brief 1 listed,
+`brief-1_y/brief-5` is still brief 1, where 0.27.0 read 5.
+
 ## Consequences
 
 No file records the active brief, so no file can record it wrongly, and two

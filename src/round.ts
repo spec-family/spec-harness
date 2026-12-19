@@ -20,7 +20,7 @@ import { readArchivePlan, readGuardRun } from './answers.js';
 import type { ArchiveReason, AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
 import { SiblingOutputError } from './briefs.js';
 import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
-import { briefIdFromBranch, sameId } from './branch.js';
+import { sameId } from './branch.js';
 import {
   arrayMatcher,
   enabledPlugin,
@@ -862,12 +862,9 @@ export async function diagnoseBrief(
     const active = await activeBrief(workspace, options, env);
     const branch = (active.kind === 'unknown' || active.kind === 'archived' || active.kind === 'ambiguous') && active.source === 'branch';
     const archived = active.kind === 'archived' && active.source === 'branch' ? active.brief : null;
-    // A brief the branch named, live or archived, was found by one of the
-    // branch's ids, so there is one to say.
-    const named =
-      'brief' in active && active.source === 'branch'
-        ? briefIdFromBranch(workspace.config.branches, workspace.branch).find((candidate) => sameId(candidate, active.brief.id))!
-        : id;
+    // A brief the branch named, live or archived, is said as the branch
+    // spells it.
+    const named = 'spelled' in active ? active.spelled : id;
     return { id: named, problem: describeActive(active).problem, branch, holds: false, archived };
   } catch (error) {
     // Asking spec-brief throws nothing but this, so the check is equivalent

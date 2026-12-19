@@ -164,18 +164,26 @@ export function ciBranch(env: Readonly<Record<string, string | undefined>>): { r
 }
 
 /**
- * The ids of the first template, in order, that yields any; none for a head
- * on no branch, which names no brief. A later template is not read for a
- * brief the first one's ids do not name: those ids are the name, and a name
- * that names no brief is not passed over for the next (ADR-0004).
+ * The ids of every template that yields any, in the templates' order, each
+ * template's shortest first; none for a head on no branch, which names no
+ * brief. A template that yields none adds no list, so no list is empty.
+ * findActive reads a branch through this: where the templates' ids together
+ * name more than one brief, the branch is refused, so the order of the
+ * templates never chooses between two briefs (ADR-0004, amended 0.30.0).
+ */
+export function briefIdsFromBranch(templates: readonly string[], name: string | null): string[][] {
+  if (name === null) return [];
+  return templates.map((template) => idFromBranch(template, name)).filter((ids) => ids.length > 0);
+}
+
+/**
+ * The ids of the first template, in order, that yields any: what the branch
+ * is said to name where spec-brief is not asked, its shortest the one id a
+ * branch named before 0.28.0. findActive reads the branch itself, from the
+ * templates and the name, and takes no ids.
  */
 export function briefIdFromBranch(templates: readonly string[], name: string | null): string[] {
-  if (name === null) return [];
-  for (const template of templates) {
-    const ids = idFromBranch(template, name);
-    if (ids.length > 0) return ids;
-  }
-  return [];
+  return briefIdsFromBranch(templates, name)[0] ?? [];
 }
 
 /**

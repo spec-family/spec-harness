@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { findActive, inputsOf, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS } from '../../src/briefs.js';
+import { idFromBranch, idKey, sameId } from '../../src/branch.js';
+import { findActive, inputsOf, parseBriefList, SiblingOutputError, SUPPORTED_SCHEMA_VERSIONS, type ActiveBrief } from '../../src/briefs.js';
+import type { BriefRow } from '../../src/types.js';
+import { DEFAULT_CONFIG } from '../../src/config.js';
 import { row } from './helpers.js';
+
+/** A branch as findActive reads it: its name, under one template by default. */
+function on(name: string | null, templates: readonly string[] = ['brief/{id}']): { templates: readonly string[]; name: string | null } {
+  return { templates, name };
+}
 
 function document(briefs: unknown[], overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { tool: 'spec-brief', version: '0.1.0', schemaVersion: 2, command: 'list', ok: true, briefs, ...overrides };
@@ -135,47 +143,68 @@ describe('the active brief', () => {
   const briefs = [live, other, archived];
 
   it('is named by the flag first, then the environment, then the branch', () => {
-    expect(findActive(briefs, { flag: '012', environment: '013', branch: ['007'] })).toEqual({ kind: 'found', brief: live, source: 'flag' });
-    expect(findActive(briefs, { environment: '013', branch: ['012'] })).toEqual({ kind: 'found', brief: other, source: 'environment' });
-    expect(findActive(briefs, { branch: ['013'] })).toEqual({ kind: 'found', brief: other, source: 'branch' });
+    expect(findActive(briefs, { flag: '012', environment: '013', branch: on('brief/007') })).toEqual({ kind: 'found', brief: live, source: 'flag' });
+    expect(findActive(briefs, { environment: '013', branch: on('brief/012') })).toEqual({ kind: 'found', brief: other, source: 'environment' });
+    expect(findActive(briefs, { branch: on('brief/013') })).toEqual({ kind: 'found', brief: other, source: 'branch', spelled: '013' });
   });
 
   it('is named by an argument before all of them, and says so, where it was said to be the flag', () => {
     // A command's own argument, `audit 012`, or a tool call's `brief`.
-    expect(findActive(briefs, { argument: '012', flag: '013', environment: '013', branch: ['007'] })).toEqual({ kind: 'found', brief: live, source: 'argument' });
-    expect(findActive(briefs, { argument: ' 13 ', branch: ['012'] })).toEqual({ kind: 'found', brief: other, source: 'argument' });
+    expect(findActive(briefs, { argument: '012', flag: '013', environment: '013', branch: on('brief/007') })).toEqual({ kind: 'found', brief: live, source: 'argument' });
+    expect(findActive(briefs, { argument: ' 13 ', branch: on('brief/012') })).toEqual({ kind: 'found', brief: other, source: 'argument' });
     expect(findActive(briefs, { argument: '99', flag: '012' })).toEqual({ kind: 'unknown', id: '99', source: 'argument' });
     expect(findActive(briefs, { argument: '7' })).toEqual({ kind: 'archived', brief: archived, source: 'argument' });
     // One that names nothing is passed over here; the command line and the server refuse it before.
     expect(findActive(briefs, { argument: ' ', flag: '013' })).toEqual({ kind: 'found', brief: other, source: 'flag' });
-    expect(findActive(briefs, { argument: '', branch: ['012'] })).toEqual({ kind: 'found', brief: live, source: 'branch' });
+    expect(findActive(briefs, { argument: '', branch: on('brief/012') })).toEqual({ kind: 'found', brief: live, source: 'branch', spelled: '012' });
     expect(findActive(briefs, { argument: undefined, environment: '013' })).toEqual({ kind: 'found', brief: other, source: 'environment' });
   });
 
   it('skips a flag or an environment that names nothing, and trims what they name', () => {
     expect(findActive(briefs, { flag: '  ', environment: ' 013 ' })).toEqual({ kind: 'found', brief: other, source: 'environment' });
-    expect(findActive(briefs, { flag: '', environment: '', branch: ['012'] })).toEqual({ kind: 'found', brief: live, source: 'branch' });
-    expect(findActive(briefs, { environment: '   ', branch: ['013'] })).toEqual({ kind: 'found', brief: other, source: 'branch' });
+    expect(findActive(briefs, { flag: '', environment: '', branch: on('brief/012') })).toEqual({ kind: 'found', brief: live, source: 'branch', spelled: '012' });
+    expect(findActive(briefs, { environment: '   ', branch: on('brief/013') })).toEqual({ kind: 'found', brief: other, source: 'branch', spelled: '013' });
     expect(findActive(briefs, { flag: ' 12 ' })).toEqual({ kind: 'found', brief: live, source: 'flag' });
   });
 
   it('never falls back when the name it has finds nothing', () => {
     // A flag naming a brief that does not exist is a mistake to fix, not a
     // reason to guard against another brief's contract.
-    expect(findActive(briefs, { flag: '99', environment: '012', branch: ['012'] })).toEqual({ kind: 'unknown', id: '99', source: 'flag' });
-    expect(findActive(briefs, { environment: 'x', branch: ['012'] })).toEqual({ kind: 'unknown', id: 'x', source: 'environment' });
-    expect(findActive(briefs, { branch: ['98'] })).toEqual({ kind: 'unknown', id: '98', source: 'branch' });
+    expect(findActive(briefs, { flag: '99', environment: '012', branch: on('brief/012') })).toEqual({ kind: 'unknown', id: '99', source: 'flag' });
+    expect(findActive(briefs, { environment: 'x', branch: on('brief/012') })).toEqual({ kind: 'unknown', id: 'x', source: 'environment' });
+    expect(findActive(briefs, { branch: on('brief/98') })).toEqual({ kind: 'unknown', id: '98', source: 'branch' });
   });
 
   it('compares ids as numbers when both are digits', () => {
-    expect(findActive(briefs, { branch: ['12'] })).toMatchObject({ kind: 'found', brief: live });
-    expect(findActive(briefs, { branch: ['7'] })).toMatchObject({ kind: 'archived', brief: archived });
+    expect(findActive(briefs, { branch: on('brief/12') })).toMatchObject({ kind: 'found', brief: live });
+    expect(findActive(briefs, { branch: on('brief/7') })).toMatchObject({ kind: 'archived', brief: archived });
   });
 
-  it('reports an archived brief as archived, and prefers the live one of two', () => {
+  it('reports an archived brief as archived', () => {
     expect(findActive(briefs, { flag: '007' })).toEqual({ kind: 'archived', brief: archived, source: 'flag' });
-    const reopened = row({ id: '7', file: 'briefs/007_x.md' });
-    expect(findActive([archived, reopened], { flag: '7' })).toEqual({ kind: 'found', brief: reopened, source: 'flag' });
+  });
+
+  /**
+   * Two briefs spec-brief lists under one number, `012` and `12`, are a
+   * corpus its duplicate-id lint refuses, live or archived. Taking the live
+   * one let `--brief 012` work under 12 where 012 was archived, and the
+   * closed round's own branch measure round 12.
+   */
+  it('refuses a number two listed briefs share, whatever their phases and whatever names it, each id as spec-brief lists it', () => {
+    const closed = row({ id: '012', file: 'briefs/archive/012_x.md', phase: 'archived' });
+    const reopened = row({ id: '12', file: 'briefs/12_y.md' });
+    const twin = row({ id: '12', file: 'briefs/archive/12_z.md', phase: 'archived' });
+    for (const corpus of [[closed, reopened], [reopened, closed], [live, reopened], [closed, twin]]) {
+      const ids = corpus.map((brief) => brief.id);
+      expect(findActive(corpus, { flag: '012' })).toEqual({ kind: 'ambiguous', ids, source: 'flag' });
+      expect(findActive(corpus, { argument: '12' })).toEqual({ kind: 'ambiguous', ids, source: 'argument' });
+      expect(findActive(corpus, { environment: '0012' })).toEqual({ kind: 'ambiguous', ids, source: 'environment' });
+      expect(findActive(corpus, { branch: on('brief/012-x') })).toEqual({ kind: 'ambiguous', ids, source: 'branch' });
+      expect(findActive(corpus, { branch: on('brief-12/brief-012', DEFAULT_CONFIG.branches) })).toEqual({ kind: 'ambiguous', ids, source: 'branch' });
+    }
+    // A number one brief holds is that brief, by its phase.
+    expect(findActive([closed, other], { flag: '12' })).toEqual({ kind: 'archived', brief: closed, source: 'flag' });
+    expect(findActive([closed, other], { branch: on('brief/12-x') })).toEqual({ kind: 'archived', brief: closed, source: 'branch', spelled: '12' });
   });
 
   it('is none, with the ways to name one, when nothing names a brief', () => {
@@ -194,7 +223,7 @@ describe('the active brief', () => {
   });
 
   it('is none where the branch gives no id', () => {
-    expect(findActive(briefs, { branch: [] })).toEqual(findActive(briefs, {}));
+    expect(findActive(briefs, { branch: on('main') })).toEqual(findActive(briefs, {}));
   });
 });
 
@@ -210,36 +239,226 @@ describe('the brief a branch names, of the ids it gives', () => {
 
   it('is the longest that names a brief, where one does: a slug brief by its whole name (D10)', () => {
     // brief/rotate-tokens named rotate, and so the brief rotate where both are listed.
-    expect(findActive([slug], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: slug, source: 'branch' });
-    expect(findActive([slug, numbered], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: slug, source: 'branch' });
+    expect(findActive([slug], { branch: on('brief/rotate-tokens') })).toEqual({ kind: 'found', brief: slug, source: 'branch', spelled: 'rotate-tokens' });
+    expect(findActive([slug, numbered], { branch: on('brief/rotate-tokens') })).toEqual({ kind: 'found', brief: slug, source: 'branch', spelled: 'rotate-tokens' });
     // Not the longer where only the shorter is listed: brief/012-rotate-tokens is still 012.
-    expect(findActive([numbered, slug], { branch: ['012', '012-rotate', '012-rotate-tokens'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
-    expect(findActive([prefix], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: prefix, source: 'branch' });
+    expect(findActive([numbered, slug], { branch: on('brief/012-rotate-tokens') })).toEqual({ kind: 'found', brief: numbered, source: 'branch', spelled: '012' });
+    expect(findActive([prefix], { branch: on('brief/rotate-tokens') })).toEqual({ kind: 'found', brief: prefix, source: 'branch', spelled: 'rotate' });
     // Compared as ids are, so brief/12-x is 012.
-    expect(findActive([numbered], { branch: ['12', '12-x'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
+    expect(findActive([numbered], { branch: on('brief/12-x') })).toEqual({ kind: 'found', brief: numbered, source: 'branch', spelled: '12' });
   });
 
   it('is archived where the one it names is', () => {
-    expect(findActive([stale, numbered], { branch: ['sync', 'sync-x'] })).toEqual({ kind: 'archived', brief: stale, source: 'branch' });
+    expect(findActive([stale, numbered], { branch: on('brief/sync-x') })).toEqual({ kind: 'archived', brief: stale, source: 'branch', spelled: 'sync' });
   });
 
   it('is refused where two of them name briefs, archived or live, each id said once as the branch spells it', () => {
-    expect(findActive([prefix, slug], { branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'ambiguous', ids: ['rotate', 'rotate-tokens'], source: 'branch' });
+    expect(findActive([prefix, slug], { branch: on('brief/rotate-tokens') })).toEqual({ kind: 'ambiguous', ids: ['rotate', 'rotate-tokens'], source: 'branch' });
     const three = [row({ id: 'a' }), row({ id: 'a-b' }), row({ id: 'a-b-c', phase: 'archived' })];
-    expect(findActive(three, { branch: ['a', 'a-b', 'a-b-c', 'a-b-c-d'] })).toEqual({ kind: 'ambiguous', ids: ['a', 'a-b', 'a-b-c'], source: 'branch' });
+    expect(findActive(three, { branch: on('brief/a-b-c-d') })).toEqual({ kind: 'ambiguous', ids: ['a', 'a-b', 'a-b-c'], source: 'branch' });
     // A flag or SPEC_BRIEF names one id, and comes first.
-    expect(findActive([prefix, slug], { flag: 'rotate', branch: ['rotate', 'rotate-tokens'] })).toEqual({ kind: 'found', brief: prefix, source: 'flag' });
+    expect(findActive([prefix, slug], { flag: 'rotate', branch: on('brief/rotate-tokens') })).toEqual({ kind: 'found', brief: prefix, source: 'flag' });
   });
 
   it('is one brief where two ids name it, its number with more or fewer zeros', () => {
     // A star right before {id} reads 012, 12 and 2 from brief012.
-    expect(findActive([numbered], { branch: ['012', '12', '2'] })).toEqual({ kind: 'found', brief: numbered, source: 'branch' });
-    expect(findActive([numbered, row({ id: '2' })], { branch: ['012', '12', '2'] })).toEqual({ kind: 'ambiguous', ids: ['012', '2'], source: 'branch' });
+    expect(findActive([numbered], { branch: on('brief012', ['brief*{id}']) })).toEqual({ kind: 'found', brief: numbered, source: 'branch', spelled: '012' });
+    expect(findActive([numbered, row({ id: '2' })], { branch: on('brief012', ['brief*{id}']) })).toEqual({ kind: 'ambiguous', ids: ['012', '2'], source: 'branch' });
   });
 
   it('is unknown by the shortest where none names a brief, the id the branch named before', () => {
-    expect(findActive([numbered], { branch: ['999', '999-nowhere'] })).toEqual({ kind: 'unknown', id: '999', source: 'branch' });
-    expect(findActive([slug], { branch: ['rotate', 'rotate-keys'] })).toEqual({ kind: 'unknown', id: 'rotate', source: 'branch' });
+    expect(findActive([numbered], { branch: on('brief/999-nowhere') })).toEqual({ kind: 'unknown', id: '999', source: 'branch' });
+    expect(findActive([slug], { branch: on('brief/rotate-keys') })).toEqual({ kind: 'unknown', id: 'rotate', source: 'branch' });
+  });
+});
+
+/**
+ * 0.29.0's rule, copied as the oracle the change is measured against: the
+ * first template that gave any id was the branch's name, and a number two
+ * briefs shared was read as the live one.
+ */
+function released(briefs: readonly BriefRow[], templates: readonly string[], name: string): ActiveBrief {
+  const ids = templates.map((template) => idFromBranch(template, name)).find((each) => each.length > 0) ?? [];
+  const pick = (id: string): ActiveBrief => {
+    const matches = briefs.filter((brief) => sameId(brief.id, id));
+    const live = matches.find((brief) => brief.phase === 'live');
+    if (live !== undefined) return { kind: 'found', brief: live, source: 'argument' };
+    const archived = matches[0];
+    if (archived !== undefined) return { kind: 'archived', brief: archived, source: 'argument' };
+    return { kind: 'unknown', id, source: 'argument' };
+  };
+  if (ids.length === 0) return { kind: 'none', reason: '' };
+  const listed = new Set(briefs.map((brief) => idKey(brief.id)));
+  const naming = new Map<string, string>();
+  for (const id of ids) {
+    const key = idKey(id);
+    if (listed.has(key) && !naming.has(key)) naming.set(key, id);
+  }
+  const distinct = [...naming.values()];
+  if (distinct.length === 0) return { kind: 'unknown', id: ids[0]!, source: 'branch' };
+  if (distinct.length > 1) return { kind: 'ambiguous', ids: distinct, source: 'branch' };
+  return pick(distinct[0]!);
+}
+
+function orders<T>(items: readonly T[]): T[][] {
+  if (items.length <= 1) return [[...items]];
+  return items.flatMap((item, at) => orders([...items.slice(0, at), ...items.slice(at + 1)]).map((rest) => [item, ...rest]));
+}
+
+/** What a result decides, by brief: the brief found or archived, the set refused, or the id no brief has. */
+function decision(active: ActiveBrief): string {
+  switch (active.kind) {
+    case 'found':
+    case 'archived':
+      return `${active.kind} ${active.brief.id}`;
+    case 'ambiguous':
+      return `ambiguous ${[...new Set(active.ids.map(idKey))].sort().join(' ')}`;
+    case 'unknown':
+      return `unknown ${active.id}`;
+    case 'none':
+      return 'none';
+  }
+}
+
+/**
+ * The corpus the template-order property is read over. Its tails carry a
+ * second brief part, which is where 0.29.0's order chose between two
+ * briefs: with tails that carry none, `_x` or `+y`, 0.29.0 keeps the
+ * property, and the test would pass whatever the rule.
+ */
+const MIDDLES = ['', ...[...'012-_+/a'], ...[...'012-_+/a'].flatMap((a) => [...'012-_+/a'].map((b) => a + b))];
+const DEFAULT_NAMES = ['brief/', 'brief-', 'x/brief/', 'x/brief-'].flatMap((prefix) => MIDDLES.flatMap((middle) => ['', '/brief-5', '/brief/2', '/brief-12'].map((tail) => prefix + middle + tail)));
+const FALLBACK_NAMES = MIDDLES.flatMap((middle) => ['', '-5', '-2-a', '-12'].map((tail) => `fix-${middle}${tail}`));
+const SETS: readonly (readonly BriefRow[])[] = [
+  [row({ id: '1' }), row({ id: '5' })],
+  [row({ id: '0' }), row({ id: '1' }), row({ id: '2' }), row({ id: '12' })],
+  [row({ id: '012' }), row({ id: '12-a' })],
+  [row({ id: '1', phase: 'archived' }), row({ id: '2' })],
+  [],
+];
+const CASES: readonly { readonly name: string; readonly orders: readonly (readonly string[])[] }[] = [
+  ...DEFAULT_NAMES.map((name) => ({ name, orders: orders(DEFAULT_CONFIG.branches) })),
+  ...FALLBACK_NAMES.map((name) => ({ name, orders: orders(['fix-{id}', '*-{id}']) })),
+];
+
+/** The cases, by brief set and name, where two orders of the templates decide differently. */
+function orderMatters(read: (briefs: readonly BriefRow[], templates: readonly string[], name: string) => ActiveBrief): string[] {
+  const broken: string[] = [];
+  for (const briefs of SETS) {
+    for (const { name, orders: lists } of CASES) {
+      const decided = lists.map((templates) => read(briefs, templates, name));
+      const briefsTaken = new Set(decided.flatMap((active) => (active.kind === 'found' || active.kind === 'archived' ? [idKey(active.brief.id)] : [])));
+      const refused = new Set(decided.map((active) => (active.kind === 'ambiguous' ? decision(active) : '')));
+      if (briefsTaken.size > 1 || refused.size > 1) broken.push(`${briefs.map((brief) => brief.id).join(',')} ${name}`);
+    }
+  }
+  return broken;
+}
+
+describe('a branch more than one template reads', () => {
+  const now = (briefs: readonly BriefRow[], templates: readonly string[], name: string): ActiveBrief => findActive(briefs, { branch: { templates, name } });
+
+  it('is decided the same whatever the order of the templates, as 0.29.0 was not', () => {
+    // The corpus: 5,840 branches of the default templates in their 24
+    // orders, and 1,460 of a configured fallback list in its 2.
+    expect(DEFAULT_NAMES.length * SETS.length).toBe(5840);
+    expect(orderMatters(now)).toEqual([]);
+    // The oracle breaks it, so the corpus cannot shrink to one that holds
+    // no case: `brief-1_y/brief-5` among them.
+    const broken = orderMatters(released);
+    expect(broken.length).toBeGreaterThanOrEqual(36);
+    expect(broken).toContain('1,5 brief-1_/brief-5');
+  });
+
+  it('holds every write 0.29.0 held, and changes a decision only to a refusal', () => {
+    const changes = new Map<string, number>();
+    for (const briefs of SETS) {
+      for (const { name, orders: lists } of CASES) {
+        for (const templates of lists) {
+          const before = released(briefs, templates, name);
+          const after = now(briefs, templates, name);
+          const [was, is] = [decision(before), decision(after)];
+          if (was === is) continue;
+          const change = `${before.kind} -> ${after.kind}`;
+          changes.set(change, (changes.get(change) ?? 0) + 1);
+          // A larger refusal is a refusal of every brief it refused before.
+          if (before.kind === 'ambiguous' && after.kind === 'ambiguous') {
+            expect(after.ids.map(idKey), `${templates.join(' ')} ${name}`).toEqual(expect.arrayContaining(before.ids.map(idKey)));
+          }
+        }
+      }
+    }
+    // Every change is to a refusal; none is to found, so no write held
+    // before goes ahead, and none is to or from none. The corpus holds the
+    // fix in both phases; the other two are rows of their own below.
+    const refusals = ['ambiguous -> ambiguous', 'archived -> ambiguous', 'found -> ambiguous', 'unknown -> ambiguous'];
+    expect(refusals).toEqual(expect.arrayContaining([...changes.keys()]));
+    expect([...changes.keys()]).toEqual(expect.arrayContaining(['archived -> ambiguous', 'found -> ambiguous']));
+  });
+
+  it('is refused where two templates read two briefs, and is the brief or none where only the first reads one', () => {
+    const one = row({ id: '1' });
+    const five = row({ id: '5' });
+    for (const name of ['brief-1_y/brief-5', 'brief-1+y/brief-5']) {
+      expect(now([one, five], DEFAULT_CONFIG.branches, name), name).toEqual({ kind: 'ambiguous', ids: ['1', '5'], source: 'branch' });
+      expect(now([one], DEFAULT_CONFIG.branches, name), name).toEqual({ kind: 'found', brief: one, source: 'branch', spelled: '1' });
+      // The first template's id names no brief: unknown, as it was, and the
+      // brief a later template reads is said beside it.
+      expect(now([five], DEFAULT_CONFIG.branches, name), name).toEqual({ kind: 'unknown', id: '1', source: 'branch', later: { id: '5', archived: false } });
+    }
+    // An archived brief first and a live one later: refused, where 0.29.0
+    // held every write of a closed round and let it merge.
+    const closed = row({ id: '1', phase: 'archived' });
+    const two = row({ id: '2' });
+    expect(released([closed, two], DEFAULT_CONFIG.branches, 'brief-1/brief-2')).toMatchObject({ kind: 'archived' });
+    expect(now([closed, two], DEFAULT_CONFIG.branches, 'brief-1/brief-2')).toEqual({ kind: 'ambiguous', ids: ['1', '2'], source: 'branch' });
+    expect(now([two], DEFAULT_CONFIG.branches, 'brief-0+/brief-2')).toEqual({ kind: 'unknown', id: '0', source: 'branch', later: { id: '2', archived: false } });
+    expect(now([row({ id: '2', phase: 'archived' })], DEFAULT_CONFIG.branches, 'brief-0+/brief-2')).toEqual({ kind: 'unknown', id: '0', source: 'branch', later: { id: '2', archived: true } });
+  });
+
+  it('grows a refusal by the briefs later templates read, and refuses two briefs only later templates read', () => {
+    const [a, b, c] = [row({ id: '1' }), row({ id: '1-x' }), row({ id: '5' })];
+    // The first template reads 1 and 1-x; a later one reads 5.
+    expect(now([a, b, c], DEFAULT_CONFIG.branches, 'brief-1-x/brief-5')).toEqual({ kind: 'ambiguous', ids: ['1', '1-x', '5'], source: 'branch' });
+    expect(released([a, b, c], DEFAULT_CONFIG.branches, 'brief-1-x/brief-5')).toEqual({ kind: 'ambiguous', ids: ['1', '1-x'], source: 'branch' });
+    // The first names none, and the later ones name two.
+    const [d, e] = [row({ id: '5' }), row({ id: '7' })];
+    expect(now([d, e], ['fix-{id}', '*/brief-{id}', 'x/brief-{id}'], 'x/brief-5')).toEqual({ kind: 'found', brief: d, source: 'branch', spelled: '5' });
+    expect(now([d, e], ['fix-{id}', 'nope-{id}', '*-{id}'], 'a-5-7')).toEqual({ kind: 'ambiguous', ids: ['5', '7'], source: 'branch' });
+  });
+
+  it('is one brief where two templates read it as its number with more or fewer zeros, spelled as the first reads it', () => {
+    const brief = row({ id: '012' });
+    expect(now([brief], DEFAULT_CONFIG.branches, 'brief-12/brief-012')).toEqual({ kind: 'found', brief, source: 'branch', spelled: '12' });
+    expect(now([brief], DEFAULT_CONFIG.branches, 'brief/012-x')).toEqual({ kind: 'found', brief, source: 'branch', spelled: '012' });
+  });
+
+  it('is refused under a configured fallback list where its templates read two briefs', () => {
+    const [number, slug] = [row({ id: '012' }), row({ id: 'rotate-tokens' })];
+    const fallback = ['fix-{id}', '*-{id}'];
+    expect(released([number, slug], fallback, 'fix-012-rotate-tokens')).toMatchObject({ kind: 'found', brief: number });
+    expect(now([number, slug], fallback, 'fix-012-rotate-tokens')).toEqual({ kind: 'ambiguous', ids: ['012', 'rotate-tokens'], source: 'branch' });
+    expect(now([slug], fallback, 'fix-012-rotate-tokens')).toEqual({ kind: 'unknown', id: '012', source: 'branch', later: { id: 'rotate-tokens', archived: false } });
+  });
+
+  it('never offers a number two briefs share as the later brief: it refuses it', () => {
+    const pair = [row({ id: '012', phase: 'archived' }), row({ id: '12' })];
+    expect(now(pair, DEFAULT_CONFIG.branches, 'brief-0+/brief-012')).toEqual({ kind: 'ambiguous', ids: ['012', '12'], source: 'branch' });
+  });
+
+  it('is read from the templates and the name, and from no other shape', () => {
+    const message =
+      "findActive's branch is { templates, name } since spec-harness 0.30.0: the templates as branches configures them, and the branch's name or null";
+    for (const branch of [['12'], '12', { name: 'x' }, { templates: 'brief/{id}', name: 'x' }, { templates: ['brief/{id}'] }, { templates: [1], name: 'x' }, { templates: [], name: 1 }]) {
+      expect(() => findActive([row()], { branch: branch as never }), JSON.stringify(branch)).toThrow(new TypeError(message));
+    }
+    for (const branch of [null, undefined]) {
+      expect(findActive([row()], { branch })).toMatchObject({ kind: 'none' });
+    }
+    expect(findActive([row()], { branch: { templates: ['brief/{id}'], name: null } })).toMatchObject({ kind: 'none' });
+    // It is read before a name, so a caller passing the old shape learns it
+    // where a flag names the brief too.
+    expect(() => findActive([row()], { flag: '12', branch: ['12'] as never })).toThrow(TypeError);
   });
 });
 
