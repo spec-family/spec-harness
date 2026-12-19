@@ -450,7 +450,7 @@ describe('audit of a round', () => {
 
     it('says the assertions could not be run when spec-guard exits 2', async () => {
       const report = await audited({ 'spec-guard': guard() });
-      expect(report.measured['assertions']).toBe('unavailable');
+      expect(report.measured).toMatchObject({ assertions: 'unavailable', unreadableAssertions: 0, notRunAssertions: 0, unrecordedAssertions: 0 });
       expect(report.findings.find((f) => f.rule === 'assertions-unchecked')?.message).toContain("spec-guard could not run the brief's assertions");
     });
   });
@@ -469,7 +469,10 @@ describe('audit of a round', () => {
         { message: 'placed nowhere, written nowhere' },
         { message: 'placed elsewhere', raw: '<!-- x -->', spec: { file: 'docs/adr/0003.md', line: 2 } },
       ],
-      maskedDirectives: [],
+      maskedDirectives: [
+        { spec: { file: 'briefs\\001_rotate-tokens.md', line: 23, column: 1 }, inside: 'fenced code' },
+        { spec: { file: 'docs/adr/0003.md', line: 7, column: 1 }, inside: 'fenced code' },
+      ],
     };
     const fake = temp();
     write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`);
@@ -485,6 +488,9 @@ describe('audit of a round', () => {
       { rule: 'assertion-unreadable', line: 0, subject: '' },
     ]);
     expect(judged[0]?.message).toContain('placed in the brief');
+    expect(audited.findings.filter((f) => f.rule === 'assertion-not-run').map((f) => [f.line, f.subject, f.message])).toEqual([
+      [23, '@assert', 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'],
+    ]);
     const empty = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('empty.js') });
     const none = parsed<Report & { measured: { goals: unknown; unreadableAssertions: unknown } }>(await cli(['audit', '1', '--format', 'json'], empty.root));
     expect(none.measured).toMatchObject({ goals: { held: 0, failed: 0 }, unreadableAssertions: 0 });

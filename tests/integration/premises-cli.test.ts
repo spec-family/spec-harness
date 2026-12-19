@@ -323,7 +323,9 @@ describe('a premise spec-guard did not run', () => {
 
   it('is a comment never closed in a premise section on spec-guard before 0.36.0, which records nothing for it, and a masked one it lists', async () => {
     const fake = temp();
-    const masked = { formatVersion: 1, results: [], errors: [], maskedDirectives: [{ spec: { file: BRIEF_FILE, line: 23, column: 1 }, inside: 'fenced code' }] };
+    // One in another document at the same line is no premise of the brief.
+    const elsewhere = { spec: { file: 'docs/adr/0003.md', line: 23, column: 1 }, inside: 'fenced code' };
+    const masked = { formatVersion: 1, results: [], errors: [], maskedDirectives: [{ spec: { file: BRIEF_FILE, line: 23, column: 1 }, inside: 'fenced code' }, elsewhere] };
     write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(masked))});\n`);
     const body = ['## The Defect, Measured', '', ...fenced(['<!-- @assert-count target="src" min="2" -->']), '<!-- @assert-count target="src" min="1"', ''].join('\n');
     const repo = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body }) }, { tools: { 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, 'guard.js')] } });
