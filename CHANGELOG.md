@@ -19,6 +19,10 @@ What spec-guard and spec-brief print is read in one place, at the versions
 this release knows and with every list those versions write: a document of
 another version, or one missing a list, was read as one that says nothing.
 
+An assertion spec-guard did not run, and an `@assert` comment it recorded
+nothing for, are reported, and fail `--strict`: each read as a goal or a
+premise checked, where nothing it states was.
+
 ### Changed
 
 - **A branch two templates read as two briefs names neither.** Every
@@ -66,31 +70,70 @@ another version, or one missing a list, was read as one that says nothing.
   query is read at `formatVersion` 1 and `schemaVersion` 1 and 2, an
   archive plan and a list at `schemaVersion` 2 and 3, and an archive plan
   or a list must say it is one: `tool` `spec-brief`, `command` `archive`
-  or `list`. An archive document without `plan`, or a plan without
-  `blocking` or `warnings`, was read as a plan that refuses nothing, and a
-  list row without `dependsOn`, `affectedFiles`, `protectedFiles` or
-  `waitingOn` as a row that names none; each is now refused. A row whose id
-  spec-brief cannot read names its file and spec-brief's problem, where the
-  refusal said only that it had no id. Every refusal names what printed the
-  document, the field, and the versions this release reads. What a refusal
-  does is unchanged: the context packet's rules are unavailable for a
-  query, and an archive or a list stops the command with exit 2. Sibling
-  output is parsed in one place, the gate in `answers.ts`, and nothing
-  parsed leaves it (ADR-0002, amended).
+  or `list`. So must a spec-guard run or query read at `schemaVersion`,
+  which spec-guard writes from 0.35.0 beside `tool` `spec-guard` and
+  `command` `check` or `query`: a run with no assertions was read as a
+  query that no rule governs. An archive document without `plan`, or a
+  plan without `blocking` or `warnings`, was read as a plan that refuses
+  nothing, and a list row without `dependsOn`, `affectedFiles`,
+  `protectedFiles` or `waitingOn` as a row that names none; each is now
+  refused. So is a plan whose `refused` is not what its `blocking` says,
+  and an archive whose exit is not 1 exactly where a reason blocks it, as
+  spec-brief writes both: one it refused read as one it allows. A row whose
+  id spec-brief cannot read names its file and spec-brief's problem, where
+  the refusal said only that it had no id. Every refusal names what printed
+  the document, the field, and the versions this release reads. A refusal
+  does what it did: the context packet's rules are unavailable for a query,
+  and an archive or a list stops the command with exit 2. One packet
+  reads otherwise: a query of another shape that spec-guard printed with
+  exit 2 and no spec file, read as "no spec file matched its patterns", now
+  leaves the rules unavailable, with the refusal as the reason: "The rules
+  spec-guard holds this code to could not be read: spec-guard query printed
+  schemaVersion 3; ...". Sibling output is parsed in one place, the gate
+  in `answers.ts`, and nothing parsed leaves it (ADR-0002, amended).
+  Upgrading: nothing to do with siblings in the supported range.
 - **`parseBriefList` takes the text `spec-brief list --format json`
   printed, not a parsed document, and refuses `schemaVersion` 1 and rows
   without their lists.** Anything but a string throws a `TypeError` that
-  says so. `SUPPORTED_SCHEMA_VERSIONS` is `[2, 3]`.
+  says so. `SUPPORTED_SCHEMA_VERSIONS` is `[2, 3]`. Upgrading: a library
+  caller of `parseBriefList` passes the printed text.
 - **A sibling that printed no JSON is refused with `SiblingOutputError`,
   where it was `SiblingError`, with the same message.** `siblings.briefs()`
-  still throws `SiblingError` alone.
-- Upgrading: nothing to do with siblings in the supported range. A library
-  caller of `parseBriefList` passes the printed text.
+  still throws `SiblingError` alone. Upgrading: a library caller that
+  caught `SiblingError` for such output catches `SiblingOutputError`.
+- **`Measured` gains the required `notRunAssertions` and
+  `unrecordedAssertions`, and `AuditInput` the optional
+  `notRunAssertions` and `unrecordedAssertions`.** `NotRunAssertion` and
+  `UnrecordedAssertions` are exported. `premises --format json` gains
+  `notRun` and `unrecorded`, and `unreadable` keeps its meaning.
+  Upgrading: a library caller that builds a `Measured` sets both counts.
 
 ### Added
 
 - `briefIdsFromBranch(templates, name)`: the ids of every template that
   gives any, in order, and the types `NamedBranch` and `SharedNumber`.
+- **An assertion spec-guard did not run is reported as
+  `assertion-not-run`, a warning, and fails `--strict`.** One inside
+  code, raw HTML or front matter, which every supported spec-guard
+  records, or in a comment never closed, which spec-guard records from
+  0.36.0, was passed over: a goal or a premise that read as checked, where
+  nothing it states was run. `audit` reports each in the brief, and
+  `premises` each in a premise section; `measured` counts them,
+  `assertions not run: 2`. Upgrading: close the comment with `-->`, or
+  move it out of the code block; if it is an example, write it without the
+  `<!--`.
+- **A brief with an `@assert` comment the spec-guard run recorded nothing
+  for is reported once as `assertion-unrecorded`, a warning, and fails
+  `--strict`**, with every supported spec-guard: a comment an earlier
+  comment that is not closed holds, and, before spec-guard 0.36.0, a
+  comment never closed. The harness finds each `@assert` opening as
+  spec-guard does, past the quoted value of an enclosing `@assert`
+  comment, and counts the openings on each line against the run's
+  entries. Upgrading: close the comment, or the one before it, with
+  `-->`; if it is an example, write it without the `<!--`. With
+  spec-guard 0.30 to 0.35 and `@assert` comments in briefs, upgrade
+  spec-guard to 0.36.0 or later, which reports the first comment never
+  closed.
 
 ### Fixed
 

@@ -35,6 +35,8 @@ It reads no other grant ([ADR-0005](https://github.com/spec-family/spec-harness/
 A part that could not be measured is a finding, never a silence. Each of these is a warning, which fails the audit only under `--strict`:
 
 - `assertion-unreadable`: an assertion in the brief spec-guard cannot read, on its line, with spec-guard's reason. Nothing it states was run.
+- `assertion-not-run`: an assertion in the brief spec-guard found and did not run, on its line, with the reason: inside code, raw HTML or front matter, which every supported spec-guard records, or in a comment never closed, which spec-guard records from 0.36.0. Close the comment with `-->`, or move it out of the code block; if it is an example, write it without the `<!--`, which spec-guard does not read as a directive.
+- `assertion-unrecorded`: an `@assert` comment in the brief that spec-guard recorded nothing for, once for the brief, with the count and the line of the first. A comment an earlier comment that is not closed holds is recorded by no spec-guard, and one never closed by none before 0.36.0, so nothing it states was run. Close the comment, or the one before it, with `-->`; with spec-guard 0.30 to 0.35, upgrade it to 0.36.0 or later, which reports the first comment never closed. A quoted value of an `@assert` comment, as `pattern="<!-- @assert-count"`, is that assertion's text, and no comment of its own.
 - `manifest-name-unread`: a name in `dependencies.manifests` that spec-core's glob cannot read, malformed or too large to compile, with the reason. The audit reads the manifests the other names name.
 - `protection-rooted` and `ruling-path-rooted`: a pattern in `protectedFiles`, or a path of a signed ruling, that a leading `/` roots, alone or on a brace alternative, such as `/src/db/schema.ts`. It protects no path, so the round could change the file it meant to protect, or allows nothing, so the file is still refused. Write the protection without the slash; a ruling's path is fixed by a new ruling.
 - `manifest-name-rooted`: a name a leading `/` roots at the filesystem's root, alone or on a brace alternative, such as `/package.json` or `{/Gemfile,Cargo.toml}`. Every path the audit reads is repository-relative, so the rooted part names no manifest; write the name without the slash, since a name is matched at any depth.
@@ -71,7 +73,7 @@ measured: goals: 2 held, 0 failed · premises: 1 retired, 0 holding · archive: 
 0 error(s), 0 warning(s), 1 note(s)
 ```
 
-A brief that declares no assertion says `goals: none declared`, and draws no warning: a brief without assertions is a brief, and the archive still measures its round. A round that changed an install-script policy has its entries counted at the end of the line, `· install scripts: 2 changed`; a round that changed none says nothing of them there.
+A brief that declares no assertion says `goals: none declared`, and draws no warning: a brief without assertions is a brief, and the archive still measures its round. An assertion spec-guard could not read, did not run or recorded nothing for is counted after the premises, `premises: 1 retired, 0 holding · unreadable assertions: 1 · assertions not run: 2 · unrecorded assertions: 1 · archive: asked`, and a count of none is left out. A round that changed an install-script policy has its entries counted at the end of the line, `· install scripts: 2 changed`; a round that changed none says nothing of them there.
 
 `--format json` has the same as `measured`, beside `counts`, and `audit_round` says it too:
 
@@ -83,6 +85,8 @@ A brief that declares no assertion says `goals: none declared`, and draws no war
 | `goals` | counts: `held`, `failed` |
 | `premises` | counts: `retired`, `holding` |
 | `unreadableAssertions` | a count |
+| `notRunAssertions` | a count |
+| `unrecordedAssertions` | a count: the `@assert` comments recorded nothing for |
 | `rulings` | counts: `verified`, `unverified`; of the verified, `bound` to content and `changed` since |
 | `dependencies` | counts: `changed`, `unread` |
 | `installScripts` | a count: `changed` |

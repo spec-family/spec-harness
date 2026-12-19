@@ -553,7 +553,8 @@ an absolute one as it stands.
   the work tree's own git directory, found as the files git keeps name it,
   and each ignore file. The checks are made at once, with no process. Then
   the kept text is read by `parseBriefList` as the text spec-brief prints
-  is.
+  is. (Read first, through the gate, before any file is hashed, since the
+  amendment of 2026-12-20.)
 - **Anything else starts spec-brief as before**: nothing kept, or what is
   kept another key's, no file, or no list document; an input that is
   missing, cannot be read or reads otherwise; `keep` anything but `true`,
@@ -1003,11 +1004,13 @@ plan that refuses nothing. From 0.30.0 the sentence is this rule:
   document. `tests/source.test.ts` counts every parse of JSON in `src/` by
   file and function, each other one with its reason, and holds the gate's
   exports to `readForeign`, `foreignVersions` and `SiblingOutputError`.
-- Every document passes, in order: it is an object; its identity, where
-  its sibling writes one in every version read, so spec-brief's `tool` and
-  `command` and none of spec-guard's, which wrote them only from 0.35.0;
-  its version, the newest version field it writes, as a number on an
-  allowlist kept per kind and field; and every list that version writes.
+- Every document passes, in order: it is an object; the newest version
+  field it writes; its identity, `tool` and `command`, where that field is
+  `schemaVersion`, which every release of either sibling writing it writes
+  beside them (spec-guard's `formatVersion` documents, before 0.35.0, carry
+  neither), so that a run with no assertions is not read as a query with no
+  rules; its version, as a number on an allowlist kept per kind and field;
+  and every list that version writes.
 - A list is optional only for a reason named beside its reading: the
   query's `unmatchedSpecs`, which spec-guard leaves out where every pattern
   matched a file; a list row's `problems`, which a spec-brief before 0.15.0
