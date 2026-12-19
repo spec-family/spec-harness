@@ -422,6 +422,31 @@ describe('init', () => {
     expect(repo.read('.mcp.json')).toBe('[]');
   });
 
+  it('advises by hand for a list the sibling refuses, and rewrites nothing the person wrote', async () => {
+    const graph = { tools: { ...siblings(), 'spec-graph': ['node', 'graph.js'] } };
+    const brief = `${JSON.stringify({ plugins: './x.mjs' })}\n`;
+    const history = `${JSON.stringify({ historyPatterns: ['old/**', 3] })}\n`;
+    const repo = repository({ '.spec-brief.json': brief, '.spec-graph.json': history }, graph);
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      `advise  .spec-brief.json\n        its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}", and add "archiving": { "base": "main" } by hand\n`,
+    );
+    expect(result.stdout).toContain(
+      'advise  .spec-graph.json\n        its "historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads; make it one that holds "briefs/archive/**" by hand\n',
+    );
+    expect(result.stdout).not.toContain('update  .spec-brief.json');
+    expect(repo.read('.spec-brief.json')).toBe(brief);
+    expect(repo.read('.spec-graph.json')).toBe(history);
+
+    // The base is asked for only where init would have written it.
+    const measured = repository({ '.spec-brief.json': JSON.stringify({ plugins: null, archiving: { base: 'develop' } }) });
+    expect((await cli(['init'], measured.root)).stdout).toContain(`its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}" by hand\n`);
+    const unbased = repository({ '.spec-brief.json': JSON.stringify({ plugins: {} }) }, null);
+    unbased.git('checkout', '-q', '-b', 'brief/001-x');
+    expect((await cli(['init'], unbased.root)).stdout).toContain(`its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}" by hand\n`);
+  });
+
   it('loads the plugin in spec-brief.json when that is the configuration spec-brief reads', async () => {
     const repo = repository({ 'spec-brief.json': JSON.stringify({ plugins: [{ module: './x.mjs' }] }) });
     const result = await cli(['init', '--write', '--format', 'json'], repo.root);
@@ -616,6 +641,14 @@ describe('init', () => {
         const result = await cli(['init', '--write'], writing(content).root);
         expect(result, String(content)).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote no configuration JSON can read\n' });
       }
+    });
+
+    it('stops with exit 2, and leaves the file as written, when its plugins is not a list', async () => {
+      const written = `${JSON.stringify({ plugins: 'x' })}\n`;
+      const repo = writing(written);
+      const result = await cli(['init', '--write'], repo.root);
+      expect(result).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote a "plugins" that is not a list of plugins\n' });
+      expect(repo.read('.spec-brief.json')).toBe(written);
     });
 
     it('leaves it as written when it already loads the plugin and measures from the base', async () => {

@@ -240,6 +240,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
           const written = await readJson(created);
           if (written === null || written === 'unreadable') throw new Error('spec-brief init wrote no configuration JSON can read');
           const merged = mergeSpecBrief(written, base, pluginFile(root));
+          if (merged === 'unread') throw new Error('spec-brief init wrote a "plugins" that is not a list of plugins');
           if (merged !== null) await writeAtomic(created, stringify(merged));
         },
       });
@@ -265,7 +266,10 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       const isPluginFile = pluginFile(root);
       const merged = mergeSpecBrief(config, base, isPluginFile);
       const measured = measuresArchive(config);
-      if (merged === null) {
+      if (merged === 'unread') {
+        const measure = base === null || measured ? '' : `, and add "archiving": { "base": "${base}" }`;
+        steps.push({ file: briefConfig, action: 'advise', detail: `its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}"${measure} by hand` });
+      } else if (merged === null) {
         const archiving = config['archiving'];
         const from = measured ? `, and the archive is measured from ${String((archiving as Json)['base'])}` : '';
         steps.push({ file: briefConfig, action: 'keep', detail: `spec-harness's plugin is loaded${from}` });
@@ -295,9 +299,13 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         steps.push({ file, action: 'advise', detail: `cannot be read as JSON; add "historyPatterns": ["${archiveGlob}"] by hand` });
       } else {
         const merged = mergeSpecGraph(current ?? {}, archiveGlob);
-        const detail = describeGraph(archiveGlob, briefs, graphReadsBriefs(current ?? {}, briefs), merged !== null);
-        if (merged === null) steps.push({ file, action: 'keep', detail });
-        else steps.push({ file, action: current === null ? 'create' : 'update', detail, apply: () => writeAtomic(join(root, file), stringify(merged)) });
+        if (merged === 'unread') {
+          steps.push({ file, action: 'advise', detail: `its "historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads; make it one that holds "${archiveGlob}" by hand` });
+        } else {
+          const detail = describeGraph(archiveGlob, briefs, graphReadsBriefs(current ?? {}, briefs), merged !== null);
+          if (merged === null) steps.push({ file, action: 'keep', detail });
+          else steps.push({ file, action: current === null ? 'create' : 'update', detail, apply: () => writeAtomic(join(root, file), stringify(merged)) });
+        }
       }
     }
   }

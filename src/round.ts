@@ -49,6 +49,7 @@ import {
   SPEC_BRIEF_CONFIGS,
   startsSessions,
   unguardedTools,
+  unlistedPlugins,
   wiringState,
   COPILOT_HOOKS_FILE,
   type BaseSource,
@@ -561,6 +562,9 @@ export async function specBriefPlugin(root: string): Promise<PluginState> {
   // The file was found a moment ago, so null is one removed in between, and
   // reads as the unreadable one it has become.
   if (config === null || config === 'unreadable') return { kind: 'unreadable', file };
+  // One whose plugins spec-brief refuses loads none, and init will not
+  // rewrite it, so doctor sends the person to the file and not to init.
+  if (unlistedPlugins(config)) return { kind: 'not-a-list', file };
   // One that names the plugin by its name now loads it, whatever else it
   // names; one that names it by an earlier release's name alone is said so.
   return { kind: loadsPlugin(config, pluginFile(root)) ? 'loaded' : loadsEarlierPlugin(config) ? 'earlier' : 'not-loaded', file };

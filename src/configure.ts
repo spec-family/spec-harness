@@ -2196,6 +2196,15 @@ export function measuresArchive(config: Json): boolean {
 }
 
 /**
+ * Whether spec-brief's configuration holds `plugins` as anything but a list,
+ * `null` included: spec-brief's schema refuses each, and loads no plugin of
+ * a configuration it refuses.
+ */
+export function unlistedPlugins(config: Json): boolean {
+  return config['plugins'] !== undefined && !Array.isArray(config['plugins']);
+}
+
+/**
  * spec-brief's configuration with the plugin loaded and the archive measured
  * from `base`, or `null` when both already hold. spec-brief's archive
  * refuses a round that changed a protected file, and learns that a signed
@@ -2209,8 +2218,13 @@ export function measuresArchive(config: Json): boolean {
  * that names it so already it is taken out, since spec-brief refuses two
  * plugins of one name. A `$schema` where spec-brief's `init` wrote it before
  * the move names the schema where it is now, in the same place in the file.
+ *
+ * `'unread'` where `plugins` is there and is not a list, which spec-brief
+ * refuses: replacing it would drop what the person wrote, so init leaves the
+ * file to them.
  */
-export function mergeSpecBrief(current: Json, base: string | null = null, isPluginFile?: (path: string) => boolean): Json | null {
+export function mergeSpecBrief(current: Json, base: string | null = null, isPluginFile?: (path: string) => boolean): Json | null | 'unread' {
+  if (unlistedPlugins(current)) return 'unread';
   const named = loadsPlugin(current, isPluginFile);
   const listed: unknown[] = Array.isArray(current['plugins']) ? current['plugins'] : [];
   const moved = listed.some(namesEarlierPlugin);
@@ -2239,8 +2253,11 @@ export function loadsEarlierPlugin(config: Json): boolean {
 
 /** Whether spec-brief loads the plugin, as its configuration at the root says. */
 export type PluginState =
-  /** `earlier`: it names the plugin by the name an earlier release wrote, and no entry names it by its name now. */
-  | { readonly kind: 'loaded' | 'earlier' | 'not-loaded' | 'unreadable'; readonly file: string }
+  /**
+   * `earlier`: it names the plugin by the name an earlier release wrote, and no entry names it by its name now.
+   * `not-a-list`: its `plugins` is not a list, so spec-brief refuses the file and init leaves it.
+   */
+  | { readonly kind: 'loaded' | 'earlier' | 'not-loaded' | 'not-a-list' | 'unreadable'; readonly file: string }
   | { readonly kind: 'unconfigured' };
 
 /** What a person reads about the plugin, and what to do when it is not loaded. */
@@ -2252,6 +2269,8 @@ export function describePlugin(state: PluginState): string {
       return `${state.file} names spec-harness's plugin "${EARLIER_PLUGIN}", by the name of this package's releases up to 0.21.0: spec-brief loads it from @descent-vtt/spec-harness while that is installed, and once it is not, its lint and its archive stop at exit 2, the plugin not loaded. spec-harness init --write names "${PLUGIN}" in its place`;
     case 'not-loaded':
       return `spec-brief does not load spec-harness's plugin, so its archive refuses a protected file whatever ruling is signed: add "${PLUGIN}" to "plugins" in ${state.file}, or run spec-harness init --write`;
+    case 'not-a-list':
+      return `"plugins" in ${state.file} is not a list of plugins, so spec-brief refuses the file and loads no plugin, and init leaves it as it is: make "plugins" a list that holds "${PLUGIN}"`;
     case 'unreadable':
       return `${state.file} cannot be read as JSON, so whether spec-brief loads spec-harness's plugin is unknown`;
     case 'unconfigured':
@@ -2656,10 +2675,17 @@ export function describeGraph(archiveGlob: string, briefs: string, reads: boolea
   return `${history}, for when spec-graph reads the briefs; its patterns do not reach ${briefs}/, so it checks none of them now: add "${briefs}/**/*.md" to its "patterns" if it should`;
 }
 
-/** spec-graph's configuration with the archive read as history, or `null` when it already is. */
-export function mergeSpecGraph(current: Json, archiveGlob: string): Json | null {
-  const patterns = current['historyPatterns'];
-  const history = Array.isArray(patterns) ? patterns.filter((p): p is string => typeof p === 'string') : [];
-  if (history.includes(archiveGlob)) return null;
-  return { ...current, historyPatterns: [...history, archiveGlob] };
+/**
+ * spec-graph's configuration with the archive read as history, `null` when
+ * it already is, or `'unread'` where `historyPatterns` is there and is not a
+ * list of strings. spec-graph refuses such a configuration whole, `null`
+ * and a list with one entry that is not a string alike, and checks nothing
+ * under it; a list rewritten without the entry, or replaced, would drop
+ * what the person wrote, so init leaves the file to them.
+ */
+export function mergeSpecGraph(current: Json, archiveGlob: string): Json | null | 'unread' {
+  const patterns = current['historyPatterns'] === undefined ? [] : current['historyPatterns'];
+  if (!Array.isArray(patterns) || !patterns.every((pattern) => typeof pattern === 'string')) return 'unread';
+  if (patterns.includes(archiveGlob)) return null;
+  return { ...current, historyPatterns: [...patterns, archiveGlob] };
 }

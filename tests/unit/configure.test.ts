@@ -73,6 +73,7 @@ import {
   describeUnguarded,
   toolsMatcher,
   unguardedTools,
+  unlistedPlugins,
   withWritingTools,
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
@@ -605,7 +606,16 @@ describe('spec-brief\'s plugins', () => {
     const current = { briefs: 'docs/briefs', plugins: ['./tools/x.mjs'], archiving: { base: null } };
     expect(mergeSpecBrief(current)).toEqual({ briefs: 'docs/briefs', plugins: ['./tools/x.mjs', PLUGIN], archiving: { base: null } });
     expect(current.plugins).toEqual(['./tools/x.mjs']);
-    expect(mergeSpecBrief({ plugins: 'x' })).toEqual({ plugins: [PLUGIN] });
+  });
+
+  it('leaves to the person a plugins that is not a list, which spec-brief refuses, and replaces nothing they wrote', () => {
+    for (const plugins of ['x', null, { module: PLUGIN }, 7, false]) {
+      expect(mergeSpecBrief({ plugins }, 'main'), JSON.stringify(plugins)).toBe('unread');
+      expect(unlistedPlugins({ plugins }), JSON.stringify(plugins)).toBe(true);
+    }
+    expect(unlistedPlugins({})).toBe(false);
+    expect(unlistedPlugins({ plugins: [] })).toBe(false);
+    expect(unlistedPlugins({ plugins: [7] })).toBe(false);
   });
 
   it('changes nothing when the plugin is loaded', () => {
@@ -631,6 +641,9 @@ describe('spec-brief\'s plugins', () => {
     );
     expect(describePlugin({ kind: 'not-loaded', file: 'spec-brief.json' })).toBe(
       'spec-brief does not load spec-harness\'s plugin, so its archive refuses a protected file whatever ruling is signed: add "@spec-family/spec-harness/spec-brief-plugin" to "plugins" in spec-brief.json, or run spec-harness init --write',
+    );
+    expect(describePlugin({ kind: 'not-a-list', file: 'spec-brief.json' })).toBe(
+      '"plugins" in spec-brief.json is not a list of plugins, so spec-brief refuses the file and loads no plugin, and init leaves it as it is: make "plugins" a list that holds "@spec-family/spec-harness/spec-brief-plugin"',
     );
     expect(describePlugin({ kind: 'unreadable', file: '.spec-brief.json' })).toBe(
       ".spec-brief.json cannot be read as JSON, so whether spec-brief loads spec-harness's plugin is unknown",
@@ -891,11 +904,17 @@ describe('what doctor says of the base and the signers', () => {
 describe('spec-graph\'s history', () => {
   it('adds the archive to the history patterns, keeping the others', () => {
     expect(mergeSpecGraph({}, 'briefs/archive/**')).toEqual({ historyPatterns: ['briefs/archive/**'] });
-    expect(mergeSpecGraph({ specs: ['docs/**'], historyPatterns: ['old/**', 3] }, 'briefs/archive/**')).toEqual({
+    expect(mergeSpecGraph({ specs: ['docs/**'], historyPatterns: ['old/**'] }, 'briefs/archive/**')).toEqual({
       specs: ['docs/**'],
       historyPatterns: ['old/**', 'briefs/archive/**'],
     });
-    expect(mergeSpecGraph({ historyPatterns: 'old/**' }, 'a/**')).toEqual({ historyPatterns: ['a/**'] });
+  });
+
+  it('leaves to the person history patterns that are not a list of strings, which spec-graph refuses, and drops nothing they wrote', () => {
+    for (const historyPatterns of ['old/**', null, { a: 'old/**' }, ['old/**', 3], [3, 'briefs/archive/**'], [null]]) {
+      expect(mergeSpecGraph({ historyPatterns }, 'briefs/archive/**'), JSON.stringify(historyPatterns)).toBe('unread');
+    }
+    expect(mergeSpecGraph({ historyPatterns: [] }, 'a/**')).toEqual({ historyPatterns: ['a/**'] });
   });
 
   it('changes nothing when the archive is already history', () => {
@@ -2770,7 +2789,9 @@ describe("the lines 0.21.0 and earlier wrote, with the script of the scope the f
       expect(mergeSpecBrief({ briefs: 'b', plugins: ['./x.mjs', NAME, './y.mjs'] })).toEqual({ briefs: 'b', plugins: ['./x.mjs', PLUGIN, './y.mjs'] });
       expect(mergeSpecBrief({ plugins: [{ module: NAME, options: { a: 1 } }, null] })).toEqual({ plugins: [{ module: PLUGIN, options: { a: 1 } }, null] });
       expect(mergeSpecBrief({ plugins: [NAME] }, 'main')).toEqual({ plugins: [PLUGIN], archiving: { base: 'main' } });
-      expect(mergeSpecBrief(mergeSpecBrief({ plugins: [NAME] }) ?? {})).toBeNull();
+      const renamed = mergeSpecBrief({ plugins: [NAME] });
+      expect(renamed).toEqual({ plugins: [PLUGIN] });
+      expect(mergeSpecBrief(typeof renamed === 'object' && renamed !== null ? renamed : {})).toBeNull();
     });
 
     it('takes the earlier name out beside the name now, since spec-brief refuses two plugins of one name, and leaves a name only like it', () => {
