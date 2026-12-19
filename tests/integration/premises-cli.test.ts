@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { briefIdFromBranch } from '../../src/branch.js';
 import { ConfigError, DEFAULT_CONFIG } from '../../src/config.js';
 import specHarnessPlugin, { waive } from '../../src/plugin.js';
-import { brief, BRIEF_FILE, cleanup, cli, guardCannotRead, parsed, repository, SPEC_BRIEF, temp, write } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, guardCannotRead, guardRecordsNeverClosed, parsed, repository, SPEC_BRIEF, temp, write } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -294,7 +294,9 @@ describe('a premise spec-guard did not run', () => {
     });
     const strict = await cli(['premises', '--strict', '--format', 'json'], repo.root);
     expect(strict.code).toBe(1);
-    expect(parsed(strict)).toMatchObject({ ok: false, premises: 0, unreadable: 0, notRun: 1, unrecorded: 0, findings: [{ rule: 'assertion-not-run', line: 23, subject: '@assert-count' }] });
+    // From 0.36.0 spec-guard names the kind of a directive it did not run; before it, it lists only where one was.
+    const subject = guardRecordsNeverClosed() ? '@assert-count' : '@assert';
+    expect(parsed(strict)).toMatchObject({ ok: false, premises: 0, unreadable: 0, notRun: 1, unrecorded: 0, findings: [{ rule: 'assertion-not-run', line: 23, subject }] });
     const goal = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'], body: ['## Goals', '', ...fenced(['<!-- @assert-absence target="src" -->'])].join('\n') }), 'src/a.ts': 'a\n' });
     expect(await cli(['premises', '--strict'], goal.root)).toEqual({ code: 0, stdout: '0 premise(s) in 1 live brief(s), 0 no longer hold\n', stderr: '' });
   });

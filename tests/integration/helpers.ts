@@ -14,6 +14,8 @@ import { afterAll } from 'vitest';
 
 import { run, type CliIO } from '../../src/cli.js';
 import type { SiblingName } from '../../src/config.js';
+import { declaredVersion } from '../../src/siblings.js';
+import { meets, parseVersion } from '../../src/versions.js';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const BIN = join(ROOT, 'bin', 'spec-harness.js');
@@ -279,6 +281,21 @@ export function siblingsSayingNoProblem(): Record<string, string[]> {
 function guardAnswer(root: string, args: readonly string[]): unknown {
   const run = spawnSync(process.execPath, [SPEC_GUARD, ...args], { cwd: root, encoding: 'utf8' });
   return JSON.parse(run.stdout);
+}
+
+/**
+ * Whether the spec-guard the suite runs writes a run at `schemaVersion` 2,
+ * as it does from 0.36.0: it records a comment never closed as not run, and
+ * names the kind of each directive it did not run. Before it, a run records
+ * only the masked ones, as `@assert`, and nothing of a comment never closed.
+ * The suite runs the lockfile's release and, in CI's `test (minimum
+ * siblings)`, the oldest this package runs, so a test of what the harness
+ * reports of either pins what each says.
+ */
+export function guardRecordsNeverClosed(): boolean {
+  const installed = parseVersion(String(declaredVersion(join(ROOT, 'node_modules', '@spec-family', 'spec-guard', 'package.json'))));
+  if (installed === null) throw new Error('the spec-guard the suite runs declares no version it can be told by');
+  return meets(installed, { major: 0, minor: 36, patch: 0, prerelease: false });
 }
 
 /** The words spec-guard gives the rule at `line` of `document`, asked about `path` as the harness asks it. */

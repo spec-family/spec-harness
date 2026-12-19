@@ -5,7 +5,7 @@ import type { Finding } from '../../src/types.js';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { brief, BRIEF_FILE, cleanup, cli, cloned, git, guardCannotRead, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, cloned, git, guardCannotRead, guardRecordsNeverClosed, parsed, repository, siblings, siblingsSayingNoProblem, SPEC_BRIEF, temp, write, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -159,22 +159,38 @@ describe('audit of a round', () => {
     const result = await cli(['audit', '--format', 'json'], r.root);
     const report = parsed<Report & { measured: { goals: unknown; notRunAssertions: number; unrecordedAssertions: number } }>(result);
     const told = report.findings.filter((f) => f.rule === 'assertion-not-run' || f.rule === 'assertion-unrecorded');
-    // The opening quoted in the first assertion is its value, which spec-guard ran; the second comment never closed is one it records nothing for.
-    expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
-      ['assertion-not-run', 'warning', 25, 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'],
-      ['assertion-not-run', 'warning', 28, 'spec-guard did not run an assertion in the brief (never closed), so nothing it states was checked'],
-      [
-        'assertion-unrecorded',
-        'warning',
-        30,
-        'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 30: an earlier comment that is not closed holds it, so nothing it states was checked',
-      ],
-    ]);
-    expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 2, unrecordedAssertions: 1 });
+    const masked = ['assertion-not-run', 'warning', 25, 'spec-guard did not run an assertion in the brief (inside fenced code), so nothing it states was checked'];
+    // The opening quoted in the first assertion is its value, which spec-guard ran. From 0.36.0 it records the
+    // first comment never closed as not run, and nothing for the second, which the first holds; before it, it
+    // records neither, and the harness cannot tell a comment never closed from one an earlier comment holds.
+    if (guardRecordsNeverClosed()) {
+      expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
+        masked,
+        ['assertion-not-run', 'warning', 28, 'spec-guard did not run an assertion in the brief (never closed), so nothing it states was checked'],
+        [
+          'assertion-unrecorded',
+          'warning',
+          30,
+          'spec-guard recorded nothing for 1 @assert comment(s) in this brief, the first at line 30: an earlier comment that is not closed holds it, so nothing it states was checked',
+        ],
+      ]);
+      expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 2, unrecordedAssertions: 1 });
+    } else {
+      expect(told.map((f) => [f.rule, f.severity, f.line, f.message])).toEqual([
+        masked,
+        [
+          'assertion-unrecorded',
+          'warning',
+          28,
+          'spec-guard recorded nothing for 2 @assert comment(s) in this brief, the first at line 28, so nothing they state was checked: the comment is never closed, which spec-guard before 0.36.0 does not record, or an earlier comment that is not closed holds it',
+        ],
+      ]);
+      expect(report.measured).toMatchObject({ goals: { held: 1, failed: 0 }, notRunAssertions: 1, unrecordedAssertions: 2 });
+    }
     expect(result.code).toBe(0);
     const strict = await cli(['audit', '--strict'], r.root);
     expect(strict.code).toBe(1);
-    expect(strict.stdout).toContain(' · assertions not run: 2 · unrecorded assertions: 1 · archive: asked');
+    expect(strict.stdout).toContain(guardRecordsNeverClosed() ? ' · assertions not run: 2 · unrecorded assertions: 1 · archive: asked' : ' · assertions not run: 1 · unrecorded assertions: 2 · archive: asked');
   });
 
   it('counts a ruling row it cannot read among its warnings, first in the report', async () => {
