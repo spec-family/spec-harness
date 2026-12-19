@@ -300,7 +300,12 @@ export function findActive(
   // The briefs an id names: more than one is a number two of them share,
   // which spec-brief's duplicate-id lint refuses, live or archived. Taking
   // the live one let `--brief 012` work under 12 where 012 was archived.
-  const matching = (id: string): BriefRow[] => briefs.filter((brief) => sameId(brief.id, id));
+  // Keyed once, not once for each brief: a long name against many briefs
+  // would cost their product.
+  const matching = (id: string): BriefRow[] => {
+    const key = idKey(id);
+    return briefs.filter((brief) => idKey(brief.id) === key);
+  };
   const pick = (id: string, source: GivenSource): ActiveBrief => {
     const matches = matching(id);
     const brief = matches[0];

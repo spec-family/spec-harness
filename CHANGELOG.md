@@ -57,6 +57,17 @@ against a brief chosen by the order of a list.
 - `briefIdsFromBranch(templates, name)`: the ids of every template that
   gives any, in order, and the type `NamedBranch`.
 
+### Fixed
+
+- **An all-digit id is compared without reading it as a number.** Ids that
+  are all digits name one brief when they are equal without their leading
+  zeros (`brief/12` and a brief whose file says `012`). The harness parsed each
+  as a big integer to compare them, which on a name of a million non-zero
+  digits took a third of a second, and grew faster than the name; it now
+  drops the leading zeros, in time linear in the name, and keys a named id
+  once rather than once for each listed brief. Which ids match is
+  unchanged.
+
 ## 0.29.0
 
 A run of spec-guard 0.36.0 or later is read as it is written: an assertion
