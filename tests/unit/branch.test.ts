@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { briefIdFromBranch, ciBranch, idFromBranch, idKey, sameId, templateError } from '../../src/branch.js';
 import { findActive } from '../../src/briefs.js';
@@ -438,9 +438,20 @@ describe('id equality', () => {
   });
 
   it('keys an id of a million digits without reading it as a number', () => {
-    expect(idKey('0'.repeat(1_000_000))).toBe('0');
-    expect(idKey('0'.repeat(1_000_000) + '7')).toBe('7');
-    expect(sameId('0'.repeat(1_000_000) + '12', '12')).toBe(true);
+    // Parsing is what made a long id slow, and how slow depends on the
+    // engine, so the test refuses the parse rather than timing it.
+    vi.stubGlobal('BigInt', () => {
+      throw new Error('read as a number');
+    });
+    try {
+      expect(idKey('1' + '0'.repeat(1_000_000))).toBe('1' + '0'.repeat(1_000_000));
+      expect(idKey('9'.repeat(1_000_000))).toBe('9'.repeat(1_000_000));
+      expect(idKey('0'.repeat(1_000_000))).toBe('0');
+      expect(idKey('0'.repeat(1_000_000) + '7')).toBe('7');
+      expect(sameId('0'.repeat(1_000_000) + '12', '12')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

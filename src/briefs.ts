@@ -8,7 +8,7 @@
  * a best-effort reading of half the fields (ADR-0002).
  */
 
-import { idKey, sameId } from './branch.js';
+import { idKey } from './branch.js';
 import type { BriefProblem, BriefRow } from './types.js';
 
 /**
@@ -252,7 +252,10 @@ export function findActive(
   },
 ): ActiveBrief {
   const pick = (id: string, source: ActiveSource): ActiveBrief => {
-    const matches = briefs.filter((brief) => sameId(brief.id, id));
+    // Keyed once, not once for each brief: a long name against many briefs
+    // would cost their product.
+    const key = idKey(id);
+    const matches = briefs.filter((brief) => idKey(brief.id) === key);
     const live = matches.find((brief) => brief.phase === 'live');
     if (live !== undefined) return { kind: 'found', brief: live, source };
     const archived = matches[0];
