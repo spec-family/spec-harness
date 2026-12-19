@@ -8,7 +8,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { SiblingOutputError } from '../../src/answers.js';
 import { ConfigError, DEFAULT_CONFIG } from '../../src/config.js';
-import { CALL_LIFE_MS, gitDirectories, holdsGit, isFile, isTop, keepCall, loadConfig, localSpelling, mainWorkTree, readJsonObject, readText, realSpelling, repositoryPath, stateDirectory, takeCall, throughShare, writeAtomic } from '../../src/fs.js';
+import { CALL_LIFE_MS, gitDirectories, holdsGit, isFile, isTop, keepCall, loadConfig, localSpelling, mainWorkTree, readJsonFile, readJsonObject, readText, realSpelling, repositoryPath, stateDirectory, takeCall, throughShare, writeAtomic } from '../../src/fs.js';
 import {
   addWorktree,
   ANSWER_MS,
@@ -156,6 +156,24 @@ describe('state and files', () => {
       writeFileSync(join(root, 'x.json'), content);
       expect(await readJsonObject(join(root, 'x.json')), content).toEqual(expected);
     }
+  });
+
+  it('reads a JSON object with the text it was parsed from, and keeps no text of anything else', async () => {
+    const root = temp();
+    expect(await readJsonFile(join(root, 'missing.json'))).toEqual({ text: null, value: null });
+    const text = '{\n  "a": [1]\n}\n';
+    writeFileSync(join(root, 'x.json'), text);
+    const read = await readJsonFile(join(root, 'x.json'));
+    expect(read).toEqual({ text, value: { a: [1] } });
+    expect(typeof read.text).toBe('string');
+    // A byte order mark before the object is no JSON to JSON.parse, as it was to readJsonObject.
+    for (const content of [String.fromCharCode(0xfeff) + '{"a":1}', 'null', '5', '[]', '{']) {
+      writeFileSync(join(root, 'x.json'), content);
+      expect(await readJsonFile(join(root, 'x.json')), content).toEqual({ text: null, value: 'unreadable' });
+      expect(await readJsonObject(join(root, 'x.json')), content).toBe('unreadable');
+    }
+    mkdirSync(join(root, 'directory.json'));
+    expect(await readJsonFile(join(root, 'directory.json'))).toEqual({ text: null, value: 'unreadable' });
   });
 
   it('loads the configuration, the defaults without one, and refuses one that is not JSON', async () => {

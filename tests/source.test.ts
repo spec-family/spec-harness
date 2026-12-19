@@ -129,10 +129,19 @@ function* nodesOf(node: AstNode, around: readonly AstNode[] = []): Generator<{ r
   }
 }
 
-/** The name of the function declaration a node stands in, nearest first, or `(module)`. */
+/**
+ * The name of the function declaration or class method a node stands in,
+ * nearest first, or `(module)`. A method is named with its class, as
+ * `Checked.of`: src/shape.ts reads and writes JSON in static methods.
+ */
 function declaredIn(around: readonly AstNode[]): string {
-  const declaration = around.findLast((node) => node.type === 'FunctionDeclaration');
-  return declaration === undefined ? '(module)' : String((declaration['id'] as AstNode)['name']);
+  const index = around.findLastIndex((node) => node.type === 'FunctionDeclaration' || node.type === 'ClassMethod');
+  const declaration = around[index];
+  if (declaration === undefined) return '(module)';
+  if (declaration.type === 'FunctionDeclaration') return String((declaration['id'] as AstNode)['name']);
+  const owner = around.slice(0, index).findLast((node) => node.type === 'ClassDeclaration');
+  const name = owner === undefined ? '(class)' : String((owner['id'] as AstNode)['name']);
+  return `${name}.${String((declaration['key'] as AstNode)['name'])}`;
 }
 
 type Parsed = (source: string) => AstNode;
@@ -207,7 +216,8 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/siblings.ts declaredVersion': [1, "a package.json's version, npm's format, which only checkVersion reads, as semver"],
     'src/round.ts pluginFile': [1, "the harness's own installed manifest, for the file its plugin export names"],
     'src/fs.ts keptAnswer': [1, "the harness's own envelope of a kept answer, whose text goes to the gate"],
-    'src/fs.ts readJsonObject': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
+    'src/fs.ts readJsonFile': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
+    'src/shape.ts Checked.of': [1, "the bytes Snapshot.read read of a file init writes, parsed again so that the check never reads an object a merge could change"],
     'src/config.ts configFromText': [1, "the harness's configuration"],
     'src/hooks.ts otherAgent': [1, 'a hook payload'],
     'src/hooks.ts parseClaudeHook': [1, 'a hook payload'],
@@ -236,6 +246,12 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/setup.ts plan': [10, 'the configuration and settings files init merges into, as readJson'],
   };
 
+  /** Every caller of `readJsonFile`, the one parse of a file a person or init writes, and what it reads. */
+  const READ_JSON_FILE: Readonly<Record<string, readonly [number, string]>> = {
+    'src/fs.ts readJsonObject': [1, 'the object alone, for every caller counted above'],
+    'src/shape.ts Snapshot.read': [1, 'a file init writes, with the bytes its check compares'],
+  };
+
   it('reach JSON in each spelling of a parse, and are not misled by a comment, a string or spacing', async () => {
     const parse = await parser();
     const source = [
@@ -250,8 +266,9 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
       '// JSON.parse(t) in a comment',
       'function said() { /* JSON.parse */ return "JSON.parse(t)" + `${"JSON"}`; }',
       'const atTop = JSON.parse("1");',
+      'class Kept { static of(t: string) { return JSON.parse(t); } read(t: string) { return [1].map(() => JSON.parse(t)); } }',
     ].join('\n');
-    expect(counted(jsonReached(parse, source))).toEqual({ called: 1, uncalled: 1, indexed: 3, takenApart: 1, namedAgain: 1, handedOn: 1, optional: 1, '(module)': 1 });
+    expect(counted(jsonReached(parse, source))).toEqual({ called: 1, uncalled: 1, indexed: 3, takenApart: 1, namedAgain: 1, handedOn: 1, optional: 1, '(module)': 1, 'Kept.of': 1, 'Kept.read': 1 });
   });
 
   it('parse JSON only in the gate, and where the list says why it is no sibling\'s output, as many times as it says', async () => {
@@ -266,6 +283,12 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     expect(found).toEqual(Object.fromEntries(Object.entries(READ_JSON_OBJECT).map(([place, [count]]) => [place, count])));
     // The bound name is read: setup.ts calls it as readJson.
     expect(text('src/setup.ts')).toMatch(/readJsonObject as readJson\b/);
+  });
+
+  it('read a file a person or init writes through readJsonFile only where the list says why', async () => {
+    const parse = await parser();
+    const found = counted(sources.flatMap((path) => referencesTo(parse, path, 'readJsonFile').map((within) => `${path} ${within}`)));
+    expect(found).toEqual(Object.fromEntries(Object.entries(READ_JSON_FILE).map(([place, [count]]) => [place, count])));
   });
 
   it('leave the gate as its readings alone: nothing parsed is exported from answers.ts', async () => {
