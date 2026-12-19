@@ -936,7 +936,7 @@ async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base)
   return readArchivePlan(answer.document);
 }
 
-/** The brief's assertions as spec-guard ran them, and those it could not read, which it lists apart as `errors`. */
+/** The brief's assertions as spec-guard ran them, and those it could not read, which are no results: readGuardRun finds them by the run's version. */
 async function briefAssertions(
   workspace: Workspace,
   brief: BriefRow,

@@ -65,8 +65,9 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
     io.stderr.write('spec-harness: spec-guard could not run the briefs\' assertions\n');
     return EXIT_ERROR;
   }
-  // A directive spec-guard cannot read is listed apart from the results, as
-  // errors; one in a premise section is a premise nothing checks.
+  // A directive spec-guard cannot read is no result, and readGuardRun finds
+  // it where the run's version lists it; one in a premise section is a
+  // premise nothing checks.
   const { results, errors } = readGuardRun(answer.document);
   // A directive is a brief's when spec-guard places it in the brief's file;
   // one it places nowhere is no brief's.

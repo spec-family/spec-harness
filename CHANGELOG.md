@@ -22,10 +22,18 @@ cannot turn a run red. The family's policy is
   assertion and `--strict` passed a brief whose assertions spec-guard
   could not read. A run's document is now read by its version:
   `errors` under `schemaVersion` 1, or `formatVersion` 1 before
-  spec-guard 0.35.0, and the `invalid-directive` findings under 2. A
-  document of another version, or without the lists its version writes, is
-  refused with exit 2, as a document of another shape was, rather than read
-  as one with nothing in it (ADR-0002).
+  spec-guard 0.35.0, and `findings` under 2, where every finding is
+  accounted for: an `invalid-directive` is unreadable, a finding that
+  restates a failed result at its place is that failure, and any other
+  error is unreadable under its own rule, so that a rule spec-guard
+  renames or adds is never read as nothing unread. A document of another
+  version, or without the lists its version writes, is refused with exit 2,
+  as a document of another shape was, rather than read as one with nothing
+  in it (ADR-0002); the refusal names the version and says to upgrade
+  spec-harness or pin spec-guard. Upgrading: with spec-guard 0.36.0 or
+  later, a run whose assertions spec-guard cannot read now reports them and
+  fails `--strict`: fix each directive as the audit's hint says. Nothing to
+  do where spec-guard reads them all.
 
 ## 0.28.0
 
