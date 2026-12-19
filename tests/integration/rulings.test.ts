@@ -414,7 +414,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
 
   it('points at doctor when spec-brief loads the plugin and its archive still refuses a file a signed ruling allows', async () => {
     // spec-brief as installed, but for an archive that refuses the ruled file, as one measured from another base would.
-    const plan = { plan: { blocking: [{ rule: 'protected-file', severity: 'error', message: 'src/db/schema.ts is protected', hint: 'h', path: 'src/db/schema.ts' }], warnings: [] } };
+    const plan = { tool: 'spec-brief', command: 'archive', schemaVersion: 3, plan: { blocking: [{ rule: 'protected-file', severity: 'error', message: 'src/db/schema.ts is protected', hint: 'h', path: 'src/db/schema.ts' }], warnings: [] } };
     const fake = temp();
     write(
       fake,

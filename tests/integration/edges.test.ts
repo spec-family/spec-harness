@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
+import { SiblingOutputError } from '../../src/answers.js';
 import { ConfigError, DEFAULT_CONFIG } from '../../src/config.js';
 import { CALL_LIFE_MS, gitDirectories, holdsGit, isFile, isTop, keepCall, loadConfig, localSpelling, mainWorkTree, readJsonObject, readText, realSpelling, repositoryPath, stateDirectory, takeCall, throughShare, writeAtomic } from '../../src/fs.js';
 import {
@@ -806,8 +807,8 @@ describe('finding the siblings', () => {
     expect(locate('spec-guard', temp(), DEFAULT_CONFIG, [other, project])).toMatchObject({ kind: 'outdated', version: '0.29.0', elsewhere: other });
     // And the siblings of a work tree look in the same places, for what they run as well.
     expect(createSiblings(temp(), DEFAULT_CONFIG, [project]).locate('spec-guard')).toMatchObject({ kind: 'found', elsewhere: project });
-    await expect(createSiblings(temp(), DEFAULT_CONFIG, [project]).json('spec-guard', ['query'])).rejects.toThrow('spec-guard exited 0 without JSON');
-    expect(await createSiblings(temp(), DEFAULT_CONFIG).json('spec-guard', ['query'])).toMatchObject({ absent: expect.stringContaining('is not installed here') });
+    await expect(createSiblings(temp(), DEFAULT_CONFIG, [project]).ask('guard query', ['query'])).rejects.toThrow('spec-guard exited 0 without JSON');
+    expect(await createSiblings(temp(), DEFAULT_CONFIG).ask('guard query', ['query'])).toMatchObject({ absent: expect.stringContaining('is not installed here') });
   });
 
   it('counts a version it cannot read as outdated: no package.json, not JSON, or no version in it', () => {
@@ -833,7 +834,7 @@ describe('finding the siblings', () => {
     installFake(root, 'spec-brief', JSON.stringify({ version: '0.1.0' }));
     installFake(root, 'spec-guard', JSON.stringify({ version: '0.29.0' }));
     const siblings = createSiblings(root, DEFAULT_CONFIG);
-    expect(await siblings.json('spec-guard', ['query'])).toEqual({
+    expect(await siblings.ask('guard query', ['query'])).toEqual({
       absent: 'spec-guard 0.29.0 is installed here; spec-harness needs 0.30.0 or later: npm install --save-dev @spec-family/spec-guard@latest',
     });
     await expect(siblings.briefs()).rejects.toThrow('spec-brief 0.1.0 is installed here; spec-harness needs 0.15.0 or later');
@@ -919,11 +920,30 @@ describe('finding the siblings', () => {
     expect(WORK_MS).toBe(600_000);
   });
 
-  it('answers "absent" for JSON from a sibling that is not there', async () => {
+  it("says a list spec-brief printed with no JSON, or one the gate refuses, as a SiblingError in the gate's words", async () => {
+    const printing = (script: string) => createSiblings(temp(), { ...DEFAULT_CONFIG, tools: { ...DEFAULT_CONFIG.tools, 'spec-brief': ['node', '-e', script] } });
+    const unread = printing("process.stdout.write('Usage: x\\n')");
+    const listed = unread.briefs();
+    await expect(listed).rejects.toBeInstanceOf(SiblingError);
+    await expect(listed).rejects.toThrow(/^spec-brief exited 0 without JSON: Usage: x$/);
+    // Asked for the document, the words are the same, in the error of the gate that read it.
+    const asked = unread.ask('brief list', []);
+    await expect(asked).rejects.toBeInstanceOf(SiblingOutputError);
+    await expect(asked).rejects.toThrow(/^spec-brief exited 0 without JSON: Usage: x$/);
+    const old = printing("process.stdout.write(JSON.stringify({ tool: 'spec-brief', command: 'list', schemaVersion: 1, briefs: [] }))").briefs();
+    await expect(old).rejects.toBeInstanceOf(SiblingError);
+    await expect(old).rejects.toThrow(
+      /^spec-brief list printed schemaVersion 1; this spec-harness reads schemaVersion 2 and schemaVersion 3: upgrade spec-harness, or pin spec-brief to a release this one reads$/,
+    );
+  });
+
+  it('answers "absent" for a document of a sibling that is not there, named as the sibling that prints it', async () => {
     const siblings = createSiblings(temp(), DEFAULT_CONFIG);
-    expect(await siblings.json('spec-guard', ['query'])).toEqual({
-      absent: 'spec-guard is not installed here: npm install --save-dev @spec-family/spec-guard, or name its command under "tools" in .spec-harness.json',
-    });
+    for (const [kind, name] of [['guard run', 'spec-guard'], ['guard query', 'spec-guard'], ['brief archive', 'spec-brief'], ['brief list', 'spec-brief']] as const) {
+      expect(await siblings.ask(kind, ['query']), kind).toEqual({
+        absent: `${name} is not installed here: npm install --save-dev @spec-family/${name}, or name its command under "tools" in .spec-harness.json`,
+      });
+    }
     await expect(siblings.briefs()).rejects.toBeInstanceOf(SiblingError);
     await expect(siblings.briefs()).rejects.toMatchObject({ name: 'SiblingError' });
   });

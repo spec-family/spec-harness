@@ -17,7 +17,7 @@
  * decides.
  */
 
-import { readQueryRules, readQueryUnmatched } from './answers.js';
+import type { ForeignAnswer } from './answers.js';
 import { sameId } from './branch.js';
 import type { UnreadableFrontMatterLine } from './document.js';
 import { rooted, whyUnreadable } from './guard.js';
@@ -56,11 +56,6 @@ export type Rules =
   | { readonly unavailable: string }
   | { readonly rest: readonly RuleInForce[]; readonly unmatched: readonly string[] };
 
-interface QueryDocument {
-  readonly specFiles?: unknown;
-  readonly unmatchedSpecs?: unknown;
-}
-
 /**
  * spec-guard's answer to `query --json`, read. It exits 2 when no spec file
  * matched its patterns - a repository that keeps none, or keeps them where it
@@ -69,29 +64,27 @@ interface QueryDocument {
  * and are told by it: one with no spec file in it, and, since spec-guard
  * 0.22.0, one that names the patterns as `unmatchedSpecs` and still holds the
  * rules of every file that did match. What it said on stderr is the reason
- * for the third. A document of another shape is refused (answers.ts).
+ * for the third. A document of another shape, or of a version not read, is
+ * refused (answers.ts), whatever the exit code: read before the code is,
+ * so that what tells the three apart is what the gate let through.
  */
-export function readRules(answer: { readonly code: number; readonly document: unknown; readonly stderr: string }): Rules {
-  const printed = answer.document ?? {};
-  const document = printed as QueryDocument;
+export function readRules(answer: ForeignAnswer<'guard query'>): Rules {
+  const { specFiles, unmatchedSpecs: unmatched, results } = answer.read();
   if (answer.code !== 0) {
-    if (Array.isArray(document.specFiles) && document.specFiles.length === 0) {
+    if (specFiles.length === 0) {
       return { none: 'no spec file matched its patterns ("specs" in its configuration, docs/**/*.md by default)' };
     }
     // Only a document that names such a pattern is an answer beside a
     // refusal. Read as any other refusal, it took with it every rule the
     // packet could have listed.
-    if (!Array.isArray(document.unmatchedSpecs) || document.unmatchedSpecs.length === 0) {
+    if (unmatched.length === 0) {
       const said = (answer.stderr.trim().split('\n')[0] ?? '').replace(/^spec-guard:\s*/, '');
       return { unavailable: said === '' ? `spec-guard exited ${answer.code}` : `spec-guard exited ${answer.code}: ${said}` };
     }
   }
-  // Read whatever the exit code: the patterns are what the document says of
-  // its own rules, and a list without them would pass for a whole one.
-  const unmatched = readQueryUnmatched(answer.document);
   const seen = new Set<string>();
   const out: RuleInForce[] = [];
-  for (const rules of readQueryRules(answer.document)) {
+  for (const rules of results) {
     for (const rule of rules) {
       const key = `${rule.document}:${rule.line}`;
       if (!rule.inForce || seen.has(key)) continue;
@@ -99,6 +92,9 @@ export function readRules(answer: { readonly code: number; readonly document: un
       out.push({ document: rule.document, line: rule.line, kind: rule.kind, description: rule.description, reason: rule.reason });
     }
   }
+  // The patterns go with the rules whatever the exit code: they are what the
+  // document says of its own rules, and a list without them would pass for
+  // a whole one.
   return unmatched.length === 0 ? out : { rest: out, unmatched };
 }
 

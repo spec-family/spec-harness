@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { readForeign, SiblingOutputError } from '../../src/answers.js';
 import { readRules, renderContext, titleOf, type CitedDocument, type ContextInput } from '../../src/context.js';
 import { decide } from '../../src/guard.js';
 import { row } from './helpers.js';
@@ -19,6 +20,11 @@ function input(overrides: Partial<ContextInput> = {}): ContextInput {
     budget: 60_000,
     ...overrides,
   };
+}
+
+/** spec-guard's answer to a query, as it printed it, of the version the gate reads last. */
+function query(code: number, document: Record<string, unknown>, stderr = '') {
+  return readForeign('guard query', { code, stdout: JSON.stringify({ schemaVersion: 2, ...document }), stderr });
 }
 
 function doc(path: string, text: string | null, title: string | null = null, status: string | null = null, unclosedFrontMatter = false): CitedDocument {
@@ -429,26 +435,36 @@ describe('the rules in force', () => {
       results: [
         { path: 'src/auth', rules: [rule('docs/adr/0001.md', 5, { reason: 'gone' }), rule('docs/adr/0001.md', 9, { inForce: false })] },
         { path: 'src/db', rules: [rule('docs/adr/0001.md', 5, { reason: 'gone' }), rule('docs/adr/0002.md', 5, { inForce: true, reason: null })] },
-        { path: 'src/none' },
+        { path: 'src/none', rules: [] },
       ],
     };
-    expect(readRules({ code: 0, document, stderr: '' })).toEqual([
+    expect(readRules(query(0, document))).toEqual([
       { document: 'docs/adr/0001.md', line: 5, kind: 'assert-absence', description: 'd5', reason: 'gone' },
       { document: 'docs/adr/0002.md', line: 5, kind: 'assert-absence', description: 'd5', reason: null },
     ]);
-    expect(readRules({ code: 0, document: {}, stderr: '' })).toEqual([]);
+    expect(readRules(query(0, { specFiles: [], results: [] }))).toEqual([]);
     // A document of another shape is refused, never read as no rules (answers.ts).
-    expect(() => readRules({ code: 0, document: null, stderr: '' })).toThrow('spec-guard query printed a document that is not an object');
+    expect(() => readRules(readForeign('guard query', { code: 0, stdout: 'null', stderr: '' }))).toThrow('spec-guard query printed a document that is not an object');
   });
 
   it('tells a repository whose patterns match no spec from specs that could not be read', () => {
     const none = { none: 'no spec file matched its patterns ("specs" in its configuration, docs/**/*.md by default)' };
-    expect(readRules({ code: 2, document: { specFiles: [], results: [{ path: 'src', rules: [] }] }, stderr: '' })).toEqual(none);
-    expect(readRules({ code: 2, document: { specFiles: ['docs/a.md'] }, stderr: 'spec-guard: docs/a.md: a directive cannot be read\nmore\n' })).toEqual({
+    expect(readRules(query(2, { specFiles: [], results: [{ path: 'src', rules: [] }] }))).toEqual(none);
+    expect(readRules(query(2, { specFiles: ['docs/a.md'], results: [] }, 'spec-guard: docs/a.md: a directive cannot be read\nmore\n'))).toEqual({
       unavailable: 'spec-guard exited 2: docs/a.md: a directive cannot be read',
     });
-    expect(readRules({ code: 2, document: {}, stderr: '  \n' })).toEqual({ unavailable: 'spec-guard exited 2' });
-    expect(readRules({ code: -1, document: { specFiles: 'none' }, stderr: 'killed' })).toEqual({ unavailable: 'spec-guard exited -1: killed' });
+    expect(readRules(query(2, { specFiles: ['docs/a.md'], results: [] }, '  \n'))).toEqual({ unavailable: 'spec-guard exited 2' });
+    expect(readRules(query(-1, { specFiles: ['docs/a.md'], results: [] }, 'killed'))).toEqual({ unavailable: 'spec-guard exited -1: killed' });
+  });
+
+  it('reads the document before the exit code, so that one of a version not read is never told by the code', () => {
+    // Read by its exit code alone, this said that no spec file matched.
+    const later = readForeign('guard query', { code: 2, stdout: '{"schemaVersion":3,"specFiles":[]}', stderr: '' });
+    expect(() => readRules(later)).toThrow(new SiblingOutputError('spec-guard query printed schemaVersion 3; this spec-harness reads formatVersion 1, schemaVersion 1 and schemaVersion 2: upgrade spec-harness, or pin spec-guard to a release this one reads'));
+    expect(() => readRules(query(-1, { specFiles: 'none', results: [] }, 'killed'))).toThrow('spec-guard query printed specFiles that is not a list');
+    expect(() => readRules(query(2, { specFiles: [] }))).toThrow('spec-guard query printed a document without results');
+    // The version it reads, with no spec file, is still none.
+    expect(readRules(query(2, { specFiles: [], results: [] }))).toEqual({ none: 'no spec file matched its patterns ("specs" in its configuration, docs/**/*.md by default)' });
   });
 
   it('lists the rules of the rest under the patterns that matched no file, and names the patterns in a field of their own', () => {
@@ -514,32 +530,36 @@ describe('the rules in force', () => {
     };
     const stderr = 'spec-guard: the pattern "rfcs/*.md" matched no spec file. Remove it from "specs" in package.json.\n';
     const rest = [{ document: 'docs/adr/0001.md', line: 5, kind: 'assert-absence', description: 'd5', reason: 'gone' }];
-    expect(readRules({ code: 2, document, stderr })).toEqual({ rest, unmatched: ['rfcs/*.md'] });
+    expect(readRules(query(2, document, stderr))).toEqual({ rest, unmatched: ['rfcs/*.md'] });
     // The spec files that matched may hold no rule over the paths asked about.
-    expect(readRules({ code: 2, document: { ...document, results: [{ path: 'src', rules: [] }] }, stderr })).toEqual({ rest: [], unmatched: ['rfcs/*.md'] });
+    expect(readRules(query(2, { ...document, results: [{ path: 'src', rules: [] }] }, stderr))).toEqual({ rest: [], unmatched: ['rfcs/*.md'] });
     // The document says it, whatever the exit code beside it.
-    expect(readRules({ code: 0, document, stderr: '' })).toEqual({ rest, unmatched: ['rfcs/*.md'] });
-    expect(readRules({ code: -1, document, stderr: 'killed' })).toEqual({ rest, unmatched: ['rfcs/*.md'] });
+    expect(readRules(query(0, document))).toEqual({ rest, unmatched: ['rfcs/*.md'] });
+    expect(readRules(query(-1, document, 'killed'))).toEqual({ rest, unmatched: ['rfcs/*.md'] });
   });
 
   it('reads any other refusal as it did: no spec file at all, and a document that names no such pattern', () => {
     const none = { none: 'no spec file matched its patterns ("specs" in its configuration, docs/**/*.md by default)' };
     // No pattern matched a file: spec-guard 0.22.0 names the patterns there too, and there is no rest to list.
-    expect(readRules({ code: 2, document: { specFiles: [], unmatchedSpecs: ['rfcs/*.md'], results: [{ path: 'src', rules: [] }] }, stderr: '' })).toEqual(none);
+    expect(readRules(query(2, { specFiles: [], unmatchedSpecs: ['rfcs/*.md'], results: [{ path: 'src', rules: [] }] }))).toEqual(none);
     const refused = { unavailable: 'spec-guard exited 2: docs/a.md: a directive cannot be read' };
     const stderr = 'spec-guard: docs/a.md: a directive cannot be read\n';
-    for (const unmatchedSpecs of [undefined, [], 'rfcs/*.md', { 0: 'rfcs/*.md', length: 1 }, null]) {
-      expect(readRules({ code: 2, document: { specFiles: ['docs/a.md'], unmatchedSpecs, results: [] }, stderr }), JSON.stringify(unmatchedSpecs)).toEqual(refused);
+    for (const unmatchedSpecs of [undefined, []]) {
+      expect(readRules(query(2, { specFiles: ['docs/a.md'], unmatchedSpecs, results: [] }, stderr)), JSON.stringify(unmatchedSpecs)).toEqual(refused);
+    }
+    // Patterns in another shape are refused by the gate, never read as none named.
+    for (const unmatchedSpecs of ['rfcs/*.md', { 0: 'rfcs/*.md', length: 1 }, null]) {
+      expect(() => readRules(query(2, { specFiles: ['docs/a.md'], unmatchedSpecs, results: [] }, stderr)), JSON.stringify(unmatchedSpecs)).toThrow('spec-guard query printed unmatchedSpecs that is not a list');
     }
     // And an answer that names none is the list it was.
-    expect(readRules({ code: 0, document: { specFiles: ['docs/a.md'], unmatchedSpecs: [], results: [] }, stderr: '' })).toEqual([]);
+    expect(readRules(query(0, { specFiles: ['docs/a.md'], unmatchedSpecs: [], results: [] }))).toEqual([]);
   });
 
   it('refuses patterns or rules it cannot read beside them, never listing half an answer as a whole one', () => {
-    const answer = (document: unknown) => () => readRules({ code: 2, document, stderr: '' });
+    const answer = (document: Record<string, unknown>) => () => readRules(query(2, document));
     expect(answer({ specFiles: ['docs/a.md'], unmatchedSpecs: [5], results: [] })).toThrow('spec-guard query printed unmatchedSpecs[0] that is not text');
     expect(answer({ specFiles: ['docs/a.md'], unmatchedSpecs: ['rfcs/*.md'], results: 5 })).toThrow('spec-guard query printed results that is not a list');
-    expect(() => readRules({ code: 0, document: { unmatchedSpecs: 'rfcs/*.md' }, stderr: '' })).toThrow('spec-guard query printed unmatchedSpecs that is not a list');
+    expect(() => readRules(query(0, { specFiles: [], unmatchedSpecs: 'rfcs/*.md', results: [] }))).toThrow('spec-guard query printed unmatchedSpecs that is not a list');
   });
 
   it('tells the agent how the round works: guard, escalate, dispositions, audit', () => {

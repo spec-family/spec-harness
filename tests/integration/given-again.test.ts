@@ -15,7 +15,25 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, u
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+// The files a kept answer is checked against, counted as they are hashed:
+// a file is hashed as its bytes, and the answer's key as text.
+const hashed = vi.hoisted(() => ({ files: 0 }));
+
+vi.mock('../../src/fs.js', async (original) => {
+  const actual = await original<typeof import('../../src/fs.js')>();
+  return {
+    ...actual,
+    hasher: async () => {
+      const hash = await actual.hasher();
+      return (data: string | Uint8Array) => {
+        if (typeof data !== 'string') hashed.files += 1;
+        return hash(data);
+      };
+    },
+  };
+});
 
 import { answerKey } from '../../src/siblings.js';
 import { brief, BRIEF_FILE, cleanup, cli, install, repository, SPEC_BRIEF, temp, type Repository } from './helpers.js';
@@ -420,6 +438,24 @@ describe("spec-brief's answer, kept for a session", () => {
       expect(starts(repo.root), what).toBe((count += 1));
       rmSync(file, { recursive: true, force: true });
     }
+  });
+
+  it('reads what was kept whole before a file is hashed: a list of a version not read hashes nothing, and spec-brief is started', async () => {
+    const repo = project();
+    expect(await before(repo, 'src/db/schema.ts')).toBe('refused');
+    hashed.files = 0;
+    expect(await before(repo, 'src/db/schema.ts')).toBe('refused');
+    expect(starts(repo.root)).toBe(1);
+    expect(hashed.files).toBeGreaterThan(0);
+    // spec-brief 0.1.0 wrote `schemaVersion` 1, which this release does not read, inputs or not.
+    const [name] = answers(repo);
+    const file = join(repo.root, '.git', 'spec-harness', 'answers', name!);
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as { key: string; answer: string };
+    writeFileSync(file, `${JSON.stringify({ ...kept, answer: JSON.stringify({ ...JSON.parse(kept.answer), schemaVersion: 1 }) })}\n`);
+    hashed.files = 0;
+    expect(await before(repo, 'src/db/schema.ts')).toBe('refused');
+    expect(hashed.files).toBe(0);
+    expect(starts(repo.root)).toBe(2);
   });
 
   it('is given again to the hook alone: guard starts spec-brief every time', async () => {

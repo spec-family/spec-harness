@@ -20,7 +20,7 @@
  * as it is in the audit: `--strict` fails the run on it.
  */
 
-import { readGuardRun, type Spec } from './answers.js';
+import type { Spec } from './answers.js';
 import { isPremise, premiseFinding, unreadablePremiseFinding } from './audit.js';
 import { findActive } from './briefs.js';
 import { CONFIG_FILE } from './config.js';
@@ -56,7 +56,7 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
     else io.stdout.write(formatFindings(options.format, [], { file: CONFIG_FILE, version: version(), summary: 'no live brief' }));
     return EXIT_OK;
   }
-  const answer = await workspace.siblings.json('spec-guard', [...live.map((brief) => brief.file), '--ignore-status', '--json']);
+  const answer = await workspace.siblings.ask('guard run', [...live.map((brief) => brief.file), '--ignore-status', '--json']);
   if ('absent' in answer) {
     io.stderr.write(`spec-harness: premises cannot be checked: ${answer.absent}\n`);
     return EXIT_ERROR;
@@ -65,10 +65,10 @@ export async function premisesCommand(options: Options, io: CliIO): Promise<numb
     io.stderr.write('spec-harness: spec-guard could not run the briefs\' assertions\n');
     return EXIT_ERROR;
   }
-  // A directive spec-guard cannot read is no result, and readGuardRun finds
-  // it where the run's version lists it; one in a premise section is a
-  // premise nothing checks.
-  const { results, errors } = readGuardRun(answer.document);
+  // A directive spec-guard cannot read is no result, and the gate finds it
+  // where the run's version lists it; one in a premise section is a premise
+  // nothing checks.
+  const { results, errors } = answer.read();
   // A directive is a brief's when spec-guard places it in the brief's file;
   // one it places nowhere is no brief's.
   const inBrief = <T extends { readonly spec?: Spec | undefined }>(item: T, file: string): item is T & { readonly spec: Spec } =>

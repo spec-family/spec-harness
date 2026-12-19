@@ -253,7 +253,7 @@ function optionsOf(args: JsonObject): { options: EscalationOption[] } | ToolOutc
   return { options };
 }
 
-async function round(workspace: Workspace, env: CliIO['env'], id: unknown): Promise<{ brief: BriefRow; briefs: BriefRow[] } | ToolOutcome> {
+async function round(workspace: Workspace, env: CliIO['env'], id: unknown): Promise<{ brief: BriefRow; briefs: readonly BriefRow[] } | ToolOutcome> {
   if (id !== undefined && typeof id !== 'string') return toolError('"brief" must be a string.');
   if (id !== undefined && isBlank(id)) return namesNothing('brief', 'brief', id);
   const briefs = await workspace.siblings.briefs();

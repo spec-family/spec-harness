@@ -16,8 +16,8 @@ import { readdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readArchivePlan, readGuardRun } from './answers.js';
-import type { ArchiveReason, AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
+import type { Foreign } from './answers.js';
+import type { AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, UnreadableAssertion } from './audit.js';
 import { SiblingOutputError } from './briefs.js';
 import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
 import { sameId } from './branch.js';
@@ -405,7 +405,7 @@ async function rulesFor(workspace: Workspace, brief: BriefRow): Promise<Rules> {
   const paths = scopeBases(workspace.root, brief.affectedFiles);
   if (paths.length === 0) return [];
   try {
-    const answer = await workspace.siblings.json('spec-guard', ['query', ...paths, '--json']);
+    const answer = await workspace.siblings.ask('guard query', ['query', ...paths, '--json']);
     return 'absent' in answer ? { unavailable: answer.absent } : readRules(answer);
   } catch (error) {
     // spec-guard printed no JSON, or a document of another shape: what it
@@ -922,28 +922,28 @@ function couldNotSay(id: string | null, why: string): string {
   return `spec-brief could not say whether it knows brief ${id}: ${why}`;
 }
 
-async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base): Promise<{ blocking: ArchiveReason[]; warnings: ArchiveReason[] } | { unavailable: string }> {
+async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base): Promise<Foreign['brief archive'] | { unavailable: string }> {
   const args = ['archive', brief.id, '--dry-run', '--format', 'json', '--no-color'];
   if (base.kind === 'resolved') args.push('--base', base.ref);
-  const answer = await workspace.siblings.json('spec-brief', args);
+  const answer = await workspace.siblings.ask('brief archive', args);
   // The audit listed the briefs through spec-brief before it asks this, so
   // an absent one stopped it there; the check is for the type.
   if ('absent' in answer) return { unavailable: answer.absent };
   if (answer.code === 2) return { unavailable: 'spec-brief could not plan the archive' };
-  return readArchivePlan(answer.document);
+  return answer.read();
 }
 
-/** The brief's assertions as spec-guard ran them, and those it could not read, which are no results: readGuardRun finds them by the run's version. */
+/** The brief's assertions as spec-guard ran them, and those it could not read, which are no results: the gate finds them by the run's version. */
 async function briefAssertions(
   workspace: Workspace,
   brief: BriefRow,
   text: string,
   reader: DocumentReader,
 ): Promise<{ outcomes: AssertionOutcome[]; unreadable: UnreadableAssertion[] } | { unavailable: string }> {
-  const answer = await workspace.siblings.json('spec-guard', [brief.file, '--ignore-status', '--json']);
+  const answer = await workspace.siblings.ask('guard run', [brief.file, '--ignore-status', '--json']);
   if ('absent' in answer) return { unavailable: answer.absent };
   if (answer.code === 2) return { unavailable: 'spec-guard could not run the brief\'s assertions' };
-  const report = readGuardRun(answer.document);
+  const report = answer.read();
   const own = (spec: { readonly file: string } | undefined): boolean => spec === undefined || spec.file.replace(/\\/g, '/') === brief.file;
   const outcomes = report.results
     .filter((result) => own(result.spec))
