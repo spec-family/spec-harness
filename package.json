@@ -74,7 +74,7 @@
     }
   },
   "devDependencies": {
-    "@spec-family/spec-brief": "^0.15.0",
+    "@spec-family/spec-brief": "^0.17.0",
     "@spec-family/spec-guard": "^0.37.0",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
