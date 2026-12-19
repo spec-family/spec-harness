@@ -185,7 +185,7 @@ export function briefIdFromBranch(templates: readonly string[], name: string | n
  * looked up by it, where comparing each id a branch carries with each brief
  * costs their product. The number is its digits without leading zeros, or
  * `0` where all are zeros, in time linear in its length: an id of a million
- * digits is not parsed as a number, which took a second and more.
+ * digits is not parsed as a number, which took a third of a second.
  */
 export function idKey(id: string): string {
   return /^\d+$/.test(id) ? id.replace(/^0+/, '') || '0' : id;
