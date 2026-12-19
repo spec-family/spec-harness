@@ -21,7 +21,9 @@ export { SiblingOutputError } from './answers.js';
  * `matrix`, which the harness never reads, so the `list` and `archive`
  * documents of 2 and 3 are the same.
  */
-export const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = foreignVersions('brief list').map((label) => Number(label.slice('schemaVersion '.length)));
+// Stryker disable next-line StringLiteral: a blank kind names no kind as the module loads, so every test file that imports it fails to load, and Stryker reports an error, never a verdict; briefs.test.ts pins the versions read
+const listVersions = foreignVersions('brief list');
+export const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = listVersions.map((label) => Number(label.slice('schemaVersion '.length)));
 
 /**
  * Reads the text `spec-brief list --format json` printed, through the gate
