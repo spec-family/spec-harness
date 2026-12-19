@@ -291,11 +291,21 @@ export function guardRule(root: string, path: string, document: string, line: nu
 
 /**
  * What spec-guard says of the directive it cannot read at `line` of `file`,
- * run as the harness runs a brief's assertions.
+ * run as the harness runs a brief's assertions, from `errors` of
+ * `schemaVersion` 1 or the `invalid-directive` findings of 2, whichever
+ * the spec-guard installed writes.
  */
 export function guardCannotRead(root: string, file: string, line: number): string {
-  const answer = guardAnswer(root, [file, '--ignore-status', '--json']) as { errors?: { message: string; spec?: { line?: number } }[] };
-  const error = (answer.errors ?? []).find((each) => each.spec?.line === line);
+  const answer = guardAnswer(root, [file, '--ignore-status', '--json']) as {
+    schemaVersion?: number;
+    errors?: { message: string; spec?: { line?: number } }[];
+    findings?: { rule: string; message: string; line: number }[];
+  };
+  const unread =
+    answer.schemaVersion === 2
+      ? (answer.findings ?? []).filter((each) => each.rule === 'invalid-directive').map((each) => ({ message: each.message, line: each.line }))
+      : (answer.errors ?? []).map((each) => ({ message: each.message, line: each.spec?.line }));
+  const error = unread.find((each) => each.line === line);
   if (error === undefined) throw new Error(`spec-guard reads the directive at ${file}:${line}`);
   return error.message;
 }

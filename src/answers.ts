@@ -33,6 +33,15 @@ function reader(printer: string) {
       if (value === undefined) return [];
       return Array.isArray(value) ? (value as unknown[]) : refuse(where, 'a list');
     },
+    /**
+     * A list the document always writes, so that one absent is a document
+     * of another shape, never an empty list: read as one, a run whose
+     * unreadable directives moved to another field reads as one with none.
+     */
+    requiredList(value: unknown, where: string): unknown[] {
+      if (value === undefined) throw new SiblingOutputError(`${printer} printed a document without ${where}`);
+      return Array.isArray(value) ? value : refuse(where, 'a list');
+    },
     text(value: unknown, where: string): string {
       return typeof value === 'string' ? value : refuse(where, 'text');
     },
@@ -116,35 +125,119 @@ export interface GuardError {
   readonly spec?: Spec | undefined;
 }
 
-/** The results and the unreadable directives of a spec-guard run over briefs, `--json`. */
+/**
+ * The versions of a run's document this harness reads, each with where it
+ * lists the directives spec-guard could not read. spec-guard wrote
+ * `formatVersion` 1 to 0.34, `schemaVersion` 1 beside it in 0.35.0, and
+ * from 0.36.0 `schemaVersion` 2 alone, which moved them from `errors` to
+ * `findings`. `results` is the same in both. Keyed by what the document
+ * holds, so that a version written as text is no key.
+ */
+const GUARD_RUN_VERSIONS: ReadonlyMap<unknown, RunErrors> = new Map<unknown, RunErrors>([
+  [1, versionOneErrors],
+  [2, versionTwoErrors],
+]);
+
+/** A result spec-guard ran and found failed, as written, with where it is in the document. */
+interface FailedResult {
+  readonly result: Json;
+  readonly where: string;
+  readonly spec: Spec | undefined;
+}
+
+type RunErrors = (read: Reader, top: Json, failed: readonly FailedResult[]) => GuardError[];
+
+/**
+ * The results and the unreadable directives of a spec-guard run over briefs,
+ * `--json`. The version decides where the unreadable ones are, and a
+ * document of another version, or without the list its version writes, is
+ * refused: read as no list, every unreadable directive would pass unseen.
+ */
 export function readGuardRun(document: unknown): { results: GuardResult[]; errors: GuardError[] } {
   const read = reader('spec-guard');
   const top = read.object(document, 'a document');
-  const spec = (value: unknown, where: string): Spec | undefined => {
-    if (value === undefined) return undefined;
-    const placed = read.object(value, where);
-    return { file: read.text(placed['file'], `${where}.file`), line: read.number(placed['line'], `${where}.line`) };
-  };
-  const results = read.list(top['results'], 'results').map((value, index) => {
+  // spec-guard before 0.35.0 wrote only `formatVersion`.
+  const field = top['schemaVersion'] === undefined ? 'formatVersion' : 'schemaVersion';
+  const version = top[field];
+  const errorsOf = GUARD_RUN_VERSIONS.get(version);
+  if (errorsOf === undefined) {
+    const printed = version === undefined ? 'a run without schemaVersion' : `${field} ${JSON.stringify(version)}`;
+    throw new SiblingOutputError(
+      `spec-guard printed ${printed}; this spec-harness reads ${[...GUARD_RUN_VERSIONS.keys()].join(' and ')}: upgrade spec-harness, or pin spec-guard to a release this one reads`,
+    );
+  }
+  const failed: FailedResult[] = [];
+  const results = read.requiredList(top['results'], 'results').map((value, index) => {
     const where = `results[${index}]`;
     const result = read.object(value, where);
-    return {
+    const entry = {
       ok: read.flag(result['ok'], `${where}.ok`),
       description: read.text(result['description'], `${where}.description`),
       message: read.text(result['message'], `${where}.message`),
-      spec: spec(result['spec'], `${where}.spec`),
+      spec: placed(read, result['spec'], `${where}.spec`),
     };
+    if (!entry.ok) failed.push({ result, where, spec: entry.spec });
+    return entry;
   });
-  const errors = read.list(top['errors'], 'errors').map((value, index) => {
+  return { results, errors: errorsOf(read, top, failed) };
+}
+
+type Reader = ReturnType<typeof reader>;
+
+/** Where spec-guard placed a result or an error, by `file` and `line`. */
+function placed(read: Reader, value: unknown, where: string): Spec | undefined {
+  if (value === undefined) return undefined;
+  const at = read.object(value, where);
+  return { file: read.text(at['file'], `${where}.file`), line: read.number(at['line'], `${where}.line`) };
+}
+
+/** The unreadable directives of a run of `schemaVersion` 1: `errors`, each placed by `spec` where spec-guard places it. */
+function versionOneErrors(read: Reader, top: Json): GuardError[] {
+  return read.requiredList(top['errors'], 'errors').map((value, index) => {
     const where = `errors[${index}]`;
     const error = read.object(value, where);
     return {
       message: read.text(error['message'], `${where}.message`),
       raw: read.optionalText(error['raw'], `${where}.raw`) ?? '',
-      spec: spec(error['spec'], `${where}.spec`),
+      spec: placed(read, error['spec'], `${where}.spec`),
     };
   });
-  return { results, errors };
+}
+
+/**
+ * The unreadable directives of a run of `schemaVersion` 2, from `findings`,
+ * where spec-guard lists every defect of the run, the failed results among
+ * them. `results` cannot say which directive went unread, so every finding
+ * is accounted for, and one that is not counts as unreadable: a finding of
+ * the rule `invalid-directive` is one; a finding that restates a failed
+ * result, its rule the result's `kind` at the result's `file` and `line`,
+ * is that failure, one finding for each; any other error is unreadable
+ * under its own rule, so that a rule spec-guard renames or adds is never
+ * read as a run with nothing unread. A warning or a note fails nothing in
+ * spec-guard's own run, and fails nothing here.
+ */
+function versionTwoErrors(read: Reader, top: Json, failed: readonly FailedResult[]): GuardError[] {
+  const unclaimed = failed.map(({ result, where, spec }) => ({
+    kind: read.text(result['kind'], `${where}.kind`),
+    spec: spec ?? read.refuse(`${where}.spec`, 'an object'),
+  }));
+  return read.requiredList(top['findings'], 'findings').flatMap((value, index) => {
+    const where = `findings[${index}]`;
+    const finding = read.object(value, where);
+    const rule = read.text(finding['rule'], `${where}.rule`);
+    const severity = read.text(finding['severity'], `${where}.severity`);
+    if (!SEVERITIES.includes(severity)) read.refuse(`${where}.severity`, `one of ${SEVERITIES.join(', ')}`);
+    const message = read.text(finding['message'], `${where}.message`);
+    const spec = { file: read.text(finding['file'], `${where}.file`), line: read.number(finding['line'], `${where}.line`) };
+    const raw = read.optionalText(finding['raw'], `${where}.raw`) ?? '';
+    if (rule === 'invalid-directive') return [{ message, raw, spec }];
+    const restated = unclaimed.findIndex((entry) => entry.kind === rule && entry.spec.file === spec.file && entry.spec.line === spec.line);
+    if (restated !== -1) {
+      unclaimed.splice(restated, 1);
+      return [];
+    }
+    return severity === 'error' ? [{ message: `${rule}: ${message}`, raw, spec }] : [];
+  });
 }
 
 const SEVERITIES: readonly string[] = ['error', 'warning', 'note'];

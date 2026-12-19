@@ -367,8 +367,8 @@ describe('audit of a round', () => {
         const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: { ...siblings(), ...tools } });
         return cli(['audit', '1', '--format', 'json'], r.root);
       };
-      expect(await run({ 'spec-guard': printing('{"results":5}') })).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-guard printed results that is not a list\n' });
-      expect(await run({ 'spec-guard': printing('{"results":[{"ok":"no","description":"d","message":"m"}]}') })).toEqual({
+      expect(await run({ 'spec-guard': printing('{"schemaVersion":2,"results":5,"findings":[]}') })).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-guard printed results that is not a list\n' });
+      expect(await run({ 'spec-guard': printing('{"schemaVersion":1,"results":[{"ok":"no","description":"d","message":"m"}],"errors":[]}') })).toEqual({
         code: 2,
         stdout: '',
         stderr: 'spec-harness: spec-guard printed results[0].ok that is not true or false\n',
@@ -396,6 +396,7 @@ describe('audit of a round', () => {
 
   it('counts what spec-guard places in the brief, however the path is written, or places nowhere, and nothing it places elsewhere', async () => {
     const report = {
+      schemaVersion: 1,
       results: [
         { ok: false, description: 'd', message: 'placed in the brief', spec: { file: 'briefs\\001_rotate-tokens.md', line: 22 } },
         { ok: false, description: 'd', message: 'placed in another document', spec: { file: 'docs/adr/0003.md', line: 5 } },
@@ -408,7 +409,8 @@ describe('audit of a round', () => {
     };
     const fake = temp();
     write(fake, 'guard.js', `process.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`);
-    write(fake, 'empty.js', 'process.stdout.write("{}");\n');
+    write(fake, 'empty.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 2, results: [], findings: [] }));\n');
+    write(fake, 'moved.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 2, results: [] }));\n');
     const tools = (script: string): Record<string, string[]> => ({ 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, script)] });
     const r = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('guard.js') });
     const audited = parsed<Report & { measured: { goals: unknown } }>(await cli(['audit', '1', '--format', 'json'], r.root));
@@ -419,10 +421,12 @@ describe('audit of a round', () => {
       { rule: 'assertion-unreadable', line: 0, subject: '' },
     ]);
     expect(judged[0]?.message).toContain('placed in the brief');
-    // No list is an empty one.
     const empty = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('empty.js') });
     const none = parsed<Report & { measured: { goals: unknown; unreadableAssertions: unknown } }>(await cli(['audit', '1', '--format', 'json'], empty.root));
     expect(none.measured).toMatchObject({ goals: { held: 0, failed: 0 }, unreadableAssertions: 0 });
+    // A list the version writes and the document left out is no empty list.
+    const moved = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { tools: tools('moved.js') });
+    expect(await cli(['audit', '1', '--format', 'json'], moved.root)).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('spec-guard printed a document without findings') });
   });
 
   it('fails on warnings alone under --strict', async () => {

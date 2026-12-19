@@ -9,6 +9,32 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
+## Unreleased
+
+### Fixed
+
+- **An assertion spec-guard 0.36.0 or later cannot read is no longer
+  dropped.** spec-guard 0.36.0 moved the directives it cannot read from a
+  run's `errors` to its `findings` whose rule is `invalid-directive`,
+  and its document to `schemaVersion` 2. The harness read `errors` alone,
+  and a list that is not there as an empty one, so with spec-guard 0.36 or
+  0.37 installed `audit` and `premises` reported no unreadable
+  assertion and `--strict` passed a brief whose assertions spec-guard
+  could not read. A run's document is now read by its version:
+  `errors` under `schemaVersion` 1, or `formatVersion` 1 before
+  spec-guard 0.35.0, and `findings` under 2, where every finding is
+  accounted for: an `invalid-directive` is unreadable, a finding that
+  restates a failed result at its place is that failure, and any other
+  error is unreadable under its own rule, so that a rule spec-guard
+  renames or adds is never read as nothing unread. A document of another
+  version, or without the lists its version writes, is refused with exit 2,
+  as a document of another shape was, rather than read as one with nothing
+  in it (ADR-0002); the refusal names the version and says to upgrade
+  spec-harness or pin spec-guard. Upgrading: with spec-guard 0.36.0 or
+  later, a run whose assertions spec-guard cannot read now reports them and
+  fails `--strict`: fix each directive as the audit's hint says. Nothing to
+  do where spec-guard reads them all.
+
 ## 0.28.0
 
 A branch named after a slug brief, `brief/rotate-tokens`, names that brief:
