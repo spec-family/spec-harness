@@ -65,41 +65,95 @@ describe('spec-guard query', () => {
 
 describe('a spec-guard run', () => {
   const result = (extra: Record<string, unknown> = {}) => ({ ok: false, description: 'd', message: 'm', kind: 'assert-absence', ...extra });
+  const results = [result({ spec: { file: 'briefs/001.md', line: 22, column: 1 } }), result({ ok: true })];
+  const read = {
+    results: [
+      { ok: false, description: 'd', message: 'm', spec: { file: 'briefs/001.md', line: 22 } },
+      { ok: true, description: 'd', message: 'm', spec: undefined },
+    ],
+  };
+  const invalid = (extra: Record<string, unknown> = {}) => ({ rule: 'invalid-directive', severity: 'error', message: 'e', hint: 'h', file: 'briefs/001.md', line: 3, column: 1, ...extra });
 
-  it('reads the results and the errors, where each is placed if anywhere, and a missing raw as empty', () => {
-    const document = {
-      results: [result({ spec: { file: 'briefs/001.md', line: 22, column: 1 } }), result({ ok: true })],
-      errors: [{ message: 'e', raw: '<!-- x -->', spec: { file: 'briefs/001.md', line: 3 } }, { message: 'nowhere' }],
-    };
-    expect(readGuardRun(document)).toEqual({
-      results: [
-        { ok: false, description: 'd', message: 'm', spec: { file: 'briefs/001.md', line: 22 } },
-        { ok: true, description: 'd', message: 'm', spec: undefined },
-      ],
+  it('reads the results and the errors of schemaVersion 1, where each is placed if anywhere, and a missing raw as empty', () => {
+    const errors = [{ message: 'e', raw: '<!-- x -->', spec: { file: 'briefs/001.md', line: 3 } }, { message: 'nowhere' }];
+    const expected = {
+      ...read,
       errors: [
         { message: 'e', raw: '<!-- x -->', spec: { file: 'briefs/001.md', line: 3 } },
         { message: 'nowhere', raw: '', spec: undefined },
       ],
+    };
+    // spec-guard 0.35.0 writes both, and before it formatVersion alone.
+    expect(readGuardRun({ schemaVersion: 1, formatVersion: 1, results, errors })).toEqual(expected);
+    expect(readGuardRun({ formatVersion: 1, results, errors })).toEqual(expected);
+    expect(readGuardRun({ schemaVersion: 1, results: [], errors: [] })).toEqual({ results: [], errors: [] });
+  });
+
+  it('reads the unreadable directives of schemaVersion 2 from the invalid-directive findings, and no other finding', () => {
+    const findings = [
+      { rule: 'assert-absence', severity: 'error', message: 'd: m', hint: 'h', file: 'briefs/001.md', line: 22, column: 1 },
+      invalid({ raw: '<!-- x -->' }),
+      invalid({ message: 'unwritten', file: 'docs/adr/0003.md', line: 9 }),
+    ];
+    expect(readGuardRun({ schemaVersion: 2, results, findings })).toEqual({
+      ...read,
+      errors: [
+        { message: 'e', raw: '<!-- x -->', spec: { file: 'briefs/001.md', line: 3 } },
+        { message: 'unwritten', raw: '', spec: { file: 'docs/adr/0003.md', line: 9 } },
+      ],
     });
-    expect(readGuardRun({})).toEqual({ results: [], errors: [] });
+    // A failed assertion is read from results, never twice from its finding.
+    expect(readGuardRun({ schemaVersion: 2, results, findings: findings.slice(0, 1) }).errors).toEqual([]);
+    // schemaVersion decides: a formatVersion left beside it names nothing.
+    expect(readGuardRun({ schemaVersion: 2, formatVersion: 1, results: [], findings: [invalid()] }).errors).toHaveLength(1);
+  });
+
+  it('refuses a document of another version, naming the one it printed and the ones it reads', () => {
+    const run = (document: unknown) => refusal(() => readGuardRun(document));
+    expect(run({ schemaVersion: 3, results: [], findings: [] })).toBe('spec-guard printed schemaVersion 3; this harness reads 1, 2');
+    expect(run({ schemaVersion: 0, results: [], errors: [] })).toBe('spec-guard printed schemaVersion 0; this harness reads 1, 2');
+    expect(run({ schemaVersion: '2', results: [], findings: [] })).toBe('spec-guard printed schemaVersion 2; this harness reads 1, 2');
+    expect(run({ formatVersion: 3, results: [], errors: [] })).toBe('spec-guard printed schemaVersion 3; this harness reads 1, 2');
+    expect(run({ results: [], errors: [] })).toBe('spec-guard printed schemaVersion undefined; this harness reads 1, 2');
+    expect(run({})).toBe('spec-guard printed schemaVersion undefined; this harness reads 1, 2');
+  });
+
+  it('refuses a document without the lists its version writes, rather than read one as empty', () => {
+    const run = (document: unknown) => refusal(() => readGuardRun(document));
+    // spec-guard 0.36.0 moved errors to findings: a reader of the old field would see none.
+    expect(run({ schemaVersion: 2, results: [], errors: [] })).toBe('spec-guard printed a document without findings');
+    expect(run({ schemaVersion: 2, results: [] })).toBe('spec-guard printed a document without findings');
+    expect(run({ schemaVersion: 1, results: [], findings: [] })).toBe('spec-guard printed a document without errors');
+    expect(run({ schemaVersion: 1, errors: [] })).toBe('spec-guard printed a document without results');
+    expect(run({ schemaVersion: 2, findings: [] })).toBe('spec-guard printed a document without results');
   });
 
   it('refuses a document of another shape, naming the field', () => {
     const run = (document: unknown) => refusal(() => readGuardRun(document));
+    const one = (extra: Record<string, unknown>) => ({ schemaVersion: 1, results: [], errors: [], ...extra });
+    const two = (extra: Record<string, unknown>) => ({ schemaVersion: 2, results: [], findings: [], ...extra });
     expect(run(null)).toBe('spec-guard printed a document that is not an object');
-    expect(run({ results: 5 })).toBe('spec-guard printed results that is not a list');
-    expect(run({ results: [5] })).toBe('spec-guard printed results[0] that is not an object');
-    expect(run({ results: [result({ ok: 'false' })] })).toBe('spec-guard printed results[0].ok that is not true or false');
-    expect(run({ results: [result({ description: undefined })] })).toBe('spec-guard printed results[0].description that is not text');
-    expect(run({ results: [result({ message: 5 })] })).toBe('spec-guard printed results[0].message that is not text');
-    expect(run({ results: [result({ spec: 'briefs/001.md' })] })).toBe('spec-guard printed results[0].spec that is not an object');
-    expect(run({ results: [result({ spec: { file: 5, line: 1 } })] })).toBe('spec-guard printed results[0].spec.file that is not text');
-    expect(run({ results: [result({ spec: { file: 'a.md', line: '1' } })] })).toBe('spec-guard printed results[0].spec.line that is not a number');
-    expect(run({ errors: { message: 'e' } })).toBe('spec-guard printed errors that is not a list');
-    expect(run({ errors: ['e'] })).toBe('spec-guard printed errors[0] that is not an object');
-    expect(run({ errors: [{ raw: 'x' }] })).toBe('spec-guard printed errors[0].message that is not text');
-    expect(run({ errors: [{ message: 'e', raw: 5 }] })).toBe('spec-guard printed errors[0].raw that is not text');
-    expect(run({ errors: [{ message: 'e', spec: { line: 1 } }] })).toBe('spec-guard printed errors[0].spec.file that is not text');
+    expect(run(one({ results: 5 }))).toBe('spec-guard printed results that is not a list');
+    expect(run(one({ results: [5] }))).toBe('spec-guard printed results[0] that is not an object');
+    expect(run(one({ results: [result({ ok: 'false' })] }))).toBe('spec-guard printed results[0].ok that is not true or false');
+    expect(run(one({ results: [result({ description: undefined })] }))).toBe('spec-guard printed results[0].description that is not text');
+    expect(run(one({ results: [result({ message: 5 })] }))).toBe('spec-guard printed results[0].message that is not text');
+    expect(run(one({ results: [result({ spec: 'briefs/001.md' })] }))).toBe('spec-guard printed results[0].spec that is not an object');
+    expect(run(one({ results: [result({ spec: { file: 5, line: 1 } })] }))).toBe('spec-guard printed results[0].spec.file that is not text');
+    expect(run(one({ results: [result({ spec: { file: 'a.md', line: '1' } })] }))).toBe('spec-guard printed results[0].spec.line that is not a number');
+    expect(run(one({ errors: { message: 'e' } }))).toBe('spec-guard printed errors that is not a list');
+    expect(run(one({ errors: ['e'] }))).toBe('spec-guard printed errors[0] that is not an object');
+    expect(run(one({ errors: [{ raw: 'x' }] }))).toBe('spec-guard printed errors[0].message that is not text');
+    expect(run(one({ errors: [{ message: 'e', raw: 5 }] }))).toBe('spec-guard printed errors[0].raw that is not text');
+    expect(run(one({ errors: [{ message: 'e', spec: { line: 1 } }] }))).toBe('spec-guard printed errors[0].spec.file that is not text');
+    expect(run(two({ results: { ok: true } }))).toBe('spec-guard printed results that is not a list');
+    expect(run(two({ findings: { rule: 'invalid-directive' } }))).toBe('spec-guard printed findings that is not a list');
+    expect(run(two({ findings: ['e'] }))).toBe('spec-guard printed findings[0] that is not an object');
+    expect(run(two({ findings: [invalid({ rule: 5 })] }))).toBe('spec-guard printed findings[0].rule that is not text');
+    expect(run(two({ findings: [invalid({ message: undefined })] }))).toBe('spec-guard printed findings[0].message that is not text');
+    expect(run(two({ findings: [invalid({ raw: 5 })] }))).toBe('spec-guard printed findings[0].raw that is not text');
+    expect(run(two({ findings: [invalid({ file: undefined })] }))).toBe('spec-guard printed findings[0].file that is not text');
+    expect(run(two({ findings: [invalid({ line: '3' })] }))).toBe('spec-guard printed findings[0].line that is not a number');
   });
 });
 
