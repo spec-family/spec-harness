@@ -357,8 +357,7 @@ export async function activeBrief(workspace: Workspace, options: Pick<Options, '
     return findActive([], {});
   }
   const briefs = await workspace.siblings.briefs();
-  const fromBranch = briefIdFromBranch(workspace.config.branches, workspace.branch);
-  return findActive(briefs, { flag: options.brief, environment: env['SPEC_BRIEF'], branch: fromBranch });
+  return findActive(briefs, { flag: options.brief, environment: env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } });
 }
 
 /**
@@ -370,9 +369,19 @@ function namedBy(source: ActiveSource, argument: string): string {
   return source === 'argument' ? argument : `the ${source}`;
 }
 
-/** What is said of a name that names no brief spec-brief knows, by what named it. */
+/**
+ * What is said of a name that names no brief spec-brief knows, by what named
+ * it, and the brief a later template reads where one does: the branch is
+ * renamed for it, or it is named, unless it is archived, where naming it
+ * would only be refused again.
+ */
 export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, argument = 'the argument'): string {
-  return `${namedBy(active.source, argument)} names brief ${active.id}, and spec-brief knows no such brief`;
+  const said = `${namedBy(active.source, argument)} names brief ${active.id}, and spec-brief knows no such brief`;
+  const later = 'later' in active ? active.later : undefined;
+  if (later === undefined) return said;
+  return later.archived
+    ? `${said}; a later template reads brief ${later.id}, which is archived: rename the branch`
+    : `${said}; a later template reads brief ${later.id}: rename the branch, or name brief ${later.id} with --brief or SPEC_BRIEF`;
 }
 
 /**
@@ -381,8 +390,16 @@ export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, 
  * reading it as the longer would be a guess (ADR-0004, amended 2026-12-13).
  */
 function namesMoreThanOne(active: Extract<ActiveBrief, { kind: 'ambiguous' }>, argument: string): string {
-  const ids = `${active.ids.slice(0, -1).join(', ')} and ${active.ids.at(-1)!}`;
-  return `${namedBy(active.source, argument)} names more than one brief spec-brief knows, ${ids}, and a round works on one`;
+  const and = (items: readonly string[]): string => `${items.slice(0, -1).join(', ')} and ${items.at(-1)!}`;
+  const by = namedBy(active.source, argument);
+  // Briefs of one number are named by their files: two can spell it alike,
+  // and the file is what is renumbered.
+  if ('shared' in active) {
+    const { spelled, files, first } = active.shared;
+    const shared = `${spelled}, the number of the briefs spec-brief lists at ${and(files)}, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`;
+    return first === undefined ? `${by} names ${shared}` : `${by} names brief ${first}, and spec-brief knows no such brief; a later template reads ${shared}`;
+  }
+  return `${by} names more than one brief spec-brief knows, ${and(active.ids)}, and a round works on one`;
 }
 
 /**

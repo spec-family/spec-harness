@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { describeMeasured } from './audit.js';
 import { ConfigError } from './config.js';
 import { findActive, type ActiveBrief } from './briefs.js';
-import { briefIdFromBranch } from './branch.js';
 import { titleOf } from './context.js';
 import { createReader } from './reader.js';
 import { dotsOutside, localSpelling, outsideEvery, realSpelling } from './fs.js';
@@ -258,8 +257,7 @@ async function round(workspace: Workspace, env: CliIO['env'], id: unknown): Prom
   if (id !== undefined && typeof id !== 'string') return toolError('"brief" must be a string.');
   if (id !== undefined && isBlank(id)) return namesNothing('brief', 'brief', id);
   const briefs = await workspace.siblings.briefs();
-  const fromBranch = briefIdFromBranch(workspace.config.branches, workspace.branch);
-  const active = findActive(briefs, { argument: id, environment: env['SPEC_BRIEF'], branch: fromBranch });
+  const active = findActive(briefs, { argument: id, environment: env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } });
   // Named as every argument of a tool is, where it was called the flag, and
   // a tool call has none.
   const { brief, note, problem } = describeActive(active, '"brief"');
@@ -277,7 +275,7 @@ async function round(workspace: Workspace, env: CliIO['env'], id: unknown): Prom
 async function namedBrief(workspace: Workspace, env: CliIO['env'], id: string | undefined): Promise<ActiveBrief> {
   if (namedId(workspace, { brief: id }, env) === null) return findActive([], {});
   const briefs = await workspace.siblings.briefs();
-  return findActive(briefs, { argument: id, environment: env['SPEC_BRIEF'], branch: briefIdFromBranch(workspace.config.branches, workspace.branch) });
+  return findActive(briefs, { argument: id, environment: env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } });
 }
 
 /**

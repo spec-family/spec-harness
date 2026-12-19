@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { briefIdFromBranch, ciBranch, idFromBranch, idKey, sameId, templateError } from '../../src/branch.js';
+import { briefIdFromBranch, briefIdsFromBranch, ciBranch, idFromBranch, idKey, sameId, templateError } from '../../src/branch.js';
 import { findActive } from '../../src/briefs.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 import { parseRecordName } from '../../src/vendor/spec-core/records/index.js';
@@ -136,8 +136,12 @@ describe('the ids a branch carries', () => {
     const started = performance.now();
     const ids = briefIdFromBranch(['*-{id}'], name);
     expect(ids).toHaveLength(320_400);
-    expect(findActive(briefs, { branch: ids })).toEqual({ kind: 'ambiguous', ids: ['a0-a1', words.at(-1)], source: 'branch' });
-    expect(findActive(briefs.slice(0, 1998), { branch: ids })).toEqual({ kind: 'unknown', id: 'a0', source: 'branch' });
+    expect(findActive(briefs, { branch: { templates: ['*-{id}'], name } })).toEqual({ kind: 'ambiguous', ids: ['a0-a1', words.at(-1)], source: 'branch' });
+    expect(findActive(briefs.slice(0, 1998), { branch: { templates: ['*-{id}'], name } })).toEqual({ kind: 'unknown', id: 'a0', source: 'branch' });
+    // Every template that reads an id is read now, so one before the star
+    // adds its ids to the star's, and the first is still the name.
+    expect(findActive(briefs, { branch: { templates: ['fix-{id}', '*-{id}'], name } })).toEqual({ kind: 'ambiguous', ids: ['a0-a1', words.at(-1)], source: 'branch' });
+    expect(findActive(briefs.slice(0, 1998), { branch: { templates: ['fix-{id}', '*-{id}'], name } })).toEqual({ kind: 'unknown', id: 'a0', source: 'branch' });
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 
@@ -146,16 +150,16 @@ describe('the ids a branch carries', () => {
     const tokens = row({ id: '001-rotate-tokens' });
     const pair = [one, tokens];
     for (const branch of ['brief/001-rotate-tokens+fix', 'brief/001-rotate-tokens(wip)', 'brief/001-rotate-tokens-fix']) {
-      expect(findActive(pair, { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, branch) }), branch).toEqual({ kind: 'ambiguous', ids: ['001', '001-rotate-tokens'], source: 'branch' });
-      expect(findActive([tokens], { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, branch) }), branch).toEqual({ kind: 'found', brief: tokens, source: 'branch' });
+      expect(findActive(pair, { branch: { templates: DEFAULT_CONFIG.branches, name: branch } }), branch).toEqual({ kind: 'ambiguous', ids: ['001', '001-rotate-tokens'], source: 'branch' });
+      expect(findActive([tokens], { branch: { templates: DEFAULT_CONFIG.branches, name: branch } }), branch).toEqual({ kind: 'found', brief: tokens, source: 'branch', spelled: '001-rotate-tokens' });
     }
     // Named no brief, and every write went ahead unchecked.
-    expect(findActive(pair, { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, 'brief/001+fix') })).toEqual({ kind: 'found', brief: one, source: 'branch' });
-    expect(findActive([tokens], { branch: briefIdFromBranch(DEFAULT_CONFIG.branches, 'brief/012+x') })).toEqual({ kind: 'unknown', id: '012', source: 'branch' });
+    expect(findActive(pair, { branch: { templates: DEFAULT_CONFIG.branches, name: 'brief/001+fix' } })).toEqual({ kind: 'found', brief: one, source: 'branch', spelled: '001' });
+    expect(findActive([tokens], { branch: { templates: DEFAULT_CONFIG.branches, name: 'brief/012+x' } })).toEqual({ kind: 'unknown', id: '012', source: 'branch' });
     // Under a star, the word before `+` is one place's id, so a later
     // place's is not taken alone where both name briefs.
     const rotate = row({ id: 'rotate-tokens' });
-    expect(findActive([one, rotate], { branch: briefIdFromBranch(['*-{id}'], 'fix-001+x-rotate-tokens') })).toEqual({ kind: 'ambiguous', ids: ['001', 'rotate-tokens'], source: 'branch' });
+    expect(findActive([one, rotate], { branch: { templates: ['*-{id}'], name: 'fix-001+x-rotate-tokens' } })).toEqual({ kind: 'ambiguous', ids: ['001', 'rotate-tokens'], source: 'branch' });
     // The first template that reads an id is read, as `brief-1_y/brief-5`
     // is read by `brief-{id}`, which 0.27.0 passed over for `*/brief-{id}`.
     expect(briefIdFromBranch(DEFAULT_CONFIG.branches, 'brief-1+y/brief-5')).toEqual(['1']);
@@ -172,6 +176,19 @@ describe('the ids a branch carries', () => {
     expect(briefIdFromBranch([], 'brief/3')).toEqual([]);
     // A detached head with no CI branch: no name, so no brief, whatever the templates.
     expect(briefIdFromBranch(['{id}'], null)).toEqual([]);
+  });
+
+  it('gives every template\'s ids, in order, and none for a template that reads none', () => {
+    expect(briefIdsFromBranch(DEFAULT_CONFIG.branches, 'brief-1_y/brief-5')).toEqual([['1'], ['5']]);
+    expect(briefIdsFromBranch(['brief/{id}', 'x-{id}', '*/brief/{id}'], 'nh/brief/4-x')).toEqual([['4', '4-x']]);
+    expect(briefIdsFromBranch(['*-{id}', 'brief-{id}'], 'brief-5')).toEqual([['5'], ['5']]);
+    expect(briefIdsFromBranch(DEFAULT_CONFIG.branches, 'main')).toEqual([]);
+    expect(briefIdsFromBranch([], 'brief/3')).toEqual([]);
+    expect(briefIdsFromBranch(['{id}'], null)).toEqual([]);
+    // The one list the branch named before is the first of them.
+    for (const name of ['brief-1_y/brief-5', 'brief/3-x', 'x-brief-5', 'main']) {
+      expect(briefIdFromBranch(DEFAULT_CONFIG.branches, name), name).toEqual(briefIdsFromBranch(DEFAULT_CONFIG.branches, name)[0] ?? []);
+    }
   });
 
   it('reads no id from a name that is empty, under any template, and does not stop on it', () => {
@@ -330,10 +347,10 @@ describe("spec-core's conformance vector", () => {
     for (const { branch, candidates } of RECORD_VECTOR.branch.filter((each) => each.candidates.length > 0)) {
       const longest = candidates.at(-1)!;
       const only = row({ id: longest });
-      expect(findActive([only], { branch: idFromBranch('brief/{id}', branch) }), branch).toEqual({ kind: 'found', brief: only, source: 'branch' });
+      expect(findActive([only], { branch: { templates: ['brief/{id}'], name: branch } }), branch).toEqual({ kind: 'found', brief: only, source: 'branch', spelled: longest });
       if (candidates.length > 1) {
         const shorter = row({ id: candidates[0]! });
-        expect(findActive([shorter, only], { branch: idFromBranch('brief/{id}', branch) }), branch).toEqual({ kind: 'ambiguous', ids: [candidates[0], longest], source: 'branch' });
+        expect(findActive([shorter, only], { branch: { templates: ['brief/{id}'], name: branch } }), branch).toEqual({ kind: 'ambiguous', ids: [candidates[0], longest], source: 'branch' });
       }
     }
   });

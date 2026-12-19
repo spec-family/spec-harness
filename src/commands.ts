@@ -9,7 +9,6 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describeMeasured } from './audit.js';
-import { briefIdFromBranch } from './branch.js';
 import { findActive, type ActiveBrief } from './briefs.js';
 import { CONFIG_FILE } from './config.js';
 import { formatFindings } from './formats.js';
@@ -57,8 +56,7 @@ const reader = createReader();
  */
 async function namedBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ active: ActiveBrief; briefs: BriefRow[] }> {
   const briefs = await workspace.siblings.briefs();
-  const fromBranch = briefIdFromBranch(workspace.config.branches, workspace.branch);
-  return { active: findActive(briefs, { argument: positional, flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: fromBranch }), briefs };
+  return { active: findActive(briefs, { argument: positional, flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } }), briefs };
 }
 
 /** The brief named, where a command that needs one and has none is a usage error. */

@@ -224,6 +224,16 @@ describe('premises for a brief that is named and is not one', () => {
     });
   });
 
+  it('is refused where the name is a number two listed briefs share, as where it names none', async () => {
+    // It was read as no round, as a branch that names two is, and the
+    // premises were judged under a name that named no one brief.
+    const repo = repository({ ...files, 'briefs/01_twin.md': brief({ title: '01 - Twin' }) });
+    const line = (spelled: string) =>
+      `${spelled}, the number of the briefs spec-brief lists at ${BRIEF_FILE} and briefs/01_twin.md, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`;
+    expect(await cli(['premises', '--brief', '1'], repo.root)).toEqual({ code: 2, stdout: '', stderr: `spec-harness: the flag names ${line('1')}\n` });
+    expect(await cli(['premises'], repo.root, { env: { SPEC_BRIEF: '01' } })).toEqual({ code: 2, stdout: '', stderr: `spec-harness: the environment names ${line('01')}\n` });
+  });
+
   it('is refused where no brief is live as well, and not where spec-brief is not there to say what it knows', async () => {
     const none = repository({ 'briefs/archive/001_done.md': brief({ status: 'archived' }) });
     expect(await cli(['premises', '--brief', '999'], none.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: the flag names brief 999, and spec-brief knows no such brief\n' });

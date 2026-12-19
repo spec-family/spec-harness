@@ -11,6 +11,57 @@ cannot turn a run red. The family's policy is
 
 ## Unreleased
 
+A branch that two templates read as two briefs is refused, and so are two
+briefs of one number, whatever names them: each held a round's writes
+against a brief chosen by the order of a list.
+
+### Changed
+
+- **A branch two templates read as two briefs names neither.** Every
+  template that gives an id is now read, where the first that gave any was
+  read alone. Where their ids together name more than one brief spec-brief
+  lists, the branch is refused as a branch whose ids name two briefs within
+  one template is: `brief-1_y/brief-5` with briefs 1 and 5 listed was
+  brief 1 under the default templates, and would have been brief 5 with
+  `*/brief-{id}` first. Otherwise the first template decides, as before;
+  where it names no brief and a later one names one, the branch is still
+  refused as naming no brief, and the line names the later brief, so the
+  branch can be renamed for it. A list in `branches` is read the same way
+  (ADR-0004, amended). Upgrading: rename a branch that is now refused, name
+  its brief with `--brief` or `SPEC_BRIEF`, or narrow the later template
+  in `branches` so that it no longer reads the branch. On such a branch the
+  guard and the hook hold every write, `context` and `audit` exit 2,
+  `audit --if-round` exits 2 where its first brief was archived, `doctor`
+  exits 1, and `premises` reads no round, so the brief's premises are no
+  longer retired.
+- **Two listed briefs of one number are refused, whatever names them.**
+  `--brief 12`, `SPEC_BRIEF` or a branch, where spec-brief lists both
+  `012` and `12`, took the live one, or the first. spec-brief's
+  `duplicate-id` lint refuses such a corpus, live or archived, and the
+  live one was taken where the name meant the archived brief. The line
+  names the number as it was given and the files of the briefs that
+  share it. Upgrading: renumber one of the two.
+- **`findActive` reads the branch itself.** Its `branch` is now
+  `{ templates, name }`: the templates as `branches` configures them,
+  and the branch's name or `null`. Any other shape throws a `TypeError`
+  that says so. Upgrading: a program that called
+  `findActive(briefs, { branch: briefIdFromBranch(templates, name) })`
+  passes `branch: { templates, name }`. An unknown result carries `later`
+  for its line, and a found or archived one the branch named carries
+  `spelled`, the branch's spelling of the id. An ambiguous result for a
+  number two briefs share carries `shared`: the number as the name spells
+  it, the briefs' files, and the branch's first id where only a later
+  template read the number.
+- A run that turns red here is a refusal under ADR-0004 that corrects a
+  guess, as 0.28.0's refusal of a branch whose ids name two briefs was, and
+  not a new rule, so it does not ship first as a warning (spec-core's
+  ADR-0009). Exit codes keep their meanings.
+
+### Added
+
+- `briefIdsFromBranch(templates, name)`: the ids of every template that
+  gives any, in order, and the types `NamedBranch` and `SharedNumber`.
+
 ### Fixed
 
 - **An all-digit id is compared without reading it as a number.** Ids that
