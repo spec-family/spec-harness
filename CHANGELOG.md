@@ -15,6 +15,10 @@ A branch that two templates read as two briefs is refused, and so are two
 briefs of one number, whatever names them: each held a round's writes
 against a brief chosen by the order of a list.
 
+What spec-guard and spec-brief print is read in one place, at the versions
+this release knows and with every list those versions write: a document of
+another version, or one missing a list, was read as one that says nothing.
+
 ### Changed
 
 - **A branch two templates read as two briefs names neither.** Every
@@ -56,6 +60,32 @@ against a brief chosen by the order of a list.
   guess, as 0.28.0's refusal of a branch whose ids name two briefs was, and
   not a new rule, so it does not ship first as a warning (spec-core's
   ADR-0009). Exit codes keep their meanings.
+- **spec-guard query, spec-brief archive and spec-brief list documents are
+  read only at the versions this release knows, and only with every list
+  their version always writes.** A version written as text is refused. A
+  query is read at `formatVersion` 1 and `schemaVersion` 1 and 2, an
+  archive plan and a list at `schemaVersion` 2 and 3, and an archive plan
+  or a list must say it is one: `tool` `spec-brief`, `command` `archive`
+  or `list`. An archive document without `plan`, or a plan without
+  `blocking` or `warnings`, was read as a plan that refuses nothing, and a
+  list row without `dependsOn`, `affectedFiles`, `protectedFiles` or
+  `waitingOn` as a row that names none; each is now refused. A row whose id
+  spec-brief cannot read names its file and spec-brief's problem, where the
+  refusal said only that it had no id. Every refusal names what printed the
+  document, the field, and the versions this release reads. What a refusal
+  does is unchanged: the context packet's rules are unavailable for a
+  query, and an archive or a list stops the command with exit 2. Sibling
+  output is parsed in one place, the gate in `answers.ts`, and nothing
+  parsed leaves it (ADR-0002, amended).
+- **`parseBriefList` takes the text `spec-brief list --format json`
+  printed, not a parsed document, and refuses `schemaVersion` 1 and rows
+  without their lists.** Anything but a string throws a `TypeError` that
+  says so. `SUPPORTED_SCHEMA_VERSIONS` is `[2, 3]`.
+- **A sibling that printed no JSON is refused with `SiblingOutputError`,
+  where it was `SiblingError`, with the same message.** `siblings.briefs()`
+  still throws `SiblingError` alone.
+- Upgrading: nothing to do with siblings in the supported range. A library
+  caller of `parseBriefList` passes the printed text.
 
 ### Added
 
