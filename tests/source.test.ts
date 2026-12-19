@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { basename, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parse as babelParse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
 
 import { minimumsOf } from '../scripts/minimum-siblings.js';
-import { babel } from '../scripts/mutation-unmeasured.mjs';
 import { pluginDrift, releaseOf } from '../scripts/release.js';
 import { ConfigError, parseConfig, SIBLINGS } from '../src/config.js';
 import { GUARD_HOOK, mcpServer, mergeClaudeSettings, mergeMcp, PROJECT_DIR, PROJECT_DIR_OR_HERE, withSessionStart } from '../src/configure.js';
@@ -137,10 +137,13 @@ function declaredIn(around: readonly AstNode[]): string {
 
 type Parsed = (source: string) => AstNode;
 
-const parser = async (): Promise<Parsed> => {
-  const parse = await babel();
-  return (source) => (parse(source) as { program: AstNode }).program;
-};
+/**
+ * The parser Stryker reads a source with, declared as this suite's own, so
+ * that a Stryker that stops bringing it leaves this test its parser. It
+ * fails closed: a source it cannot read throws, and one read as an empty
+ * program finds no parse, which the lists below, never empty, refuse.
+ */
+const parser = async (): Promise<Parsed> => (source) => babelParse(source, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as AstNode;
 
 /**
  * Each place a source reaches `JSON` for anything but to write it, by the
