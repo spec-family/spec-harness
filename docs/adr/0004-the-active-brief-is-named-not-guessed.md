@@ -445,7 +445,7 @@ read `--brief 012` as live 12 where 012 was archived. This supersedes the
 consequence that templates are still read in order and the first that
 gives an id is read, in [the record of 2026-12-13](../records/2026-12-13-a-branch-names-the-longest-brief.md)
 (Consequences); the record stays as written. With only brief 1 listed,
-`brief-1_y/brief-5` is still brief 1, where 0.27.0 read 5.
+`brief-1+y/brief-5` is still brief 1, where 0.27.0 read 5.
 
 ## Consequences
 

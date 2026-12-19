@@ -305,15 +305,22 @@ describe('describing the active brief', () => {
     );
   });
 
-  it('says of two briefs of one number that they are one number, whatever named it, and what refuses such a corpus', () => {
+  it('says of briefs of one number the number as named and the files that share it, whatever named it, and what refuses such a corpus', () => {
+    const lint = "and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one";
+    // Two files can spell the number alike: the files tell them apart.
+    const files = ['briefs/12_a.md', 'briefs/archive/12_b.md'];
     for (const [source, by] of [['flag', 'the flag'], ['environment', 'the environment'], ['branch', 'the branch'], ['argument', '"brief"']] as const) {
-      expect(describeActive({ kind: 'ambiguous', ids: ['012', '12'], source }, '"brief"').problem, source).toBe(
-        `${by} names briefs 012 and 12, which are one number, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`,
+      expect(describeActive({ kind: 'ambiguous', ids: ['12', '12'], source, shared: { spelled: '012', files } }, '"brief"').problem, source).toBe(
+        `${by} names 012, the number of the briefs spec-brief lists at briefs/12_a.md and briefs/archive/12_b.md, ${lint}`,
       );
     }
-    // Two numbers and one of them twice is more than one brief.
-    expect(describeActive({ kind: 'ambiguous', ids: ['012', '12', '5'], source: 'branch' }).problem).toBe(
-      'the branch names more than one brief spec-brief knows, 012, 12 and 5, and a round works on one',
+    // Where the branch's first template read an id that names none, the line says both.
+    expect(describeActive({ kind: 'ambiguous', ids: ['012', '12'], source: 'branch', shared: { spelled: '012', files: ['a.md', 'b.md', 'c.md'], first: '0' } }).problem).toBe(
+      `the branch names brief 0, and spec-brief knows no such brief; a later template reads 012, the number of the briefs spec-brief lists at a.md, b.md and c.md, ${lint}`,
+    );
+    // Ids that are one number with no shared number named are more than one brief.
+    expect(describeActive({ kind: 'ambiguous', ids: ['012', '12'], source: 'branch' }).problem).toBe(
+      'the branch names more than one brief spec-brief knows, 012 and 12, and a round works on one',
     );
   });
 

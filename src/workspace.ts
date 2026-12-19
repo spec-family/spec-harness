@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
 import { findActive, type ActiveBrief, type ActiveSource } from './briefs.js';
-import { briefIdFromBranch, ciBranch, sameId } from './branch.js';
+import { briefIdFromBranch, ciBranch } from './branch.js';
 import type { HarnessConfig } from './config.js';
 import { holdsGit, isTop, loadConfig, mainWorkTree, reachedBy, realSpelling, repositoryPath } from './fs.js';
 import { commonDirectory, currentBranch, workTree, workTreeRoot, type WorkTree } from './git.js';
@@ -390,13 +390,16 @@ export function namesNoBrief(active: Extract<ActiveBrief, { kind: 'unknown' }>, 
  * reading it as the longer would be a guess (ADR-0004, amended 2026-12-13).
  */
 function namesMoreThanOne(active: Extract<ActiveBrief, { kind: 'ambiguous' }>, argument: string): string {
-  const ids = `${active.ids.slice(0, -1).join(', ')} and ${active.ids.at(-1)!}`;
-  // The ids of one number are two briefs spec-brief lists under it, where
-  // the ids of a branch's briefs are one each.
-  if (active.ids.every((id) => sameId(id, active.ids[0]!))) {
-    return `${namedBy(active.source, argument)} names briefs ${ids}, which are one number, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`;
+  const and = (items: readonly string[]): string => `${items.slice(0, -1).join(', ')} and ${items.at(-1)!}`;
+  const by = namedBy(active.source, argument);
+  // Briefs of one number are named by their files: two can spell it alike,
+  // and the file is what is renumbered.
+  if ('shared' in active) {
+    const { spelled, files, first } = active.shared;
+    const shared = `${spelled}, the number of the briefs spec-brief lists at ${and(files)}, and a round works on one: spec-brief's duplicate-id lint refuses such a corpus; renumber one`;
+    return first === undefined ? `${by} names ${shared}` : `${by} names brief ${first}, and spec-brief knows no such brief; a later template reads ${shared}`;
   }
-  return `${namedBy(active.source, argument)} names more than one brief spec-brief knows, ${ids}, and a round works on one`;
+  return `${by} names more than one brief spec-brief knows, ${and(active.ids)}, and a round works on one`;
 }
 
 /**

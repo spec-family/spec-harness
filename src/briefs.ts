@@ -234,7 +234,10 @@ type GivenSource = Exclude<ActiveSource, 'branch'>;
  * branch whose templates' ids name more than one brief, each id once in
  * `ids` as the branch spells it, or a number two listed briefs share, live or
  * archived, `012` and `12`, the ids as spec-brief lists them, whatever
- * named it.
+ * named it. The second carries `shared`: the name's spelling of the
+ * number, the files of the briefs that share it, and, where the branch's
+ * first template read an id that names no brief and a later one read the
+ * number, that first id, so the line says what each template read.
  *
  * A brief the branch names carries `spelled`, the branch's spelling of its
  * id. `later` is a brief a later template reads where the first template
@@ -254,7 +257,18 @@ export type ActiveBrief =
     }
   | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: GivenSource }
   | { readonly kind: 'archived'; readonly brief: BriefRow; readonly source: 'branch'; readonly spelled: string }
-  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly source: ActiveSource };
+  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly source: ActiveSource }
+  | { readonly kind: 'ambiguous'; readonly ids: readonly string[]; readonly source: ActiveSource; readonly shared: SharedNumber };
+
+/** A number two listed briefs share, as a name read it. */
+export interface SharedNumber {
+  /** The number as the name spells it. */
+  readonly spelled: string;
+  /** The files of the briefs that share it, in spec-brief's order. */
+  readonly files: readonly string[];
+  /** The branch's first template's id, where it names no brief and a later template read the number. */
+  readonly first?: string;
+}
 
 /** The branch findActive reads: the templates `branches` configures, and the branch's name. */
 export interface NamedBranch {
@@ -310,7 +324,7 @@ export function findActive(
     const matches = matching(id);
     const brief = matches[0];
     if (brief === undefined) return { kind: 'unknown', id, source };
-    if (matches.length > 1) return { kind: 'ambiguous', ids: matches.map((each) => each.id), source };
+    if (matches.length > 1) return { kind: 'ambiguous', ids: matches.map((each) => each.id), source, shared: { spelled: id, files: matches.map((each) => each.file) } };
     return brief.phase === 'live' ? { kind: 'found', brief, source } : { kind: 'archived', brief, source };
   };
   if (named.argument !== undefined && named.argument.trim() !== '') return pick(named.argument.trim(), 'argument');
@@ -345,14 +359,21 @@ export function findActive(
     // the branch named before was.
     if (spelled === undefined) return { kind: 'unknown', id: first[0]!, source: 'branch' };
     const matches = matching(spelled);
+    const firstReads = first.some((id) => sameId(id, spelled));
     // A number two briefs share is refused whichever template reads it, as
     // it is by name, so `later` never offers one.
-    if (matches.length > 1) return { kind: 'ambiguous', ids: matches.map((each) => each.id), source: 'branch' };
+    if (matches.length > 1) {
+      const ids = matches.map((each) => each.id);
+      const files = matches.map((each) => each.file);
+      return firstReads
+        ? { kind: 'ambiguous', ids, source: 'branch', shared: { spelled, files } }
+        : { kind: 'ambiguous', ids, source: 'branch', shared: { spelled, files, first: first[0]! } };
+    }
     const brief = matches[0]!;
     // The first template's ids are the name, and one that names no brief is
     // not passed over for a later template's (ADR-0004); the brief that one
     // reads is said, so the branch can be renamed for it.
-    if (!first.some((id) => sameId(id, spelled))) {
+    if (!firstReads) {
       return { kind: 'unknown', id: first[0]!, source: 'branch', later: { id: spelled, archived: brief.phase === 'archived' } };
     }
     return brief.phase === 'live' ? { kind: 'found', brief, source: 'branch', spelled } : { kind: 'archived', brief, source: 'branch', spelled };

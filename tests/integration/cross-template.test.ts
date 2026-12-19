@@ -5,6 +5,7 @@
  * came first (ADR-0004, amended in 0.30.0).
  */
 
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -84,8 +85,14 @@ describe('a branch two templates read as two briefs', () => {
 
 describe('a branch whose first template reads an archived brief and a later one a live brief', () => {
   it('is no closed round: audit --if-round and doctor fail, where 0.29.0 passed both', async () => {
-    const repo = repository({ 'briefs/archive/001_old.md': brief({ title: '001 - Old', status: 'archived' }), 'briefs/002_next.md': brief({ title: '002 - Next' }) });
+    // Brief 1 is live where the branch starts and archived on it, as a round
+    // closes: 0.29.0 read the branch as brief 1's closed round, and both
+    // exited 0.
+    const repo = repository({ 'briefs/001_old.md': brief({ title: '001 - Old' }), 'briefs/002_next.md': brief({ title: '002 - Next' }) });
     repo.git('checkout', '-q', '-b', 'brief-1/brief-2');
+    rmSync(join(repo.root, 'briefs/001_old.md'));
+    repo.write('briefs/archive/001_old.md', brief({ title: '001 - Old', status: 'archived' }));
+    repo.commit('archive brief 1');
     const problem = 'the branch names more than one brief spec-brief knows, 1 and 2, and a round works on one';
     expect(await cli(['audit', '--if-round'], repo.root)).toEqual({ code: 2, stdout: '', stderr: `spec-harness: ${problem}\n` });
     const doctor = await cli(['doctor', '--format', 'json'], repo.root);

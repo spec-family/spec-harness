@@ -196,11 +196,13 @@ describe('the active brief', () => {
     const twin = row({ id: '12', file: 'briefs/archive/12_z.md', phase: 'archived' });
     for (const corpus of [[closed, reopened], [reopened, closed], [live, reopened], [closed, twin]]) {
       const ids = corpus.map((brief) => brief.id);
-      expect(findActive(corpus, { flag: '012' })).toEqual({ kind: 'ambiguous', ids, source: 'flag' });
-      expect(findActive(corpus, { argument: '12' })).toEqual({ kind: 'ambiguous', ids, source: 'argument' });
-      expect(findActive(corpus, { environment: '0012' })).toEqual({ kind: 'ambiguous', ids, source: 'environment' });
-      expect(findActive(corpus, { branch: on('brief/012-x') })).toEqual({ kind: 'ambiguous', ids, source: 'branch' });
-      expect(findActive(corpus, { branch: on('brief-12/brief-012', DEFAULT_CONFIG.branches) })).toEqual({ kind: 'ambiguous', ids, source: 'branch' });
+      const files = corpus.map((brief) => brief.file);
+      const shared = (spelled: string) => ({ kind: 'ambiguous', ids, shared: { spelled, files } });
+      expect(findActive(corpus, { flag: '012' })).toEqual({ ...shared('012'), source: 'flag' });
+      expect(findActive(corpus, { argument: '12' })).toEqual({ ...shared('12'), source: 'argument' });
+      expect(findActive(corpus, { environment: '0012' })).toEqual({ ...shared('0012'), source: 'environment' });
+      expect(findActive(corpus, { branch: on('brief/012-x') })).toEqual({ ...shared('012'), source: 'branch' });
+      expect(findActive(corpus, { branch: on('brief-12/brief-012', DEFAULT_CONFIG.branches) })).toEqual({ ...shared('12'), source: 'branch' });
     }
     // A number one brief holds is that brief, by its phase.
     expect(findActive([closed, other], { flag: '12' })).toEqual({ kind: 'archived', brief: closed, source: 'flag' });
@@ -442,8 +444,14 @@ describe('a branch more than one template reads', () => {
   });
 
   it('never offers a number two briefs share as the later brief: it refuses it', () => {
-    const pair = [row({ id: '012', phase: 'archived' }), row({ id: '12' })];
-    expect(now(pair, DEFAULT_CONFIG.branches, 'brief-0+/brief-012')).toEqual({ kind: 'ambiguous', ids: ['012', '12'], source: 'branch' });
+    const pair = [row({ id: '012', file: 'briefs/archive/012_x.md', phase: 'archived' }), row({ id: '12', file: 'briefs/12_y.md' })];
+    // The first template read 0, which names none, and is said with it.
+    expect(now(pair, DEFAULT_CONFIG.branches, 'brief-0+/brief-012')).toEqual({
+      kind: 'ambiguous',
+      ids: ['012', '12'],
+      source: 'branch',
+      shared: { spelled: '012', files: ['briefs/archive/012_x.md', 'briefs/12_y.md'], first: '0' },
+    });
   });
 
   it('is read from the templates and the name, and from no other shape', () => {
