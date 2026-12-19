@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { briefIdFromBranch, ciBranch, idFromBranch, sameId, templateError } from '../../src/branch.js';
+import { briefIdFromBranch, ciBranch, idFromBranch, idKey, sameId, templateError } from '../../src/branch.js';
 import { findActive } from '../../src/briefs.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 import { parseRecordName } from '../../src/vendor/spec-core/records/index.js';
@@ -422,6 +422,25 @@ describe('id equality', () => {
     expect(sameId('abc', 'ABC')).toBe(false);
     expect(sameId('', '0')).toBe(false);
     expect(sameId('90071992547409930', '90071992547409931')).toBe(false);
+  });
+
+  it('keys an all-digit id by its digits without leading zeros', () => {
+    expect(idKey('012')).toBe('12');
+    expect(idKey('0012')).toBe('12');
+    expect(idKey('000')).toBe('0');
+    expect(idKey('0')).toBe('0');
+    expect(idKey('100')).toBe('100');
+    expect(idKey('1002')).toBe('1002');
+    expect(idKey('012a')).toBe('012a');
+    expect(idKey('a012')).toBe('a012');
+    expect(idKey('0a12')).toBe('0a12');
+    expect(idKey('')).toBe('');
+  });
+
+  it('keys an id of a million digits without reading it as a number', () => {
+    expect(idKey('0'.repeat(1_000_000))).toBe('0');
+    expect(idKey('0'.repeat(1_000_000) + '7')).toBe('7');
+    expect(sameId('0'.repeat(1_000_000) + '12', '12')).toBe(true);
   });
 });
 

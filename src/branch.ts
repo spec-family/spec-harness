@@ -183,10 +183,11 @@ export function briefIdFromBranch(templates: readonly string[], name: string | n
  * branch says `brief/12` of a brief whose file says `012`; the id as written
  * otherwise. Two ids name one brief where these are equal, so briefs can be
  * looked up by it, where comparing each id a branch carries with each brief
- * costs their product.
+ * costs their product. The number is its digits without leading zeros, read
+ * in one pass: a branch name of a million zeros is not parsed as a number.
  */
 export function idKey(id: string): string {
-  return /^\d+$/.test(id) ? BigInt(id).toString() : id;
+  return /^\d+$/.test(id) ? id.replace(/^0+/, '') || '0' : id;
 }
 
 /** Whether two ids name the same brief: equal as written, or equal as numbers when both are all digits. */

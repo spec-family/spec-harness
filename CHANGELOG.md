@@ -9,6 +9,17 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
+## Unreleased
+
+### Fixed
+
+- **An all-digit id is compared without reading it as a number.** Ids that
+  are all digits name one brief when they are equal without their leading
+  zeros (`brief/12` and a brief whose file says `012`). The harness parsed each
+  as a big integer to compare them, which on a branch name of a million zeros
+  took seconds; it now drops the leading zeros, in one pass. Which ids match
+  is unchanged.
+
 ## 0.29.0
 
 A run of spec-guard 0.36.0 or later is read as it is written: an assertion
