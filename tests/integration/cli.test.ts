@@ -1942,7 +1942,8 @@ describe('doctor on the rest of what a ruling and a commit need', () => {
   it('says a spec-brief plugins that is not a list is the file\'s to mend, where init leaves it', async () => {
     const r = repository({ [BRIEF_FILE]: brief(), '.spec-brief.json': JSON.stringify({ plugins: '@spec-family/spec-harness/spec-brief-plugin' }) });
     const doctor = parsed<{ plugin: { state: string; file: string | null; detail: string } }>(await cli(['doctor', '--format', 'json'], r.root));
-    expect(doctor.plugin).toMatchObject({ state: 'not-a-list', file: '.spec-brief.json' });
+    expect(doctor.plugin).toMatchObject({ state: 'refused', file: '.spec-brief.json' });
+    expect(doctor.plugin.detail).toBe('"plugins" is not a list of plugins, the shape spec-brief reads in .spec-brief.json, so spec-brief refuses the file and loads no plugin: mend it, and run init again');
     expect(doctor.plugin.detail).not.toContain('init --write');
   });
 

@@ -59,8 +59,7 @@ import {
   COPILOT_HOOKS,
   COPILOT_HOOKS_FILE,
   mergeSpecBrief,
-  mergeHistory,
-  HISTORY_UNREAD,
+  mergeSpecGraph,
   missingGitHook,
   ON_FAILURE_SINCE,
   ONE_STRING,
@@ -79,6 +78,7 @@ import {
 import { isDirectory, isFile, mainWorkTree, readJsonObject as readJson, writeAtomic } from './fs.js';
 import { hookPath, localBranches, remoteDefault } from './git.js';
 import { claudeCodeWiring, pluginFile } from './round.js';
+import { isRecord, UnreadShape } from './shape.js';
 import { runSibling } from './siblings.js';
 import { answerOf, EXIT_ERROR, EXIT_OK, json, openWorkspace, type CliIO, type Options, type Workspace } from './workspace.js';
 
@@ -112,6 +112,21 @@ function specBriefDetail(plugin: 'add' | 'rename' | null, schema: boolean, base:
   if (schema) parts.push(SCHEMA_MOVED);
   if (base !== null) parts.push(`measure the archive from ${base}, as spec-harness does: without a base, spec-brief's archive warns that the scope went unmeasured and checks no protected file`);
   return parts.join('; ');
+}
+
+/**
+ * What a merge returns, or the UnreadShape it throws where it would change
+ * the kind of a value the person wrote; anything else it throws goes on.
+ * Synchronous, so that a refusal is known in plan, before anything is
+ * written: a callback that returns a promise does not compile.
+ */
+function attempt<T>(run: () => T & (T extends PromiseLike<unknown> ? never : unknown)): T | UnreadShape {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof UnreadShape) return error;
+    throw error;
+  }
 }
 
 /** A path as a person finds it: from the root when it is inside it, POSIX-separated, and as it is otherwise. */
@@ -240,8 +255,8 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         apply: async () => {
           const written = await readJson(created);
           if (written === null || written === 'unreadable') throw new Error('spec-brief init wrote no configuration JSON can read');
-          const merged = mergeSpecBrief(written, base, pluginFile(root));
-          if (merged === 'unread') throw new Error('spec-brief init wrote a "plugins" that is not a list of plugins');
+          const merged = attempt(() => mergeSpecBrief(written, base, pluginFile(root)));
+          if (merged instanceof UnreadShape) throw new Error(`spec-brief init wrote a configuration whose ${merged.message}`);
           if (merged !== null) await writeAtomic(created, stringify(merged));
         },
       });
@@ -265,14 +280,14 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       steps.push({ file: briefConfig, action: 'advise', detail: `cannot be read as JSON; add "plugins": ["${PLUGIN}"]${measure} by hand` });
     } else {
       const isPluginFile = pluginFile(root);
-      const merged = mergeSpecBrief(config, base, isPluginFile);
+      const merged = attempt(() => mergeSpecBrief(config, base, isPluginFile));
       const measured = measuresArchive(config);
-      if (merged === 'unread') {
+      if (merged instanceof UnreadShape) {
         const measure = base === null || measured ? '' : `, and add "archiving": { "base": "${base}" }`;
-        steps.push({ file: briefConfig, action: 'advise', detail: `its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}"${measure} by hand` });
+        steps.push({ file: briefConfig, action: 'advise', detail: `its ${merged.message}; make it one that holds "${PLUGIN}"${measure} by hand` });
       } else if (merged === null) {
         const archiving = config['archiving'];
-        const from = measured ? `, and the archive is measured from ${String((archiving as Json)['base'])}` : '';
+        const from = measured && isRecord(archiving) ? `, and the archive is measured from ${String(archiving['base'])}` : '';
         steps.push({ file: briefConfig, action: 'keep', detail: `spec-harness's plugin is loaded${from}` });
       } else {
         const plugin = loadsEarlierPlugin(config) ? 'rename' : loadsPlugin(config, isPluginFile) ? null : 'add';
@@ -299,9 +314,9 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       if (current === 'unreadable') {
         steps.push({ file, action: 'advise', detail: `cannot be read as JSON; add "historyPatterns": ["${archiveGlob}"] by hand` });
       } else {
-        const merged = mergeHistory(current ?? {}, archiveGlob);
-        if (merged === 'unread') {
-          steps.push({ file, action: 'advise', detail: `its ${HISTORY_UNREAD}; make it one that holds "${archiveGlob}" by hand` });
+        const merged = attempt(() => mergeSpecGraph(current ?? {}, archiveGlob));
+        if (merged instanceof UnreadShape) {
+          steps.push({ file, action: 'advise', detail: `its ${merged.message}; make it one that holds "${archiveGlob}" by hand` });
         } else {
           const detail = describeGraph(archiveGlob, briefs, graphReadsBriefs(current ?? {}, briefs), merged !== null);
           if (merged === null) steps.push({ file, action: 'keep', detail });
@@ -462,9 +477,10 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     const codexFile = join(root, '.codex', 'hooks.json');
     const codex = await readJson(codexFile);
     const tools = Object.keys(workspace.config.writingTools);
-    const merged = codex === 'unreadable' ? 'unread' : mergeCodexHooks(codex ?? {}, tools);
+    const merged = codex === 'unreadable' ? null : attempt(() => mergeCodexHooks(codex ?? {}, tools));
     const by = `add ${JSON.stringify(codexGroup(tools))} under "hooks"."PreToolUse" by hand`;
-    if (merged === 'unread') steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `${codex === 'unreadable' ? 'cannot be read as JSON' : 'its "hooks" is not in the shape Codex reads'}; ${by}` });
+    if (codex === 'unreadable') steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `cannot be read as JSON; ${by}` });
+    else if (merged instanceof UnreadShape) steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `its ${merged.message}; ${by}` });
     else if (merged === null) steps.push({ file: '.codex/hooks.json', action: 'keep', detail: 'Codex runs the guard, hook codex' });
     else {
       steps.push({
@@ -498,9 +514,11 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     if (!isDirectory(join(root, agent.directory))) continue;
     const agentFile = join(root, ...agent.file.split('/'));
     const current = await readJson(agentFile);
-    const merged = current === 'unreadable' ? 'unread' : mergeAgentHooks(current ?? {}, agent);
+    const merged = current === 'unreadable' ? null : attempt(() => mergeAgentHooks(current ?? {}, agent));
     const where = agent.under === null ? `"${agent.event}"` : `"${agent.under}"."${agent.event}"`;
-    if (merged === 'unread') steps.push({ file: agent.file, action: 'advise', detail: `${current === 'unreadable' ? 'cannot be read as JSON' : `it is not in the shape ${agent.name} reads`}; add ${JSON.stringify(agent.item)} under ${where} by hand` });
+    const by = `add ${JSON.stringify(agent.item)} under ${where} by hand`;
+    if (current === 'unreadable') steps.push({ file: agent.file, action: 'advise', detail: `cannot be read as JSON; ${by}` });
+    else if (merged instanceof UnreadShape) steps.push({ file: agent.file, action: 'advise', detail: `its ${merged.message}; ${by}` });
     else if (merged === null) steps.push({ file: agent.file, action: 'keep', detail: `${agent.name} runs the guard, hook ${agent.agent}` });
     else {
       steps.push({

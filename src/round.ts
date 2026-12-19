@@ -48,8 +48,9 @@ import {
   reportsTurns,
   SPEC_BRIEF_CONFIGS,
   startsSessions,
+  serverEntry,
+  specBriefRefusal,
   unguardedTools,
-  unlistedPlugins,
   wiringState,
   COPILOT_HOOKS_FILE,
   type BaseSource,
@@ -562,9 +563,10 @@ export async function specBriefPlugin(root: string): Promise<PluginState> {
   // The file was found a moment ago, so null is one removed in between, and
   // reads as the unreadable one it has become.
   if (config === null || config === 'unreadable') return { kind: 'unreadable', file };
-  // One whose plugins spec-brief refuses loads none, and init will not
-  // rewrite it, so doctor sends the person to the file and not to init.
-  if (unlistedPlugins(config)) return { kind: 'not-a-list', file };
+  // One spec-brief refuses loads no plugin, whatever it names, so doctor
+  // sends the person to the value it refuses and never says it loaded.
+  const refused = specBriefRefusal(config);
+  if (refused !== null) return { kind: 'refused', file, ...refused };
   // One that names the plugin by its name now loads it, whatever else it
   // names; one that names it by an earlier release's name alone is said so.
   return { kind: loadsPlugin(config, pluginFile(root)) ? 'loaded' : loadsEarlierPlugin(config) ? 'earlier' : 'not-loaded', file };
@@ -726,7 +728,9 @@ export async function claudeCodeWiring(
   // A plugin that is not on this machine, or on a runner where no session
   // runs, starts nothing: what it would run is read only where it may.
   const scripts = places === null || presence === null || presence.state === 'absent' || presence.state === 'unchecked' ? null : await pluginScripts(versions, places);
-  const server = registersServer(await readJsonObject(join(root, '.mcp.json')));
+  const mcp = await readJsonObject(join(root, '.mcp.json'));
+  const server = registersServer(mcp);
+  const entry = serverEntry(mcp);
   // A line under SessionStart is the hook's by the hook's own reading of it, as any line is.
   // A root on it that is no directory is a line of the hook that is off, and
   // one all the same, so the mutant of the test for a directory is
@@ -746,7 +750,7 @@ export async function claudeCodeWiring(
     // one's way: it is said, and the file is not counted for it.
     const hooks = sources.map(({ file }) => file).filter((file) => lines.some((line) => line.file === file && (isStarted(line.before) || isStarted(line.after))));
     // In the order a document has them, which a script may compare by the byte.
-    return { plugin, presence, pluginVersions: versions.map((version) => basename(version)), pluginScripts: scripts, hooksOff: hooksDisabled(sources), hooks, lines, server, sessionStart, turnEnd, release, unloaded, unguarded };
+    return { plugin, presence, pluginVersions: versions.map((version) => basename(version)), pluginScripts: scripts, hooksOff: hooksDisabled(sources), hooks, lines, server, serverEntry: entry, sessionStart, turnEnd, release, unloaded, unguarded };
   };
   const untold = under(null);
   const asked = reported ? wiringState(untold) !== 'none' : JSON.stringify(untold.lines) !== JSON.stringify(reportHooks(sources, root, (words) => read.get(JSON.stringify(words))!, pattern, undefined, undefined, undefined, copilotHere));

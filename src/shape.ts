@@ -110,7 +110,8 @@ export class JsonFile {
   }
 }
 
-function isRecord(value: unknown): value is Json {
+/** A JSON object: not a list, and not `null`. */
+export function isRecord(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -136,8 +137,13 @@ function rendered(path: Path): string {
   return path.map((step, index) => (typeof step === 'number' ? `[${step}]` : `${index === 0 ? '' : '.'}${JSON.stringify(step)}`)).join('');
 }
 
+/** What is said of a value the file's reader refuses: `"plugins"[0] is not a plugin entry …, the shape spec-brief reads`. */
+export function describeMiss(file: JsonFile, { path, noun }: Miss): string {
+  return `${rendered(path)} is not ${noun}, the shape ${file.reader} reads`;
+}
+
 function unread(file: JsonFile, path: Path, noun: string): UnreadShape {
-  return new UnreadShape(path, `${rendered(path)} is not ${noun}, the shape ${file.reader} reads`);
+  return new UnreadShape(path, describeMiss(file, { path, noun }));
 }
 
 function allows(file: JsonFile, change: Allowance['change'], path: Path): boolean {

@@ -86,7 +86,7 @@ describe('init', () => {
     expect(advised.stdout).toContain('advise  .github/hooks/spec-harness.json\n        holds what init did not write');
     // Codex's file in a shape it does not read is left to the person; one it reads gains the guard's group.
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), '{"hooks":[]}\n');
-    expect((await cli(['init'], repo.root)).stdout).toContain(`advise  .codex/hooks.json\n        its "hooks" is not in the shape Codex reads; add ${JSON.stringify(CODEX_GROUP)} under "hooks"."PreToolUse" by hand\n`);
+    expect((await cli(['init'], repo.root)).stdout).toContain(`advise  .codex/hooks.json\n        its "hooks" is not an object, the shape Codex reads; add ${JSON.stringify(CODEX_GROUP)} under "hooks"."PreToolUse" by hand\n`);
     const stop = { hooks: [{ type: 'command', command: 'notify.sh' }] };
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), `${JSON.stringify({ hooks: { Stop: [stop] } })}\n`);
     expect((await cli(['init', '--write'], repo.root)).stdout).toContain('update  .codex/hooks.json\n');
@@ -130,7 +130,7 @@ describe('init', () => {
     writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{ not json');
     const advised = await cli(['init'], repo.root);
     expect(advised.stdout).toContain(`advise  .devin/hooks.v1.json\n        cannot be read as JSON; add ${JSON.stringify(devin!.item)} under "PreToolUse" by hand\n`);
-    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
+    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        its "hooks" is not an object, the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
     // One under a key, read as JSON or not, is said as one that cannot be read, and left as it is.
     expect(advised.stdout).toContain(`advise  .gemini/settings.json\n        cannot be read as JSON; add ${JSON.stringify(gemini!.item)} under "hooks"."BeforeTool" by hand\n`);
     expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
@@ -647,7 +647,7 @@ describe('init', () => {
       const written = `${JSON.stringify({ plugins: 'x' })}\n`;
       const repo = writing(written);
       const result = await cli(['init', '--write'], repo.root);
-      expect(result).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote a "plugins" that is not a list of plugins\n' });
+      expect(result).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote a configuration whose "plugins" is not a list of plugins, the shape spec-brief reads\n' });
       expect(repo.read('.spec-brief.json')).toBe(written);
     });
 
