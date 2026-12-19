@@ -49,6 +49,8 @@ describe('premises on the command line', () => {
     // Lines 23 and 24 are under the premise heading of both briefs.
     const body = ['## The Defect, Measured', '', 'first', 'second', ''].join('\n');
     const report = {
+      tool: 'spec-guard',
+      command: 'check',
       schemaVersion: 1,
       results: [
         { ok: false, description: 'd', message: 'placed in brief 001', spec: { file: 'briefs\\001_rotate-tokens.md', line: 23 } },
@@ -79,7 +81,7 @@ describe('premises on the command line', () => {
 
   it('cannot be trusted when spec-guard prints a document of another shape, and says which field', async () => {
     const fake = temp();
-    write(fake, 'guard.js', 'process.stdout.write(JSON.stringify({ schemaVersion: 1, results: [], errors: { message: "m" } }));\n');
+    write(fake, 'guard.js', 'process.stdout.write(JSON.stringify({ tool: "spec-guard", command: "check", schemaVersion: 1, results: [], errors: { message: "m" } }));\n');
     const repo = repository({ [BRIEF_FILE]: brief() }, { tools: { 'spec-brief': ['node', SPEC_BRIEF], 'spec-guard': ['node', join(fake, 'guard.js')] } });
     expect(await cli(['premises'], repo.root)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: spec-guard printed errors that is not a list\n' });
   });

@@ -930,7 +930,15 @@ async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base)
   // an absent one stopped it there; the check is for the type.
   if ('absent' in answer) return { unavailable: answer.absent };
   if (answer.code === 2) return { unavailable: 'spec-brief could not plan the archive' };
-  return answer.read();
+  const plan = answer.read();
+  // spec-brief exits 1 exactly where a reason blocks the archive (cli.ts,
+  // 0.2.0 to 0.17.0): an exit that says otherwise is a run that cannot be
+  // trusted, not a plan to read either way.
+  const exits = plan.blocking.length > 0 ? 1 : 0;
+  if (answer.code !== exits) {
+    throw new SiblingOutputError(`spec-brief archive exited ${answer.code} with ${plan.blocking.length} reason(s) blocking the archive, where spec-brief exits ${exits}`);
+  }
+  return plan;
 }
 
 /** The brief's assertions as spec-guard ran them, and those it could not read, which are no results: the gate finds them by the run's version. */

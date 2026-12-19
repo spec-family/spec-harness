@@ -156,10 +156,12 @@ interface Kind<K extends ForeignKind> {
   /** The document, as a refusal of one without a version names it. */
   readonly noun: string;
   /**
-   * The `command` every release read writes, beside `tool`; `null` where
-   * one read does not: spec-guard writes them only from 0.35.0.
+   * The `command` written beside `tool` in every document that writes
+   * `schemaVersion`: spec-guard writes both wherever it writes that field,
+   * from 0.35.0 (`envelope`, cli.ts), and neither beside `formatVersion`
+   * alone; spec-brief writes them in every version read.
    */
-  readonly command: string | null;
+  readonly command: string;
   /**
    * Each field a version is written in, oldest first, with the versions of
    * it read, each by its own reading. A document is read by the newest field
@@ -176,7 +178,7 @@ const KINDS: { readonly [K in ForeignKind]: Kind<K> } = {
     sibling: 'spec-guard',
     printer: 'spec-guard',
     noun: 'a run',
-    command: null,
+    command: 'check',
     versions: new Map([
       ['formatVersion', new Map([[1, guardRun(versionOneErrors)]])],
       [
@@ -192,7 +194,7 @@ const KINDS: { readonly [K in ForeignKind]: Kind<K> } = {
     sibling: 'spec-guard',
     printer: 'spec-guard query',
     noun: 'an answer',
-    command: null,
+    command: 'query',
     versions: new Map([
       ['formatVersion', new Map([[1, guardQuery]])],
       [
@@ -265,15 +267,19 @@ function checked<K extends ForeignKind>(kind: K, document: unknown): Foreign[K] 
   const { sibling, printer, noun, command, versions } = KINDS[kind];
   const read = reader(printer);
   const top = read.object(document, 'a document');
-  if (command !== null) {
-    identity(printer, sibling, top, 'tool', sibling);
-    identity(printer, sibling, top, 'command', command);
-  }
   const labels = foreignVersions(kind);
   const reads = `this spec-harness reads ${labels.slice(0, -1).join(', ')} and ${labels.at(-1)!}: upgrade spec-harness, or pin ${sibling} to a release this one reads`;
   const fields = [...versions.keys()];
   const field = fields.findLast((name) => top[name] !== undefined);
   if (field === undefined) throw new SiblingOutputError(`${printer} printed ${noun} without ${fields.toReversed().join(' or ')}; ${reads}`);
+  // Who printed it is checked wherever every release writes it, before the
+  // version: a document of another tool, or of another command, is said to
+  // be one, not one of a version unknown. Unchecked, a check with no
+  // assertions would read as a query with no rules.
+  if (field === 'schemaVersion') {
+    identity(printer, sibling, top, 'tool', sibling);
+    identity(printer, sibling, top, 'command', command);
+  }
   const version = top[field];
   // The type is checked before the version is looked up, and said apart:
   // a version written as text is no version, whatever number it spells.
@@ -422,11 +428,11 @@ const SEVERITIES: readonly string[] = ['error', 'warning', 'note'];
 
 /**
  * What an archive would refuse and warn about. spec-brief writes the plan,
- * and both of its lists, in every version read, so a document without one
- * is of another shape, never a plan that refuses nothing. spec-brief gives a
- * reason without a hint where it has no next step, and the reason is
- * carried as it gave it: a field it left out is undefined, which JSON leaves
- * out too.
+ * both of its lists and whether it refuses, in every version read, so a
+ * document without one is of another shape, never a plan that refuses
+ * nothing. spec-brief gives a reason without a hint where it has no next
+ * step, and the reason is carried as it gave it: a field it left out is
+ * undefined, which JSON leaves out too.
  */
 function archivePlan(read: Reader, top: Json): Foreign['brief archive'] {
   const plan = read.requiredObject(top['plan'], 'plan');
@@ -451,7 +457,15 @@ function archivePlan(read: Reader, top: Json): Foreign['brief archive'] {
       };
       return carried as ArchiveReason;
     });
-  return { blocking: reasons('blocking'), warnings: reasons('warnings') };
+  const blocking = reasons('blocking');
+  const warnings = reasons('warnings');
+  // spec-brief refuses exactly where a reason blocks the archive
+  // (`refused: plan.blocking.length > 0`, report.ts, 0.2.0 to 0.17.0). A
+  // plan that says otherwise contradicts itself, and read by its list alone,
+  // one spec-brief refused would read as one it allows.
+  const refused = blocking.length > 0;
+  if (read.flag(plan['refused'], 'plan.refused') !== refused) read.refuse('plan.refused', `${refused}, with ${blocking.length} reason(s) in plan.blocking`);
+  return { blocking, warnings };
 }
 
 /** The briefs spec-brief lists, and what its answer was read from. */

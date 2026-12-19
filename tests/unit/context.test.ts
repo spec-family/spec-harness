@@ -24,7 +24,7 @@ function input(overrides: Partial<ContextInput> = {}): ContextInput {
 
 /** spec-guard's answer to a query, as it printed it, of the version the gate reads last. */
 function query(code: number, document: Record<string, unknown>, stderr = '') {
-  return readForeign('guard query', { code, stdout: JSON.stringify({ schemaVersion: 2, ...document }), stderr });
+  return readForeign('guard query', { code, stdout: JSON.stringify({ tool: 'spec-guard', command: 'query', schemaVersion: 2, ...document }), stderr });
 }
 
 function doc(path: string, text: string | null, title: string | null = null, status: string | null = null, unclosedFrontMatter = false): CitedDocument {
@@ -459,7 +459,7 @@ describe('the rules in force', () => {
 
   it('reads the document before the exit code, so that one of a version not read is never told by the code', () => {
     // Read by its exit code alone, this said that no spec file matched.
-    const later = readForeign('guard query', { code: 2, stdout: '{"schemaVersion":3,"specFiles":[]}', stderr: '' });
+    const later = readForeign('guard query', { code: 2, stdout: '{"tool":"spec-guard","command":"query","schemaVersion":3,"specFiles":[]}', stderr: '' });
     expect(() => readRules(later)).toThrow(new SiblingOutputError('spec-guard query printed schemaVersion 3; this spec-harness reads formatVersion 1, schemaVersion 1 and schemaVersion 2: upgrade spec-harness, or pin spec-guard to a release this one reads'));
     expect(() => readRules(query(-1, { specFiles: 'none', results: [] }, 'killed'))).toThrow('spec-guard query printed specFiles that is not a list');
     expect(() => readRules(query(2, { specFiles: [] }))).toThrow('spec-guard query printed a document without results');

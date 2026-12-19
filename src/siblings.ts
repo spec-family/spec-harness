@@ -228,8 +228,11 @@ export interface Siblings {
   ask<K extends ForeignKind>(kind: K, args: readonly string[]): Promise<ForeignAnswer<K> | { readonly absent: string }>;
 }
 
-/** The sibling that prints each kind of document. */
-const SIBLING_OF = {
+/**
+ * The sibling that prints each kind of document. Exported for the test that
+ * holds it to the one the gate names in its refusals (answers.ts, KINDS).
+ */
+export const SIBLING_OF = {
   'guard run': 'spec-guard',
   'guard query': 'spec-guard',
   'brief archive': 'spec-brief',
