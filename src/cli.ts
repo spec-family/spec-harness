@@ -819,7 +819,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // What doctor alone runs of them, loaded before anything is asked: the
   // five things below are asked at once, and none waits on a module.
   const [configure, round, setup, signing] = await Promise.all([import('./configure.js'), import('./round.js'), import('./setup.js'), import('./signers.js')]);
-  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, describeUnguarded, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
+  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeServerEntry, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, describeUnguarded, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
   const { closedRound, describeClosedRound, diagnoseBrief, specBriefPlugin } = round;
   const { gitHook } = setup;
   const { notFido2, readAllowedSigners } = signing;
@@ -923,7 +923,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // installed here is a note. The package is this work tree's own.
   const unstartable = describePluginScripts(wiring);
   const ahead = describePluginAhead(wiring.pluginVersions, harnessRelease(workspace.root));
-  const wiringNotes = [describePresence(wiring), wiring.hooksOff === null ? null : describeHooksOff(wiring.hooksOff, switchedOff), installs, unstartable, ahead].filter((note): note is string => note !== null);
+  const wiringNotes = [describePresence(wiring), describeServerEntry(wiring), wiring.hooksOff === null ? null : describeHooksOff(wiring.hooksOff, switchedOff), installs, unstartable, ahead].filter((note): note is string => note !== null);
   // Cursor's, Gemini CLI's and Devin's directories, where the repository
   // keeps one: whether its hooks file runs the guard, said as a note where
   // it does not, failing nothing, as of the Claude line (ADR-0012, amended
@@ -965,6 +965,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         plugin: { state: plugin.kind, file: 'file' in plugin ? plugin.file : null, detail: describePlugin(plugin) },
         claudeCode: {
           state: claude,
+          guarded: configure.guarded(wiring),
           ...wiring,
           detail: describeClaudeCode(wiring),
           notes: wiringNotes,

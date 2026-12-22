@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { GUARD_HOOK, mcpServer, PLUGIN, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
-import { cleanup, cli, repository, type Repository } from './helpers.js';
+import { cleanup, cli, parsed, repository, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -146,5 +146,52 @@ describe('init where a value of the person stands where it would write one of an
     const plan = (await cli(['init'], both.root)).stdout;
     expect(plan).toContain(`advise  .spec-brief.json\n        its "archiving" is not an object, the shape spec-brief reads; make it one that holds "${PLUGIN}", and add "archiving": { "base": "main" } by hand\n`);
     expect(plan).toContain('advise  .spec-brief.json\n        its "briefs" is not a non-empty string, the shape spec-brief reads, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n');
+  });
+});
+
+interface Doctor {
+  claudeCode: { state: string; guarded: boolean; server: boolean; serverEntry: string | null; detail: string; notes: string[] };
+}
+
+async function doctor(repo: Repository): Promise<{ code: number } & Doctor['claudeCode']> {
+  const result = await cli(['doctor', '--format', 'json'], repo.root);
+  return { code: result.code, ...parsed<Doctor>(result).claudeCode };
+}
+
+describe('doctor after init refused the Claude Code settings', () => {
+  const NO_GUARD =
+    "the server in .mcp.json, and neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: run spec-harness init --write, which names any key of .claude/settings.json it cannot read";
+
+  it('says that Claude Code guards no write, and exits 0, as for a project that chose no guard (ADR-0012)', async () => {
+    for (const settings of [{ hooks: { PreToolUse: 'x' } }, { hooks: null }]) {
+      const repo = repository({ '.claude/settings.json': JSON.stringify(settings) });
+      expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+      expect(await doctor(repo), JSON.stringify(settings)).toMatchObject({ code: 0, state: 'init', guarded: false, server: true, serverEntry: 'registered', detail: NO_GUARD });
+    }
+  });
+
+  it('reads a guard init wrote as guarding', async () => {
+    const repo = repository();
+    expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
+    expect(await doctor(repo)).toMatchObject({ state: 'init', guarded: true, serverEntry: 'registered' });
+  });
+});
+
+describe('doctor on a server entry Claude Code cannot read', () => {
+  const UNREAD =
+    'note: "mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it: make it one, and run spec-harness init --write';
+
+  it('keeps "server" as it was, and notes the entry', async () => {
+    const entry = await doctor(repository({ '.mcp.json': JSON.stringify({ mcpServers: { 'spec-harness': 'x' } }) }));
+    expect(entry).toMatchObject({ server: true, serverEntry: 'unread' });
+    expect(entry.notes).toContain(UNREAD);
+    const servers = await doctor(repository({ '.mcp.json': JSON.stringify({ mcpServers: [] }) }));
+    expect(servers).toMatchObject({ server: false, serverEntry: 'unread' });
+    expect(servers.notes).toContain(UNREAD);
+    const none = await doctor(repository({ '.mcp.json': JSON.stringify({ mcpServers: {} }) }));
+    expect(none).toMatchObject({ server: false, serverEntry: null });
+    expect(none.notes).not.toContain(UNREAD);
+    const text = await cli(['doctor'], repository({ '.mcp.json': JSON.stringify({ mcpServers: { 'spec-harness': 3 } }) }).root);
+    expect(text.stdout).toContain(`        ${UNREAD}\n`);
   });
 });

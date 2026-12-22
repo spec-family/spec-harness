@@ -1692,12 +1692,12 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       // Beside init's hooks those guard, and the plugin is a note under them that fails nothing.
       repo.write('.claude/settings.json', JSON.stringify({ ...ON, ...under(hook([])) }));
       const beside = await wiring(repo, env);
-      expect(beside).toMatchObject({ code: 0, state: 'init', presence: { state: 'absent', detail: why }, detail: "init's entries: the guard hooks in .claude/settings.json" });
+      expect(beside).toMatchObject({ code: 0, state: 'init', guarded: true, presence: { state: 'absent', detail: why }, detail: "init's entries: the guard hooks in .claude/settings.json" });
       expect(beside.notes).toEqual([`${gone}. With the plugin installed as well, every write is guarded twice: turn the plugin off for this project with claude plugin disable ${ID} --scope local`]);
       // The server alone guards nothing: the plugin that is not there is the problem still.
       repo.write('.claude/settings.json', JSON.stringify(ON));
       repo.write('.mcp.json', JSON.stringify(mergeMcp({})));
-      expect(await wiring(repo, env)).toMatchObject({ code: 1, state: 'init', hooks: [], notes: [expect.stringContaining(', and Claude Code guards no write. To have the guard, ')] });
+      expect(await wiring(repo, env)).toMatchObject({ code: 1, state: 'init', guarded: false, hooks: [], notes: [expect.stringContaining(', and Claude Code guards no write. To have the guard, ')] });
     });
 
     it('cannot tell where what Claude Code keeps on disk does not say, which fails --strict alone', async () => {
