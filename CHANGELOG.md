@@ -107,6 +107,22 @@ premise checked, where nothing it states was.
   `UnrecordedAssertions` are exported. `premises --format json` gains
   `notRun` and `unrecorded`, and `unreadable` keeps its meaning.
   Upgrading: a library caller that builds a `Measured` sets both counts.
+- **`mergeMcp` and `mergeClaudeSettings` throw a `TypeError` where they
+  replaced a value of another kind**, such as `"hooks": []`, as
+  `mergeSpecGraph` does for a `historyPatterns` that is not a list of
+  path patterns, each a string, where it returned the list replaced or
+  filtered. The message names the key and the shape its reader reads:
+  `"hooks" is not an object, the shape Claude Code reads`. Upgrading: a
+  caller of `mergeMcp`, `mergeClaudeSettings` or `mergeSpecGraph`
+  catches `TypeError` and leaves the file as it is.
+- **`init` fills no `null` at `hooks` or `mcpServers`.** 0.29.0 wrote
+  `{}` over a `null` at `hooks` in `.claude/settings.json` and in
+  Codex's, Cursor's and Gemini CLI's hooks files, and at `mcpServers` in
+  `.mcp.json`, and its entries into that. A `null` is a value of the
+  person's, and `init` now leaves the file as it is and says so
+  (`advise`), as for any value of another kind; in `.claude/settings.json`
+  that is no guard hook installed. Upgrading: take out a `null` at `hooks`
+  or `mcpServers`, or make it `{}`, and run `init` again.
 
 ### Added
 
@@ -134,6 +150,14 @@ premise checked, where nothing it states was.
   spec-guard 0.30 to 0.35 and `@assert` comments in briefs, upgrade
   spec-guard to 0.36.0 or later, which reports the first comment never
   closed.
+- **`doctor --format json` has `claudeCode.serverEntry` and
+  `claudeCode.guarded`.** `serverEntry` is how Claude Code reads the
+  server's entry in `.mcp.json`: `registered`, `unread` where
+  `mcpServers` or its `spec-harness` entry is not an object, which Claude
+  Code starts no server from, or `null` where there is none;
+  `claudeCode.server` keeps its value. `guarded` is whether a settings
+  file holds the guard hooks, or the plugin is on and not read as absent,
+  and is `false` where `doctor` says that Claude Code guards no write.
 
 ### Fixed
 
@@ -145,24 +169,33 @@ premise checked, where nothing it states was.
   drops the leading zeros, in time linear in the name, and keys a named id
   once rather than once for each listed brief. Which ids match is
   unchanged.
-- **`init` rewrites no list it cannot read.** Where spec-brief's
-  `plugins` was not a list, `init --write` replaced it with
-  `["@spec-family/spec-harness/spec-brief-plugin"]`; where spec-graph's
-  `historyPatterns` was not a list it was replaced, and a list's entries
-  that were not strings were dropped. Each sibling refuses such a
-  configuration whole, so what was written was lost without a word. `init`
-  now leaves the file as it is and says what to make the key, a list of
-  plugins or a list of path patterns, each a string (`advise`), as it does
-  for a Codex or agent hooks file in a shape it cannot read; it still exits
-  0, and writes the other files. Where `spec-brief init` itself writes such
-  a `plugins`, `init --write` stops with exit 2. `doctor` says such a
-  `plugins` as `not-a-list`, the file's to mend, where it said
-  `not-loaded` and named `init --write`. Upgrading: make the key a list,
-  and run `init` again. `mergeSpecGraph` throws a `TypeError` for such a
-  configuration, `"historyPatterns" is not a list of path patterns, each
-  a string, the shape spec-graph reads`, where it returned the list
-  replaced or filtered; a script that reads `doctor --format json` meets
-  `plugin.state` `not-a-list`.
+- **`init` replaces no value it cannot read.** Where a key `init`
+  writes into held a value of another kind, `init --write` wrote over it,
+  and what was there was lost without a word: spec-brief's `plugins` that
+  was not a list became `["@spec-family/spec-harness/spec-brief-plugin"]`;
+  spec-graph's `historyPatterns` that was not a list was replaced, and a
+  list's entries that were not strings were dropped; `"hooks": []` in
+  `.claude/settings.json`, or a `PreToolUse` there that was not a list,
+  gave way to the guard's entries, and so did such a value in `.mcp.json`
+  and in Codex's, Cursor's, Gemini CLI's and Devin's hooks files. `init`
+  now leaves each such file as it is, byte for byte, and says which key and
+  what to make it (`advise`); for `.claude/settings.json` the advice says
+  that it installs no guard hook there, so Claude Code checks no write
+  until it is mended. It still exits 0, and writes the other files, each
+  checked before it writes the first. Where `spec-brief init` itself
+  writes such a value, `init --write` stops with exit 2. A `plugins`
+  with an entry spec-brief refuses, such as `null`, is left as it is too,
+  and a `briefs` or `archive` that is not a non-empty string is said:
+  spec-brief refuses the file for each, and `init` writes no spec-graph
+  pattern for an archive it cannot place. `doctor` says a file spec-brief
+  refuses as `refused`, with the key, where it said `not-loaded` and named
+  `init --write`, or `loaded`; a script that reads `doctor --format json`
+  meets `plugin.state` `refused`. And `doctor` says that Claude Code
+  guards no write where the plugin is off and no settings file holds the
+  guard hooks, even with the server in `.mcp.json`, where it named
+  `init`'s entries and said nothing of the guard; it still exits 0, as for
+  a project that chose no guard. Upgrading: make the key what the advice
+  says, and run `init` again.
 
 ## 0.29.0
 
