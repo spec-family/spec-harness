@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { GUARD_HOOK, mcpServer, PLUGIN, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
-import { cleanup, cli, parsed, repository, siblings, type Repository } from './helpers.js';
+import { GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
+import { cleanup, cli, installHarness, installPlugin, parsed, repository, siblings, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -27,7 +27,7 @@ function guards(repo: Repository): unknown[] {
 
 /** What init says of a link of the settings chain it leaves out, after the message of the value that stops it. */
 function declined(message: string, adds: string): string {
-  return `advise  .claude/settings.json\n        its ${message}, so init adds ${adds}; the guard hooks are installed: make it one, and run init again\n`;
+  return `advise  .claude/settings.json\n        its ${message}, so init adds ${adds}; the guard hooks work without it: make it one, and run init again\n`;
 }
 
 describe('init where a value of the person stands where it would write one of another kind', () => {
@@ -150,14 +150,96 @@ describe('init where a value of the person stands where it would write one of an
     const repo = repository({ '.spec-brief.json': text });
     const result = await cli(['init', '--write'], repo.root);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain(`advise  .spec-brief.json\n        its "archiving"."base" is not a string, the shape spec-brief reads; make it one that holds "${PLUGIN}", and add "archiving": { "base": "main" } by hand\n`);
+    expect(result.stdout).toContain(`advise  .spec-brief.json\n        its "archiving"."base" is not a string, the shape spec-brief reads; make it one, as in "archiving": { "base": "main" }, and run init again\n`);
     expect(result.stdout).not.toContain('so spec-brief refuses the file');
     expect(repo.read('.spec-brief.json')).toBe(text);
     // Refused at another path than the merge's: both are said.
     const both = repository({ '.spec-brief.json': JSON.stringify({ briefs: 3, archiving: 5 }) });
     const plan = (await cli(['init'], both.root)).stdout;
-    expect(plan).toContain(`advise  .spec-brief.json\n        its "archiving" is not an object, the shape spec-brief reads; make it one that holds "${PLUGIN}", and add "archiving": { "base": "main" } by hand\n`);
+    expect(plan).toContain(`advise  .spec-brief.json\n        its "archiving" is not an object, the shape spec-brief reads; make it one, as in "archiving": { "base": "main" }, and run init again\n`);
     expect(plan).toContain('advise  .spec-brief.json\n        its "briefs" is not a non-empty string, the shape spec-brief reads, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n');
+  });
+});
+
+describe('init on a refused value of spec-brief and spec-graph, by what would mend it', () => {
+  /** What init says of `file` in a repository of one, its bytes kept, as a base is there to measure the archive from or not. */
+  async function advised(make: (files: Readonly<Record<string, string>>) => Repository, file: string, text: string): Promise<string> {
+    const repo = make({ [file]: text });
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(repo.read(file)).toBe(text);
+    return result.stdout;
+  }
+
+  it('names the plugin only where "plugins" itself is the value refused', async () => {
+    const says = `advise  .spec-brief.json\n        its "plugins" is not a list of plugins, the shape spec-brief reads; make it one that holds "${PLUGIN}"`;
+    expect(await advised(repository, '.spec-brief.json', '{"plugins":3}')).toContain(`${says}, and add "archiving": { "base": "main" } by hand\n`);
+    expect(await advised(repository, '.spec-brief.json', '{"plugins":3,"archiving":{"base":"dev"}}')).toContain(`${says} by hand\n`);
+    expect(await advised(unbased, '.spec-brief.json', '{"plugins":3}')).toContain(`${says} by hand\n`);
+    expect(await advised(repository, '.spec-brief.json', '{"plugins":[3]}')).toContain('its "plugins"[0] is not a plugin entry (a module name, or an object of a "module" name and its "options" alone), the shape spec-brief reads; make it one, and run init again\n');
+  });
+
+  it('refuses a number JSON would write as null, wherever it stands', async () => {
+    expect(await advised(unbased, '.spec-brief.json', '{"archiving":1e999}')).toContain('advise  .spec-brief.json\n        its "archiving" is not a finite number, the shape spec-brief reads; make it one, and run init again\n');
+    const graphed = (files: Readonly<Record<string, string>>): Repository => repository(files, { tools: { ...siblings(), 'spec-graph': ['node', 'graph.js'] } });
+    expect(await advised(graphed, '.spec-graph.json', '{"x":[-1e999]}')).toContain('advise  .spec-graph.json\n        its "x"[0] is not a finite number, the shape spec-graph reads; make it one, and run init again\n');
+    expect(await advised(graphed, '.spec-graph.json', '{"historyPatterns":3}')).toMatch(/advise {2}\.spec-graph\.json\n {8}its "historyPatterns" is not .*, the shape spec-graph reads; make it one that holds "[^"]+" by hand\n/);
+    expect(await advised(repository, '.claude/settings.json', '{"x":1e999}')).toContain('its "x" is not a finite number, the shape Claude Code reads, so init installs no guard hook in this file and Claude Code checks no write until it is mended: make it one, and run init again\n');
+    expect(await advised(repository, '.mcp.json', '{"x":1e999}')).toContain('advise  .mcp.json\n        its "x" is not a finite number, the shape Claude Code reads');
+    // The harness reads no "$schema", so a base may be missing beside one.
+    const harness = '{"$schema":1e999}';
+    const repo = repository({ '.spec-harness.json': harness }, null);
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('advise  .spec-harness.json\n        its "$schema" is not a finite number, the shape spec-harness reads, so init adds no "base": "main": make it one, and run init again\n');
+    expect(repo.read('.spec-harness.json')).toBe(harness);
+  });
+
+  it('names a "$schema" spec-brief refuses, as doctor does', async () => {
+    const repo = repository({ '.spec-brief.json': JSON.stringify({ $schema: 3, plugins: [PLUGIN] }) });
+    const says = '"$schema" is not a string, the shape spec-brief reads';
+    expect((await cli(['init'], repo.root)).stdout).toContain(`advise  .spec-brief.json\n        its ${says}, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n`);
+    expect(parsed<{ plugin: { state: string; detail: string } }>(await cli(['doctor', '--format', 'json'], repo.root)).plugin).toMatchObject({ state: 'refused', detail: `${says} in .spec-brief.json, so spec-brief refuses the file and loads no plugin: mend it, and run init again` });
+  });
+});
+
+describe('init on a .spec-harness.json that starts with a byte order mark', () => {
+  const MARK = String.fromCharCode(0xfeff);
+
+  it.for([['init'], ['init', '--write']])('keeps the base the file names, and its bytes (%j)', async (args) => {
+    const text = `${MARK}{"base":"develop","turnReport":true}`;
+    const repo = repository({ '.spec-harness.json': text }, null);
+    const result = await cli(args, repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('keep    .spec-harness.json\n        rounds are measured from develop\n');
+    expect(repo.read('.spec-harness.json')).toBe(text);
+  });
+
+  it.for([['init'], ['init', '--write']])('advises the base where the file names none, and keeps its bytes (%j)', async (args) => {
+    const text = `${MARK}{"branches":["x/{id}"]}`;
+    const repo = repository({ '.spec-harness.json': text }, null);
+    const result = await cli(args, repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/advise {2}\.spec-harness\.json\n {8}starts with a byte order mark, and init rewrites no such file: add "base": "main" by hand, or save it without the mark and run init again; rounds are measured from main, .+\n/);
+    expect(repo.read('.spec-harness.json')).toBe(text);
+  });
+});
+
+describe('init on settings it refuses where a guard stands', () => {
+  const guard = [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [GUARD_HOOK] }];
+  const message = 'the shape Claude Code reads, so init installs no guard hook in this file';
+
+  it('does not say that no write is checked, and doctor reads the guard as guarding', async () => {
+    for (const [files, name] of [
+      [{ '.claude/settings.json': { hooks: { PreToolUse: guard, PostToolUse: 'x' } } }, '"hooks"."PostToolUse" is not a list'],
+      [{ '.claude/settings.json': { hooks: 'x' }, '.claude/settings.local.json': { hooks: { PreToolUse: guard } } }, '"hooks" is not an object'],
+    ] as const) {
+      const repo = repository(Object.fromEntries(Object.entries(files).map(([file, value]) => [file, JSON.stringify(value)])));
+      installHarness(repo.root);
+      const { stdout } = await cli(['init'], repo.root);
+      expect(stdout).toContain(`advise  .claude/settings.json\n        its ${name}, ${message}: make it one, and run init again\n`);
+      expect((await doctor(repo)).guarded, name).toBe(true);
+    }
   });
 });
 
@@ -182,8 +264,8 @@ interface Doctor {
   claudeCode: { state: string; guarded: boolean; server: boolean; serverEntry: string | null; detail: string; notes: string[] };
 }
 
-async function doctor(repo: Repository): Promise<{ code: number } & Doctor['claudeCode']> {
-  const result = await cli(['doctor', '--format', 'json'], repo.root);
+async function doctor(repo: Repository, env: Readonly<Record<string, string>> = {}): Promise<{ code: number } & Doctor['claudeCode']> {
+  const result = await cli(['doctor', '--format', 'json'], repo.root, { env });
   return { code: result.code, ...parsed<Doctor>(result).claudeCode };
 }
 
@@ -201,8 +283,86 @@ describe('doctor after init refused the Claude Code settings', () => {
 
   it('reads a guard init wrote as guarding', async () => {
     const repo = repository();
+    installHarness(repo.root);
     expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
     expect(await doctor(repo)).toMatchObject({ state: 'init', guarded: true, serverEntry: 'registered' });
+  });
+});
+
+describe("doctor's \"guarded\" beside its sentence", () => {
+  const SETTINGS = '.claude/settings.json';
+  const LOCAL = '.claude/settings.local.json';
+  const ON = { enabledPlugins: { 'spec-harness@spec-tools': true } };
+  const OFF = { disableAllHooks: true };
+  const entry = (matcher: unknown, more: object = {}): object => ({ matcher, hooks: [{ ...GUARD_HOOK, ...more }] });
+  const guard = { PreToolUse: [entry('Write|Edit|MultiEdit|NotebookEdit')], PostToolUse: [entry('Write|Edit|MultiEdit|NotebookEdit')] };
+
+  // Each state by its name, its files, whether a write is guarded there, and
+  // where one is not, why; with the package installed unless a state is
+  // about that, and the plugin on this machine likewise.
+  const states: readonly (readonly [name: string, files: Readonly<Record<string, object>>, guards: boolean, says: string, without?: 'package' | 'plugin'])[] = [
+    ['neither', {}, false, 'neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: '],
+    ['the server alone', { '.mcp.json': mergeMcp({})! }, false, 'so Claude Code guards no write: '],
+    ["init's hooks", { [SETTINGS]: { hooks: guard } }, true, "init's entries: the guard hooks in .claude/settings.json"],
+    ["init's hooks in settings.local.json", { [LOCAL]: { hooks: guard } }, true, "init's entries: the guard hooks in .claude/settings.local.json"],
+    ["init's hooks, their package not installed", { [SETTINGS]: { hooks: guard } }, false, '. Claude Code guards no write: no line of the hook there guards one before it is made', 'package'],
+    ['the plugin', { [SETTINGS]: ON }, true, ' and brings the guard hooks and the server'],
+    ['the plugin, not on this machine', { [SETTINGS]: ON }, false, ', and Claude Code guards no write. To have the guard, ', 'plugin'],
+    ['the plugin, not on this machine, and the server', { [SETTINGS]: ON, '.mcp.json': mergeMcp({})! }, false, 'the server in .mcp.json, which guards no write', 'plugin'],
+    ["the plugin, not on this machine, and init's hooks", { [SETTINGS]: { ...ON, hooks: guard } }, true, "init's entries: the guard hooks in .claude/settings.json", 'plugin'],
+    ['the plugin, its package not installed', { [SETTINGS]: ON }, false, ". Claude Code guards no write: this project has not installed what the plugin's hooks run", 'package'],
+    ['both', { [SETTINGS]: { ...ON, hooks: guard } }, true, 'every write is guarded twice'],
+    ["disableAllHooks and init's hooks", { [SETTINGS]: { ...OFF, hooks: guard } }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json'],
+    ["disableAllHooks in settings.local.json and init's hooks", { [SETTINGS]: { hooks: guard }, [LOCAL]: OFF }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.local.json'],
+    ['disableAllHooks and the plugin', { [SETTINGS]: { ...OFF, ...ON } }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json'],
+    ['disableAllHooks and both', { [SETTINGS]: { ...OFF, ...ON, hooks: guard } }, false, 'every write would be guarded twice'],
+    ['disableAllHooks alone', { [SETTINGS]: OFF }, false, 'so Claude Code guards no write: '],
+    ['the guard under PostToolUse alone', { [SETTINGS]: { hooks: { PostToolUse: guard.PostToolUse } } }, false, '. Claude Code guards no write: no line of the hook there guards one before it is made'],
+    ['the guard under PostToolUse alone, and the plugin', { [SETTINGS]: { ...ON, hooks: { PostToolUse: guard.PostToolUse } } }, true, 'every write is guarded twice'],
+    ['the guard with "async"', { [SETTINGS]: { hooks: { PreToolUse: [entry('Write', { async: true })] } } }, false, 'Claude Code guards no write'],
+    ['the guard for Bash', { [SETTINGS]: { hooks: { PreToolUse: [entry('Bash')] } } }, false, 'Claude Code guards no write'],
+    ['the guard with an array for a matcher', { [SETTINGS]: { hooks: { PreToolUse: [entry(['Write'])] } } }, false, 'Claude Code guards no write'],
+  ];
+
+  it.for(states)('agree on %s', async ([name, files, guards, says, without]) => {
+    const repo = repository(Object.fromEntries(Object.entries(files).map(([file, value]) => [file, JSON.stringify(value)])));
+    if (without !== 'package') installHarness(repo.root);
+    const plugins = join(temp(), 'plugins');
+    mkdirSync(plugins);
+    if (without === 'plugin') writeFileSync(join(plugins, 'known_marketplaces.json'), '{}');
+    else installPlugin(plugins);
+    const env = { CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
+    const said = await doctor(repo, env);
+    const text = (await cli(['doctor'], repo.root, { env })).stdout;
+    expect(said.detail, name).toContain(says);
+    expect(text, name).toContain(`\nclaude  ${said.detail}\n`);
+    expect({ guarded: said.guarded, sentence: !said.detail.includes('guards no write') }, name).toEqual({ guarded: guards, sentence: guards });
+  });
+});
+
+describe('doctor and init on a server entry Claude Code cannot read beside the plugin', () => {
+  const says = '"mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it, and the server is the spec-harness plugin\'s to bring: take it out';
+
+  it('advise to take the entry out, and nothing else of it, the plugin on this machine or not', async () => {
+    const settings = JSON.stringify({ enabledPlugins: { 'spec-harness@spec-tools': true } });
+    for (const mcp of [{ mcpServers: { 'spec-harness': 'x' } }, { mcpServers: [] }]) {
+      for (const here of [true, false]) {
+        const repo = repository({ '.claude/settings.json': settings, '.mcp.json': JSON.stringify(mcp) });
+        installHarness(repo.root);
+        const plugins = temp();
+        if (here) installPlugin(plugins);
+        else writeFileSync(join(plugins, 'known_marketplaces.json'), '{}');
+        const env = { CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
+        const said = await doctor(repo, env);
+        const name = `${JSON.stringify(mcp)}, ${here}`;
+        expect(said, name).toMatchObject({ guarded: here, serverEntry: 'unread' });
+        expect(said.notes.filter((note) => note.includes('.mcp.json')), name).toEqual([`note: ${says}`]);
+        expect(`${said.detail} ${said.notes.join(' ')}`, name).not.toContain('registered twice');
+        const { stdout } = await cli(['init'], repo.root, { env });
+        expect(stdout.split('.mcp.json\n').slice(1), name).toEqual([expect.stringContaining(`        ${says}\n`)]);
+        expect(stdout, name).toContain(`advise  .mcp.json\n        ${says}\n`);
+      }
+    }
   });
 });
 
