@@ -115,14 +115,22 @@ premise checked, where nothing it states was.
   `"hooks" is not an object, the shape Claude Code reads`. Upgrading: a
   caller of `mergeMcp`, `mergeClaudeSettings` or `mergeSpecGraph`
   catches `TypeError` and leaves the file as it is.
-- **`init` fills no `null` at `hooks` or `mcpServers`.** 0.29.0 wrote
-  `{}` over a `null` at `hooks` in `.claude/settings.json` and in
-  Codex's, Cursor's and Gemini CLI's hooks files, and at `mcpServers` in
-  `.mcp.json`, and its entries into that. A `null` is a value of the
-  person's, and `init` now leaves the file as it is and says so
-  (`advise`), as for any value of another kind; in `.claude/settings.json`
-  that is no guard hook installed. Upgrading: take out a `null` at `hooks`
-  or `mcpServers`, or make it `{}`, and run `init` again.
+- **`init` fills no `null` at `hooks`, an event under it, or
+  `mcpServers`.** 0.29.0 wrote its entries over a `null` at:
+  - `hooks`, and `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`
+    under it, in `.claude/settings.json`;
+  - `hooks` in Codex's, Cursor's and Gemini CLI's hooks files, and
+    `PreToolUse`, `preToolUse` and `BeforeTool` under it in turn;
+  - `PreToolUse`, at the top of Devin's hooks file;
+  - `mcpServers` in `.mcp.json`;
+  - `archiving` in `.spec-brief.json`, which spec-brief refuses.
+
+  A `null` is a value of the person's, and `init` now leaves it, says so
+  (`advise`), as for any value of another kind, and writes nothing in its
+  place; at `hooks`, `PreToolUse` or `PostToolUse` in
+  `.claude/settings.json` that is no guard hook installed. Upgrading: take
+  out the `null` at the key the advice names, or make it `{}`, or `[]` for
+  an event, and run `init` again.
 
 ### Added
 
@@ -155,9 +163,12 @@ premise checked, where nothing it states was.
   server's entry in `.mcp.json`: `registered`, `unread` where
   `mcpServers` or its `spec-harness` entry is not an object, which Claude
   Code starts no server from, or `null` where there is none;
-  `claudeCode.server` keeps its value. `guarded` is whether a settings
-  file holds the guard hooks, or the plugin is on and not read as absent,
-  and is `false` where `doctor` says that Claude Code guards no write.
+  `claudeCode.server` keeps its value. `guarded` is whether Claude Code
+  guards a write, by a settings file's hooks or the plugin's: `false`
+  exactly where `claudeCode.detail` says that it guards no write, which it
+  now says, with why, also where `disableAllHooks` is `true`, where the hook
+  stands after a write alone, where what the hooks run is not installed,
+  and under a Claude Code too old to run them. Exit codes do not change.
 
 ### Fixed
 
@@ -180,13 +191,16 @@ premise checked, where nothing it states was.
   and in Codex's, Cursor's, Gemini CLI's and Devin's hooks files. `init`
   now leaves each such file as it is, byte for byte, and says which key and
   what to make it (`advise`); for `.claude/settings.json` the advice says
-  that it installs no guard hook there, so Claude Code checks no write
-  until it is mended. It still exits 0, and writes the other files, each
+  that it installs no guard hook there and, where no other hook guards,
+  that Claude Code checks no write until it is mended. A number too large
+  to hold, such as `1e999`, which was written back as `null`, leaves its
+  file as it is too. It still exits 0, and writes the other files, each
   checked before it writes the first. Where `spec-brief init` itself
   writes such a value, `init --write` stops with exit 2. A `plugins`
   with an entry spec-brief refuses, such as `null`, is left as it is too,
-  and a `briefs` or `archive` that is not a non-empty string is said:
-  spec-brief refuses the file for each, and `init` writes no spec-graph
+  and a `briefs` or `archive` that is not a non-empty string, or a
+  `$schema` that is not a string, is said: spec-brief refuses the file for
+  each, and `init` writes no spec-graph
   pattern for an archive it cannot place. `doctor` says a file spec-brief
   refuses as `refused`, with the key, where it said `not-loaded` and named
   `init --write`, or `loaded`; a script that reads `doctor --format json`
@@ -196,6 +210,14 @@ premise checked, where nothing it states was.
   `init`'s entries and said nothing of the guard; it still exits 0, as for
   a project that chose no guard. Upgrading: make the key what the advice
   says, and run `init` again.
+- **`init` keeps a `.spec-harness.json` that starts with a byte order
+  mark**, as Windows PowerShell 5 writes UTF-8. In 0.26.0 to 0.29.0
+  `init --write` destroyed such a file: it wrote each of its characters
+  under a number, `{"0":"u","1":"n",`, with `"base"` beside them, whether
+  the file named a base or not, and exited 0. It now reads the base the
+  file names and keeps the file; where it names none, it leaves the file as
+  it is and says what to add (`advise`). Upgrading: take a file an
+  `init --write` of those releases destroyed back from git.
 
 ## 0.29.0
 
