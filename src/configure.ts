@@ -2256,10 +2256,15 @@ export function namesEarlierSchema(config: unknown): boolean {
 /** What init says where it names spec-brief's schema in place of its earlier place. */
 export const SCHEMA_MOVED = `name spec-brief's schema "${SPEC_BRIEF_SCHEMA}" in "$schema", where spec-brief's init wrote its place before the family moved to @spec-family on 2026-10-26, which an editor cannot read once @descent-vtt/spec-brief is uninstalled`;
 
+/** The base spec-brief's archive measures a round from, as its configuration names it, or `null` where it names none. */
+export function archiveBase(config: unknown): string | null {
+  const base = field(field(config, 'archiving'), 'base');
+  return typeof base === 'string' ? base : null;
+}
+
 /** Whether spec-brief's configuration names the base its archive measures a round from. */
 export function measuresArchive(config: unknown): boolean {
-  const archiving = field(config, 'archiving');
-  return isObject(archiving) && typeof archiving['base'] === 'string';
+  return archiveBase(config) !== null;
 }
 
 /** Where a key of spec-brief's configuration departs from its shape, from the top of the file; `null` where it holds it, or is not there. */

@@ -15,10 +15,12 @@
 import { accessSync, constants, existsSync, statSync, type Stats } from 'node:fs';
 import { chmod, mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { CONFIG_FILE } from './config.js';
 import {
   arrayMatcher,
+  archiveBase,
   BIN,
   chooseBase,
   describeAbsent,
@@ -43,7 +45,6 @@ import {
   namesEarlierSchema,
   loadsPlugin,
   matchingUnder,
-  measuresArchive,
   mergeClaudeSettings,
   withOnFailure,
   withPassOver,
@@ -71,6 +72,8 @@ import {
   PROTECT_RULE_FILES,
   registersServer,
   SCHEMA_MOVED,
+  serverEntry,
+  specBriefRefusal,
   SERVER_MOVED,
   SPEC_BRIEF_CONFIGS,
   SPEC_GRAPH_CONFIGS,
@@ -78,7 +81,22 @@ import {
 import { isDirectory, isFile, mainWorkTree, readJsonObject as readJson, writeAtomic } from './fs.js';
 import { hookPath, localBranches, remoteDefault } from './git.js';
 import { claudeCodeWiring, pluginFile } from './round.js';
-import { isRecord, UnreadShape } from './shape.js';
+import {
+  AGENT_FILES,
+  Checked,
+  CODEX,
+  COPILOT,
+  describeMiss,
+  existing,
+  HARNESS,
+  MCP,
+  NONEMPTY,
+  SETTINGS as CLAUDE_SETTINGS,
+  Snapshot,
+  SPEC_BRIEF,
+  SPEC_GRAPH,
+  UnreadShape,
+} from './shape.js';
 import { runSibling } from './siblings.js';
 import { answerOf, EXIT_ERROR, EXIT_OK, json, openWorkspace, type CliIO, type Options, type Workspace } from './workspace.js';
 
@@ -96,10 +114,6 @@ type Json = Record<string, unknown>;
 
 /** The project's settings file for Claude Code, as a person finds it and as doctor names it. */
 const SETTINGS = PROJECT_SETTINGS;
-
-function stringify(value: unknown): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
 
 /** What init says where the project has not installed the package every way in runs. */
 export const NOT_INSTALLED = `the hooks, the server and git's hook, init's and the plugin's alike, run ${BIN}, which is not installed here: install the package, npm install --save-dev @spec-family/spec-harness, since until it is, Claude Code cannot start the hooks or the server and lets each write go ahead, and git's hook stops every commit`;
@@ -127,6 +141,17 @@ function attempt<T>(run: () => T & (T extends PromiseLike<unknown> ? never : unk
     if (error instanceof UnreadShape) return error;
     throw error;
   }
+}
+
+/** A merge's result checked against the bytes plan read of its file, or `null` where the merge leaves the file as it is. */
+function checkedOf(snapshot: Snapshot, next: Json | null): Checked | null {
+  return next === null ? null : Checked.of(snapshot, next);
+}
+
+/** git's pre-commit hook as init writes it, which git runs only where it is executable. */
+async function writeGitHook(target: string): Promise<void> {
+  await writeAtomic(target, PRE_COMMIT);
+  await chmod(target, 0o755);
 }
 
 /** A path as a person finds it: from the root when it is inside it, POSIX-separated, and as it is otherwise. */
@@ -208,8 +233,8 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   // round from it. A base a person wrote, in either file, is kept.
   // openWorkspace loaded this file and refused one that is not a JSON object,
   // so here it is one, or there is none.
-  const harnessFile = join(root, CONFIG_FILE);
-  const harness = (await readJson(harnessFile)) as Json | null;
+  const harnessRead = await Snapshot.read(HARNESS, root, CONFIG_FILE);
+  const harness = harnessRead.value as Json | null;
   const namedBase = harness !== null && typeof harness['base'] === 'string' ? harness['base'] : null;
   // What the plan asks of git and of Claude Code's settings waits on the
   // root and on nothing of the rest, so it is asked at once: three of git's
@@ -233,12 +258,12 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   // One name for the sibling found and for the sibling run, which a run that is stopped says.
   const tool = 'spec-brief';
   const brief = workspace.siblings.locate(tool);
-  let briefs = 'briefs';
-  let archive = 'briefs/archive';
+  // The directories spec-brief reads, or the refusal of a value of another
+  // shape for either, from which no pattern of spec-graph's can be told.
+  let dirs: { readonly briefs: string; readonly archive: string } | UnreadShape = { briefs: 'briefs', archive: 'briefs/archive' };
   if (briefConfig === undefined) {
     if (brief.kind === 'found') {
       const command = brief.command;
-      const created = join(root, '.spec-brief.json');
       steps.push({
         file: '.spec-brief.json',
         action: 'run',
@@ -252,27 +277,30 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         file: '.spec-brief.json',
         action: 'update',
         detail: specBriefDetail('add', false, base),
+        // The one file read in apply: spec-brief's init makes it there.
         apply: async () => {
-          const written = await readJson(created);
-          if (written === null || written === 'unreadable') throw new Error('spec-brief init wrote no configuration JSON can read');
-          const merged = attempt(() => mergeSpecBrief(written, base, pluginFile(root)));
-          if (merged instanceof UnreadShape) throw new Error(`spec-brief init wrote a configuration whose ${merged.message}`);
-          if (merged !== null) await writeAtomic(created, stringify(merged));
+          const written = await Snapshot.read(SPEC_BRIEF, root, '.spec-brief.json');
+          const config = written.value;
+          if (config === null || config === 'unreadable') throw new Error('spec-brief init wrote no configuration JSON can read');
+          const checked = attempt(() => checkedOf(written, mergeSpecBrief(config, base, pluginFile(root))));
+          if (checked instanceof UnreadShape) throw new Error(`spec-brief init wrote a configuration whose ${checked.message}`);
+          if (checked !== null) await Checked.write(checked);
         },
       });
     } else {
       steps.push({ file: '.spec-brief.json', action: 'advise', detail: brief.reason });
     }
   } else {
-    const file = join(root, briefConfig);
-    const config = await readJson(file);
-    // The file was found a moment ago, so null is one removed in between; and
-    // a string has neither key, so these checks are there for the type.
+    const briefRead = await Snapshot.read(SPEC_BRIEF, root, briefConfig);
+    const config = briefRead.value;
+    // The file was found a moment ago, so null is one removed in between.
     if (config !== null && config !== 'unreadable') {
-      if (typeof config['briefs'] === 'string') briefs = config['briefs'];
-      archive = typeof config['archive'] === 'string' ? config['archive'] : `${briefs}/archive`;
+      dirs = attempt(() => {
+        const named = existing(SPEC_BRIEF, config, 'briefs', NONEMPTY, 'briefs');
+        return { briefs: named, archive: existing(SPEC_BRIEF, config, 'archive', NONEMPTY, `${named}/archive`) };
+      });
     }
-    steps.push({ file: briefConfig, action: 'keep', detail: `briefs in ${briefs}/, the archive in ${archive}/` });
+    if (!(dirs instanceof UnreadShape)) steps.push({ file: briefConfig, action: 'keep', detail: `briefs in ${dirs.briefs}/, the archive in ${dirs.archive}/` });
     // spec-brief's archive learns that a signed ruling allows a protected file
     // only from this package's plugin (ADR-0006).
     if (config === 'unreadable' || config === null) {
@@ -280,19 +308,25 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       steps.push({ file: briefConfig, action: 'advise', detail: `cannot be read as JSON; add "plugins": ["${PLUGIN}"]${measure} by hand` });
     } else {
       const isPluginFile = pluginFile(root);
-      const merged = attempt(() => mergeSpecBrief(config, base, isPluginFile));
-      const measured = measuresArchive(config);
+      const merged = attempt(() => checkedOf(briefRead, mergeSpecBrief(config, base, isPluginFile)));
+      const measuredFrom = archiveBase(config);
       if (merged instanceof UnreadShape) {
-        const measure = base === null || measured ? '' : `, and add "archiving": { "base": "${base}" }`;
+        const measure = base === null || measuredFrom !== null ? '' : `, and add "archiving": { "base": "${base}" }`;
         steps.push({ file: briefConfig, action: 'advise', detail: `its ${merged.message}; make it one that holds "${PLUGIN}"${measure} by hand` });
       } else if (merged === null) {
-        const archiving = config['archiving'];
-        const from = measured && isRecord(archiving) ? `, and the archive is measured from ${String(archiving['base'])}` : '';
+        const from = measuredFrom === null ? '' : `, and the archive is measured from ${measuredFrom}`;
         steps.push({ file: briefConfig, action: 'keep', detail: `spec-harness's plugin is loaded${from}` });
       } else {
         const plugin = loadsEarlierPlugin(config) ? 'rename' : loadsPlugin(config, isPluginFile) ? null : 'add';
-        const detail = specBriefDetail(plugin, namesEarlierSchema(config), measured ? null : base);
-        steps.push({ file: briefConfig, action: 'update', detail, apply: () => writeAtomic(file, stringify(merged)) });
+        const detail = specBriefDetail(plugin, namesEarlierSchema(config), measuredFrom === null ? base : null);
+        steps.push({ file: briefConfig, action: 'update', detail, apply: () => Checked.write(merged) });
+      }
+      // A value spec-brief refuses the whole file for, where this run writes
+      // nothing in its place, is said as doctor says it: the plugin entry is
+      // still written, since it loads once the file is mended.
+      const refused = specBriefRefusal(config);
+      if (refused !== null && !(merged instanceof UnreadShape && isDeepStrictEqual(merged.path, refused.path))) {
+        steps.push({ file: briefConfig, action: 'advise', detail: `its ${describeMiss(SPEC_BRIEF, refused)}, so spec-brief refuses the file and loads no plugin: mend it, and run init again` });
       }
     }
   }
@@ -303,24 +337,29 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   const graph = workspace.siblings.locate('spec-graph');
   if (graph.kind === 'outdated') steps.push({ file: '.spec-graph.json', action: 'advise', detail: graph.reason });
   if (graph.kind === 'found') {
-    const archiveGlob = `${archive}/**`;
     const graphName = SPEC_GRAPH_CONFIGS.find((name) => existsSync(join(root, name)));
     const manifest = graphName === undefined ? await readJson(join(root, 'package.json')) : null;
-    if (manifest !== null && manifest !== 'unreadable' && 'spec-graph' in manifest) {
-      steps.push({ file: 'package.json', action: 'advise', detail: `spec-graph reads its configuration from the "spec-graph" key here, which init does not edit: add "${archiveGlob}" to its "historyPatterns" by hand` });
+    if (dirs instanceof UnreadShape) {
+      // A guessed pattern would have spec-graph read archived briefs as decisions, or live ones as records.
+      steps.push({ file: graphName ?? '.spec-graph.json', action: 'advise', detail: `init cannot tell where spec-brief keeps archived briefs, as ${dirs.message} in ${briefConfig}: mend it, and run init again` });
+    } else if (manifest !== null && manifest !== 'unreadable' && 'spec-graph' in manifest) {
+      steps.push({ file: 'package.json', action: 'advise', detail: `spec-graph reads its configuration from the "spec-graph" key here, which init does not edit: add "${dirs.archive}/**" to its "historyPatterns" by hand` });
     } else {
+      const archiveGlob = `${dirs.archive}/**`;
+      const { briefs } = dirs;
       const file = graphName ?? '.spec-graph.json';
-      const current = await readJson(join(root, file));
+      const graphRead = await Snapshot.read(SPEC_GRAPH, root, file);
+      const current = graphRead.value;
       if (current === 'unreadable') {
         steps.push({ file, action: 'advise', detail: `cannot be read as JSON; add "historyPatterns": ["${archiveGlob}"] by hand` });
       } else {
-        const merged = attempt(() => mergeSpecGraph(current ?? {}, archiveGlob));
+        const merged = attempt(() => checkedOf(graphRead, mergeSpecGraph(current ?? {}, archiveGlob)));
         if (merged instanceof UnreadShape) {
           steps.push({ file, action: 'advise', detail: `its ${merged.message}; make it one that holds "${archiveGlob}" by hand` });
         } else {
           const detail = describeGraph(archiveGlob, briefs, graphReadsBriefs(current ?? {}, briefs), merged !== null);
           if (merged === null) steps.push({ file, action: 'keep', detail });
-          else steps.push({ file, action: current === null ? 'create' : 'update', detail, apply: () => writeAtomic(join(root, file), stringify(merged)) });
+          else steps.push({ file, action: current === null ? 'create' : 'update', detail, apply: () => Checked.write(merged) });
         }
       }
     }
@@ -334,8 +373,10 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   } else if (choice.base === null) {
     steps.push({ file: CONFIG_FILE, action: 'advise', detail: choice.detail });
   } else {
-    const content: Json = { ...harness, base: choice.base };
-    steps.push({ file: CONFIG_FILE, action: harness === null ? 'create' : 'update', detail: choice.detail, apply: () => writeAtomic(harnessFile, stringify(content)) });
+    // No attempt: openWorkspace refused a base other than a string or null,
+    // and nothing else of the file is written, so nothing here is refused.
+    const content = Checked.of(harnessRead, { ...harness, base: choice.base });
+    steps.push({ file: CONFIG_FILE, action: harness === null ? 'create' : 'update', detail: choice.detail, apply: () => Checked.write(content) });
   }
 
   // The agent's hooks and server, unless the plugin brings them: Claude Code
@@ -350,8 +391,8 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   // make a second guard: it says what doctor says, and how to have the
   // entries here instead.
   const absent = wiring.presence?.state === 'absent' ? wiring.presence.detail : null;
-  const settingsFile = join(root, '.claude', 'settings.json');
-  const settings = await readJson(settingsFile);
+  const settingsRead = await Snapshot.read(CLAUDE_SETTINGS, root, SETTINGS);
+  const settings = settingsRead.value;
   // An array for a matcher, under which Claude Code loads no hook of the file.
   const array = arrayMatcher(settings);
   const lines = wiring.lines.filter((line) => line.file === SETTINGS);
@@ -392,43 +433,62 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     // An entry is a line of the hook where doctor reports its words as one in this file.
     const reported = new Set(lines.map((line) => JSON.stringify(line.line)));
     const isHook = (words: readonly string[]): boolean => reported.has(JSON.stringify(words));
-    // The matcher of a line init writes names the tools writingTools names
-    // as well; one that guards already is kept as it stands, and doctor says
-    // what to add to it (ADR-0005, amended 2026-12-06).
-    const guarded = mergeClaudeSettings(settings ?? {}, isHook, pattern, matchingUnder(wiring.release), Object.keys(workspace.config.writingTools));
-    // The check as a session starts, beside init's two where they stand as
-    // init writes them and doctor has nothing more to say of a line: with
-    // them, or by itself in a file whose two an earlier release wrote. A file
-    // with a line of the person's is theirs to complete (ADR-0012).
-    const started = left === '' ? withSessionStart(guarded ?? settings ?? {}, isHook) : null;
-    // The report at the end of a turn, where the configuration asks for one,
-    // beside the entries as init writes them (ADR-0005, ADR-0012).
-    const turned = left === '' && workspace.config.turnReport ? withTurnReport(started ?? guarded ?? settings ?? {}, isHook) : null;
-    const merged = turned ?? started ?? guarded;
+    const current = settings ?? {};
     // A line that turns the guard off or holds every write is one doctor
     // fails, and lines of which none is waited on before a write are no
     // guard between them: left as they are, they are for the person to mend.
     const broken = lines.some((line) => line.state === 'off' || line.state === 'held') || !lines.some((line) => isStarted(line.before));
+    // A link of the chain after the guard's own, refused, drops only what it
+    // adds, says so, and the chain goes on from the value before it.
+    const declined: string[] = [];
+    const optional = (run: () => Json | null, adds: string): Json | null => {
+      const next = attempt(run);
+      if (!(next instanceof UnreadShape)) return next;
+      declined.push(`its ${next.message}, so init adds ${adds}; the guard hooks are installed: make it one, and run init again`);
+      return null;
+    };
+    // The guard's own merge and the check of what the chain writes against
+    // the bytes plan read: a refusal of either refuses the file.
+    const chain = attempt(() => {
+      // The matcher of a line init writes names the tools writingTools names
+      // as well; one that guards already is kept as it stands, and doctor says
+      // what to add to it (ADR-0005, amended 2026-12-06).
+      const guarded = mergeClaudeSettings(current, isHook, pattern, matchingUnder(wiring.release), Object.keys(workspace.config.writingTools));
+      // The check as a session starts, beside init's two where they stand as
+      // init writes them and doctor has nothing more to say of a line: with
+      // them, or by itself in a file whose two an earlier release wrote. A file
+      // with a line of the person's is theirs to complete (ADR-0012).
+      const started = left === '' ? optional(() => withSessionStart(guarded ?? current, isHook), 'no SessionStart hook to say, as a session starts, what would hold every write of it') : null;
+      // The report at the end of a turn, where the configuration asks for one,
+      // beside the entries as init writes them (ADR-0005, ADR-0012).
+      const turned = left === '' && workspace.config.turnReport ? optional(() => withTurnReport(started ?? guarded ?? current, isHook), 'no Stop hook for the report "turnReport" asks for at the end of a turn') : null;
+      const merged = turned ?? started ?? guarded;
+      // Asked for, onFailure "block" on init's own entries before and after a
+      // write and as a session starts, those it writes now and those a run
+      // before wrote, where it writes or keeps them: no page says what a
+      // Claude Code before 2.1.295 does with the key, so it is written only
+      // where asked for. The entry at the end of a turn runs in the
+      // background, where the hooks reference gives the field no effect, and
+      // is left without it (ADR-0012).
+      const blocked = options.blockOnFailure && (merged !== null || !broken) ? optional(() => withOnFailure(merged ?? current), 'no onFailure "block", which --block-on-failure asks for, on its entries') : null;
+      // What has GitHub Copilot, which reads this file too, pass over init's
+      // entries an earlier release wrote, which it ran as node alone and held
+      // every edit by (ADR-0012, amended 2026-12-05). It adds two keys beside
+      // init's own entries alone, so no kind changes and it is never refused.
+      // mutation-equivalent next-line StringLiteral: withPassOver adds keys only beside init's own entries, so it is never refused and this is never said
+      const passed = merged !== null || !broken ? optional(() => withPassOver(blocked ?? merged ?? current), 'no bash and powershell for GitHub Copilot on its entries') : null;
+      return { guarded, started, turned, merged, blocked, passed, checked: checkedOf(settingsRead, passed ?? blocked ?? merged) };
+    });
     const atStart = 'a SessionStart hook says, as a session starts, what would hold every write of it';
     const atEnd = 'a Stop hook, in the background, tells Claude as each turn begins what the work tree held at the end of the last that the brief protects or that is outside its scope';
-    const beside = [started === null ? null : atStart, turned === null ? null : atEnd].filter((part): part is string => part !== null);
-    // Asked for, onFailure "block" on init's own entries before and after a
-    // write and as a session starts, those it writes now and those a run
-    // before wrote, where it writes or keeps them: no page says what a
-    // Claude Code before 2.1.295 does with the key, so it is written only
-    // where asked for. The entry at the end of a turn runs in the
-    // background, where the hooks reference gives the field no effect, and
-    // is left without it (ADR-0012).
-    const blocked = options.blockOnFailure && (merged !== null || !broken) ? withOnFailure(merged ?? settings ?? {}) : null;
-    // What has GitHub Copilot, which reads this file too, pass over init's
-    // entries an earlier release wrote, which it ran as node alone and held
-    // every edit by (ADR-0012, amended 2026-12-05).
-    const passed = merged !== null || !broken ? withPassOver(blocked ?? merged ?? settings ?? {}) : null;
-    const written = passed ?? blocked ?? merged;
     const passes = `bash and powershell on init's entries, which GitHub Copilot runs in place of the line, so that it passes over them to hook copilot where ${COPILOT_HOOKS_FILE} is there, and holds every edit with a word saying so where it is not`;
     const holds = `onFailure "block" on init's PreToolUse, PostToolUse and SessionStart entries, so that Claude Code ${ON_FAILURE_SINCE} or later holds a write where the hook cannot start or runs past its timeout`;
-    if (written === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
+    if (chain instanceof UnreadShape) {
+      steps.push({ file: SETTINGS, action: 'advise', detail: `its ${chain.message}, so init installs no guard hook in this file and Claude Code checks no write until it is mended: make it one, and run init again` });
+    } else if (chain.checked === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
     else {
+      const { guarded, started, turned, merged, blocked, passed, checked } = chain;
+      const beside = [started === null ? null : atStart, turned === null ? null : atEnd].filter((part): part is string => part !== null);
       // What onFailure and the keys for Copilot add are said after what else
       // is written, and alone where nothing else is.
       const what =
@@ -441,16 +501,18 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         file: SETTINGS,
         action: settings === null ? 'create' : 'update',
         detail: [what, blocked === null ? null : holds, passed === null ? null : passes].filter((part): part is string => part !== null).join('; '),
-        apply: () => writeAtomic(settingsFile, stringify(written)),
+        apply: () => Checked.write(checked),
       });
     }
+    // What a link declined would have added is said after what is written.
+    steps.push(...declined.map((detail): Step => ({ file: SETTINGS, action: 'advise', detail })));
   }
   // disableAllHooks turns off whatever hooks there are, and those init
   // writes with them: said of the file that holds the key, which is the
   // person's to change. init writes what it would have written.
   if (wiring.hooksOff !== null) steps.push({ file: wiring.hooksOff, action: 'advise', detail: describeHooksOff(wiring.hooksOff, guardSwitchedOff(wiring)) });
-  const mcpFile = join(root, '.mcp.json');
-  const mcp = await readJson(mcpFile);
+  const mcpRead = await Snapshot.read(MCP, root, '.mcp.json');
+  const mcp = mcpRead.value;
   if (plugin !== null) {
     const present = registersServer(mcp);
     if (absent !== null) steps.push({ file: '.mcp.json', action: 'advise', detail: describeAbsent(plugin, absent, 'server', present) });
@@ -458,15 +520,20 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   } else if (mcp === 'unreadable') {
     steps.push({ file: '.mcp.json', action: 'advise', detail: 'cannot be read as JSON; add the spec-harness server by hand' });
   } else {
-    const merged = mergeMcp(mcp ?? {});
-    if (merged === null) steps.push({ file: '.mcp.json', action: 'keep', detail: 'the spec-harness server is registered' });
-    else
+    const merged = attempt(() => checkedOf(mcpRead, mergeMcp(mcp ?? {})));
+    if (merged instanceof UnreadShape) steps.push({ file: '.mcp.json', action: 'advise', detail: `its ${merged.message}, so init registers no server: make it one, and run init again` });
+    else if (merged !== null)
       steps.push({
         file: '.mcp.json',
         action: mcp === null ? 'create' : 'update',
         detail: `${holdsEarlierServer(mcp) ? `${SERVER_MOVED}: ` : ''}the spec-harness MCP server, run with node from the project's install: start_round, check_path, request_escalation, audit_round, list_rounds`,
-        apply: () => writeAtomic(mcpFile, stringify(merged)),
+        apply: () => Checked.write(merged),
       });
+    // An entry of that name is the person's, kept as it is: one that is not
+    // an object is no server Claude Code starts.
+    else if (serverEntry(mcp) === 'unread') {
+      steps.push({ file: '.mcp.json', action: 'advise', detail: `its ${describeMiss(MCP, { path: ['mcpServers', 'spec-harness'], noun: 'an object' })}, so Claude Code starts no server from it: make it one, and run init again` });
+    } else steps.push({ file: '.mcp.json', action: 'keep', detail: 'the spec-harness server is registered' });
   }
 
   // Codex's and Copilot's hooks, where the repository keeps the directory
@@ -474,10 +541,10 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   // and `.github/hooks` Copilot's (ADR-0012, amended 2026-11-12). Neither is
   // made: a repository whose agents are other ones keeps neither file.
   if (isDirectory(join(root, '.codex'))) {
-    const codexFile = join(root, '.codex', 'hooks.json');
-    const codex = await readJson(codexFile);
+    const codexRead = await Snapshot.read(CODEX, root, '.codex/hooks.json');
+    const codex = codexRead.value;
     const tools = Object.keys(workspace.config.writingTools);
-    const merged = codex === 'unreadable' ? null : attempt(() => mergeCodexHooks(codex ?? {}, tools));
+    const merged = codex === 'unreadable' ? null : attempt(() => checkedOf(codexRead, mergeCodexHooks(codex ?? {}, tools)));
     const by = `add ${JSON.stringify(codexGroup(tools))} under "hooks"."PreToolUse" by hand`;
     if (codex === 'unreadable') steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `cannot be read as JSON; ${by}` });
     else if (merged instanceof UnreadShape) steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `its ${merged.message}; ${by}` });
@@ -487,19 +554,21 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         file: '.codex/hooks.json',
         action: codex === null ? 'create' : 'update',
         detail: 'Codex runs the guard before apply_patch, and before a shell command that runs it, hook codex; Codex runs a project\'s hook once it is trusted, in /hooks',
-        apply: () => writeAtomic(codexFile, stringify(merged)),
+        apply: () => Checked.write(merged),
       });
     }
   }
   if (isDirectory(join(root, '.github', 'hooks'))) {
-    const copilotFile = join(root, ...COPILOT_HOOKS_FILE.split('/'));
-    const copilot = await readJson(copilotFile);
+    const copilotRead = await Snapshot.read(COPILOT, root, COPILOT_HOOKS_FILE);
+    const copilot = copilotRead.value;
     if (copilot === null) {
+      // Written only where there is no file, so there is no kind to keep.
+      const created = Checked.of(copilotRead, COPILOT_HOOKS);
       steps.push({
         file: COPILOT_HOOKS_FILE,
         action: 'create',
         detail: 'Copilot runs the guard before it creates or edits a file, hook copilot; its cloud agent reads the file from the default branch',
-        apply: () => writeAtomic(copilotFile, stringify(COPILOT_HOOKS)),
+        apply: () => Checked.write(created),
       });
     } else if (JSON.stringify(copilot) === JSON.stringify(COPILOT_HOOKS)) {
       steps.push({ file: COPILOT_HOOKS_FILE, action: 'keep', detail: 'Copilot runs the guard, hook copilot' });
@@ -512,9 +581,9 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
   // keeps the agent's directory, and none made (ADR-0012, amended 2026-12-05).
   for (const agent of AGENT_HOOKS) {
     if (!isDirectory(join(root, agent.directory))) continue;
-    const agentFile = join(root, ...agent.file.split('/'));
-    const current = await readJson(agentFile);
-    const merged = current === 'unreadable' ? null : attempt(() => mergeAgentHooks(current ?? {}, agent));
+    const agentRead = await Snapshot.read(AGENT_FILES[agent.agent], root, agent.file);
+    const current = agentRead.value;
+    const merged = current === 'unreadable' ? null : attempt(() => checkedOf(agentRead, mergeAgentHooks(current ?? {}, agent)));
     const where = agent.under === null ? `"${agent.event}"` : `"${agent.under}"."${agent.event}"`;
     const by = `add ${JSON.stringify(agent.item)} under ${where} by hand`;
     if (current === 'unreadable') steps.push({ file: agent.file, action: 'advise', detail: `cannot be read as JSON; ${by}` });
@@ -525,7 +594,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
         file: agent.file,
         action: current === null ? 'create' : 'update',
         detail: `${agent.name} runs the guard before it writes a file, hook ${agent.agent}`,
-        apply: () => writeAtomic(agentFile, stringify(merged)),
+        apply: () => Checked.write(merged),
       });
     }
   }
@@ -550,10 +619,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       file: hook.file,
       action: 'update',
       detail: earlier,
-      apply: async () => {
-        await writeAtomic(target, PRE_COMMIT);
-        await chmod(target, 0o755);
-      },
+      apply: () => writeGitHook(target),
     });
   } else if (hook.state === 'runs') {
     // A hook that runs it through npx is kept, as any hook that exists is,
@@ -574,8 +640,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       detail: 'refuse a commit that changes what the active brief protects',
       apply: async () => {
         await mkdir(dirname(target), { recursive: true });
-        await writeAtomic(target, PRE_COMMIT);
-        await chmod(target, 0o755);
+        await writeGitHook(target);
       },
     });
   } else {
