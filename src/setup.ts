@@ -508,8 +508,9 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     const holds = `onFailure "block" on init's PreToolUse, PostToolUse and SessionStart entries, so that Claude Code ${ON_FAILURE_SINCE} or later holds a write where the hook cannot start or runs past its timeout`;
     if (chain instanceof UnreadShape) {
       // A guard may stand here all the same, as beside a PostToolUse the merge
-      // refused, or in another settings file.
-      const unchecked = guarded(wiring) ? '' : ' and Claude Code checks no write until it is mended';
+      // refused, or in another settings file. Where that cannot be told, init
+      // does not say that no write is checked.
+      const unchecked = guarded(wiring) === false ? ' and Claude Code checks no write until it is mended' : '';
       steps.push({ file: SETTINGS, action: 'advise', detail: `its ${chain.message}, so init installs no guard hook in this file${unchecked}: make it one, and run init again` });
     } else if (chain.checked === null) steps.push({ file: SETTINGS, action: broken ? 'advise' : 'keep', detail: left === '' ? 'the guard hooks are installed' : left });
     else {

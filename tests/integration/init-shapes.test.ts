@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { GUARD_HOOK, mcpServer, mergeMcp, PLUGIN, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
-import { cleanup, cli, installHarness, installPlugin, parsed, repository, siblings, temp, type Repository } from './helpers.js';
+import { claudeOf, cleanup, cli, installHarness, installPlugin, parsed, repository, siblings, temp, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -238,7 +238,24 @@ describe('init on settings it refuses where a guard stands', () => {
       installHarness(repo.root);
       const { stdout } = await cli(['init'], repo.root);
       expect(stdout).toContain(`advise  .claude/settings.json\n        its ${name}, ${message}: make it one, and run init again\n`);
-      expect((await doctor(repo)).guarded, name).toBe(true);
+      expect((await doctor(repo, claudeOf('2.1.300'))).guarded, name).toBe(true);
+    }
+  });
+
+  it('does not say that no write is checked where whether one is cannot be told, and says it where none is', async () => {
+    const clause = ' and Claude Code checks no write until it is mended';
+    const shell = { type: 'command', command: 'node "$CLAUDE_PROJECT_DIR"/node_modules/@spec-family/spec-harness/bin/spec-harness.js hook claude --brief "$BRIEF"' };
+    for (const [local, guards] of [
+      [{ hooks: { PreToolUse: [{ matcher: 'Write', hooks: [shell] }] } }, null],
+      [{ hooks: { PreToolUse: [{ matcher: 'Write', hooks: [shell] }] }, disableAllHooks: true }, false],
+      [{}, false],
+    ] as const) {
+      const repo = repository({ '.claude/settings.json': JSON.stringify({ hooks: 'x' }), '.claude/settings.local.json': JSON.stringify(local) });
+      installHarness(repo.root);
+      const env = claudeOf('2.1.300');
+      const { stdout } = await cli(['init'], repo.root, { env });
+      expect(stdout, JSON.stringify(local)).toContain(`advise  .claude/settings.json\n        its "hooks" is not an object, ${message}${guards === false ? clause : ''}: make it one, and run init again\n`);
+      expect((await doctor(repo, env)).guarded, JSON.stringify(local)).toBe(guards);
     }
   });
 });
@@ -261,7 +278,7 @@ describe('init and doctor where spec-brief refuses where it keeps briefs', () =>
 });
 
 interface Doctor {
-  claudeCode: { state: string; guarded: boolean; server: boolean; serverEntry: string | null; detail: string; notes: string[] };
+  claudeCode: { state: string; guarded: boolean | null; server: boolean; serverEntry: string | null; detail: string; notes: string[] };
 }
 
 async function doctor(repo: Repository, env: Readonly<Record<string, string>> = {}): Promise<{ code: number } & Doctor['claudeCode']> {
@@ -285,7 +302,7 @@ describe('doctor after init refused the Claude Code settings', () => {
     const repo = repository();
     installHarness(repo.root);
     expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
-    expect(await doctor(repo)).toMatchObject({ state: 'init', guarded: true, serverEntry: 'registered' });
+    expect(await doctor(repo, claudeOf('2.1.300'))).toMatchObject({ state: 'init', guarded: true, serverEntry: 'registered' });
   });
 });
 
@@ -297,13 +314,23 @@ describe("doctor's \"guarded\" beside its sentence", () => {
   const entry = (matcher: unknown, more: object = {}): object => ({ matcher, hooks: [{ ...GUARD_HOOK, ...more }] });
   const guard = { PreToolUse: [entry('Write|Edit|MultiEdit|NotebookEdit')], PostToolUse: [entry('Write|Edit|MultiEdit|NotebookEdit')] };
 
-  // Each state by its name, its files, whether a write is guarded there, and
-  // where one is not, why; with the package installed unless a state is
-  // about that, and the plugin on this machine likewise.
-  const states: readonly (readonly [name: string, files: Readonly<Record<string, object>>, guards: boolean, says: string, without?: 'package' | 'plugin'])[] = [
+  /** The guard's one entry before a write, its hook with `more`. */
+  const before = (more: object, matcher: unknown = 'Write'): object => ({ hooks: { PreToolUse: [entry(matcher, more)] } });
+  const HOOK = "init's entries: the guard hooks in .claude/settings.json";
+  const PLUGIN_ON = ' and brings the guard hooks and the server';
+  const BY_SHELL = { args: undefined, command: `node "$CLAUDE_PROJECT_DIR"/node_modules/@spec-family/spec-harness/bin/spec-harness.js hook claude --brief "$BRIEF"` };
+
+  // Each state by its name, its files, whether a write is guarded there,
+  // null where that cannot be told, and what the sentence says; then what
+  // the state is without, where it is about that: the package, the plugin on
+  // this machine, a record of plugins to tell it by, a Claude Code on PATH,
+  // or one new enough; or that it is a CI runner's.
+  type Without = 'package' | 'plugin' | 'record' | 'claude' | 'release' | 'session';
+  const states: readonly (readonly [name: string, files: Readonly<Record<string, object>>, guards: boolean | null, says: string, ...without: Without[]])[] = [
     ['neither', {}, false, 'neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: '],
     ['the server alone', { '.mcp.json': mergeMcp({})! }, false, 'so Claude Code guards no write: '],
     ["init's hooks", { [SETTINGS]: { hooks: guard } }, true, "init's entries: the guard hooks in .claude/settings.json"],
+    ['a line that holds every write', { [SETTINGS]: before({ args: ['${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js', 'hook', 'claude', '--brief', '404'] }) }, true, HOOK],
     ["init's hooks in settings.local.json", { [LOCAL]: { hooks: guard } }, true, "init's entries: the guard hooks in .claude/settings.local.json"],
     ["init's hooks, their package not installed", { [SETTINGS]: { hooks: guard } }, false, '. Claude Code guards no write: no line of the hook there guards one before it is made', 'package'],
     ['the plugin', { [SETTINGS]: ON }, true, ' and brings the guard hooks and the server'],
@@ -322,21 +349,54 @@ describe("doctor's \"guarded\" beside its sentence", () => {
     ['the guard with "async"', { [SETTINGS]: { hooks: { PreToolUse: [entry('Write', { async: true })] } } }, false, 'Claude Code guards no write'],
     ['the guard for Bash', { [SETTINGS]: { hooks: { PreToolUse: [entry('Bash')] } } }, false, 'Claude Code guards no write'],
     ['the guard with an array for a matcher', { [SETTINGS]: { hooks: { PreToolUse: [entry(['Write'])] } } }, false, 'Claude Code guards no write'],
+    // What cannot be told, each alone.
+    ['a line a shell reads', { [SETTINGS]: before(BY_SHELL) }, null, HOOK],
+    ['an entry with no "type"', { [SETTINGS]: before({ type: undefined }) }, null, HOOK],
+    ['an entry with a "type" Claude Code does not list', { [SETTINGS]: before({ type: 'cmd' }) }, null, HOOK],
+    ['an entry with an "if"', { [SETTINGS]: before({ if: 'Write(src/**)' }) }, null, HOOK],
+    ['a matcher that is no pattern', { [SETTINGS]: before({}, 'Write(') }, null, HOOK],
+    ['a matcher that takes too long to read', { [SETTINGS]: before({}, '^((((([A-Za-z]*)*)*)*)*)*$X') }, null, HOOK],
+    ['a script npx finds', { [SETTINGS]: before({ command: 'npx', args: ['--no-install', '@spec-family/spec-harness', 'hook', 'claude'] }) }, null, HOOK],
+    ['a script named by a relative path', { [SETTINGS]: before({ args: ['node_modules/@spec-family/spec-harness/bin/spec-harness.js', 'hook', 'claude'] }) }, null, HOOK],
+    ['a line that holds every write, its script one npx finds', { [SETTINGS]: before({ command: 'npx', args: ['--no-install', '@spec-family/spec-harness', 'hook', 'claude', '--brief', '404'] }) }, null, HOOK],
+    ["init's hooks, no Claude Code on PATH", { [SETTINGS]: { hooks: guard } }, null, HOOK, 'claude'],
+    ['a matcher with a comma, no Claude Code on PATH', { [SETTINGS]: before({}, 'Edit,Write') }, null, HOOK, 'claude'],
+    ['the plugin, no Claude Code on PATH', { [SETTINGS]: ON }, null, PLUGIN_ON, 'claude'],
+    ['the plugin, which may be on this machine', { [SETTINGS]: ON }, null, PLUGIN_ON, 'record'],
+    ['the plugin on a CI runner', { [SETTINGS]: ON }, null, 'where no Claude Code session runs', 'record', 'session'],
+    ['the plugin on a CI runner, its package not installed', { [SETTINGS]: ON }, null, 'where no Claude Code session runs', 'record', 'session', 'package'],
+    ['the plugin, its package not installed, and a line npx runs', { [SETTINGS]: { ...ON, ...before({ command: 'npx', args: ['--no-install', '@spec-family/spec-harness', 'hook', 'claude'] }) } }, null, 'every write is guarded twice', 'package'],
+    // Beside a guard that is known.
+    ["a line a shell reads, beside init's hooks", { [LOCAL]: before(BY_SHELL), [SETTINGS]: { hooks: guard } }, true, HOOK],
+    ['a line a shell reads, beside the plugin', { [SETTINGS]: { ...ON, ...before(BY_SHELL) } }, true, 'every write is guarded twice'],
+    ["the plugin, which may be on this machine, beside init's hooks", { [SETTINGS]: { ...ON, hooks: guard } }, true, 'every write is guarded twice', 'record'],
+    ["the plugin on a CI runner, beside init's hooks", { [SETTINGS]: { ...ON, hooks: guard } }, true, HOOK, 'record', 'session'],
+    // Where nothing guards, whatever else cannot be told.
+    ['disableAllHooks and a line a shell reads', { [SETTINGS]: { ...OFF, ...before(BY_SHELL) } }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json'],
+    ['disableAllHooks and the plugin, which may be on this machine', { [SETTINGS]: { ...OFF, ...ON } }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json', 'record'],
+    ['disableAllHooks, no Claude Code on PATH', { [SETTINGS]: { ...OFF, hooks: guard } }, false, '. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json', 'claude'],
+    ['a Claude Code too old', { [SETTINGS]: { hooks: guard } }, false, '. Claude Code guards no write: Claude Code 2.1.100 is too old to run the hooks', 'release'],
+    ['a Claude Code too old and a line a shell reads', { [SETTINGS]: before(BY_SHELL) }, false, '. Claude Code guards no write: Claude Code 2.1.100 is too old to run the hooks', 'release'],
+    ['a Claude Code too old and the plugin, which may be on this machine', { [SETTINGS]: ON }, false, '. Claude Code guards no write: Claude Code 2.1.100 is too old to run the hooks', 'release', 'record'],
+    ['the plugin, which may be on this machine, its package not installed', { [SETTINGS]: ON }, false, ". Claude Code guards no write: this project has not installed what the plugin's hooks run", 'record', 'package'],
   ];
 
-  it.for(states)('agree on %s', async ([name, files, guards, says, without]) => {
+  it.for(states)('agree on %s', async ([name, files, guards, says, ...without]) => {
     const repo = repository(Object.fromEntries(Object.entries(files).map(([file, value]) => [file, JSON.stringify(value)])));
-    if (without !== 'package') installHarness(repo.root);
+    if (!without.includes('package')) installHarness(repo.root);
     const plugins = join(temp(), 'plugins');
     mkdirSync(plugins);
-    if (without === 'plugin') writeFileSync(join(plugins, 'known_marketplaces.json'), '{}');
-    else installPlugin(plugins);
-    const env = { CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
+    if (without.includes('plugin')) writeFileSync(join(plugins, 'known_marketplaces.json'), '{}');
+    else if (!without.includes('record')) installPlugin(plugins);
+    const env = { ...(without.includes('claude') ? {} : claudeOf(without.includes('release') ? '2.1.100' : '2.1.300')), ...(without.includes('session') ? { CI: 'true' } : {}), CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
     const said = await doctor(repo, env);
     const text = (await cli(['doctor'], repo.root, { env })).stdout;
     expect(said.detail, name).toContain(says);
     expect(text, name).toContain(`\nclaude  ${said.detail}\n`);
-    expect({ guarded: said.guarded, sentence: !said.detail.includes('guards no write') }, name).toEqual({ guarded: guards, sentence: guards });
+    expect({ guarded: said.guarded, none: said.detail.includes('guards no write') }, name).toEqual({ guarded: guards, none: guards === false });
+    // Where it cannot be told, what is said of Claude Code says so.
+    const claude = text.slice(text.indexOf('\nclaude  '), text.indexOf('\ngit     '));
+    if (guards === null) expect(claude, name).toMatch(/cannot be told|where no Claude Code session runs/);
   });
 });
 
@@ -352,7 +412,7 @@ describe('doctor and init on a server entry Claude Code cannot read beside the p
         const plugins = temp();
         if (here) installPlugin(plugins);
         else writeFileSync(join(plugins, 'known_marketplaces.json'), '{}');
-        const env = { CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
+        const env = { ...claudeOf('2.1.300'), CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins };
         const said = await doctor(repo, env);
         const name = `${JSON.stringify(mcp)}, ${here}`;
         expect(said, name).toMatchObject({ guarded: here, serverEntry: 'unread' });

@@ -164,11 +164,18 @@ premise checked, where nothing it states was.
   `mcpServers` or its `spec-harness` entry is not an object, which Claude
   Code starts no server from, or `null` where there is none;
   `claudeCode.server` keeps its value. `guarded` is whether Claude Code
-  guards a write, by a settings file's hooks or the plugin's: `false`
-  exactly where `claudeCode.detail` says that it guards no write, which it
-  now says, with why, also where `disableAllHooks` is `true`, where the hook
-  stands after a write alone, where what the hooks run is not installed,
-  and under a Claude Code too old to run them. Exit codes do not change.
+  guards a write, by a settings file's hooks or the plugin's: `true` where
+  something is known to guard one; `false` exactly where
+  `claudeCode.detail` says that it guards no write, which it now says, with
+  why, also where `disableAllHooks` is `true`, where the hook stands after
+  a write alone, where what the hooks run is not installed, and under a
+  Claude Code too old to run them; and `null` where nothing is known to
+  guard one and something might, as a line only a shell can read, a plugin
+  that cannot be told to be on this machine or is not looked for on a CI
+  runner, or any guard under a Claude Code whose release cannot be told.
+  Each of `claudeCode.lines` has `scriptUntold`, whether its script is one
+  `doctor` cannot look for, which its `detail` now says also of a line that
+  holds every write. Exit codes do not change.
 
 ### Fixed
 

@@ -1251,6 +1251,12 @@ export interface HookReport {
    * lets a write the hook would have held go ahead: doctor fails for it.
    */
   readonly cutShort: boolean;
+  /**
+   * Whether the script the line runs is one doctor cannot look for, a name
+   * or a path it cannot place, so that whether the hook can start cannot be
+   * told. It changes no `state` and fails nothing.
+   */
+  readonly scriptUntold: boolean;
   /** What is said of an entry of init's that GitHub Copilot runs as `node` alone, or `null`. */
   readonly copilot: string | null;
 }
@@ -1520,14 +1526,19 @@ export function reportHooks(
         // someone meant a matcher, is a guard set up that checks nothing;
         // one that stood to be started for none leaves no write unchecked
         // that it was ever asked about.
-        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, copilot: null } satisfies Partial<HookReport>;
+        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, scriptUntold: false, copilot: null } satisfies Partial<HookReport>;
         const said = `${where}: ${describeArrayMatcher(file, array)}`;
         if (isStarted(before) || isStarted(after) || mine.some((entry) => Array.isArray(entry.matcher))) {
           return [{ ...unloaded, state: 'off', detail: `${said}, so the guard is off and no write is checked; ${ONE_STRING}` }];
         }
         return [{ ...unloaded, state: 'unstarted', detail: `${said}: the line is not started, and stood to be started for no write as it is, so no guard is switched off` }];
       }
-      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine), copilot: describeCopilot(where, file, mine, copilotHere) } satisfies Partial<HookReport>;
+      // Whatever the hook would do with the words, it never reads them where
+      // its script is not there (below). And where doctor cannot look for
+      // the script, it says so: a line it reads as guarding is then one
+      // whose script it did not see.
+      const located = scripts === null ? null : scriptOf(hook.launcher, scripts);
+      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine), scriptUntold: located?.state === 'untold', copilot: describeCopilot(where, file, mine, copilotHere) } satisfies Partial<HookReport>;
       const note = describeOnFailure(where, hook.blocks);
       // Where the release here reads the field, a line that guards without it is advised it.
       const own = file === PROJECT_SETTINGS && mine.every((entry) => isGuard(entry.hook));
@@ -1541,11 +1552,6 @@ export function reportHooks(
       // init asks of no script, and says it of a line it leaves, which is a
       // person's, and of none it rewrites.
       const moved = earlier === null || (scripts === null && rewrites) ? null : `${where} runs ${hook.launcher.word}, the script of @descent-vtt/spec-harness, the name of this package's releases up to 0.21.0: it guards while that package is installed, and once it is uninstalled the hook cannot start and Claude Code lets each write go ahead without it; ${earlier}`;
-      // Whatever the hook would do with the words, it never reads them where
-      // its script is not there (below). And where doctor cannot look for
-      // the script, it says so: a line it reads as guarding is then one
-      // whose script it did not see.
-      const located = scripts === null ? null : scriptOf(hook.launcher, scripts);
       const absent = located?.state === 'absent' ? located.said : null;
       const untold = located?.state === 'untold' ? `${where}: ${located.said}` : null;
       const guards = (detail: string | null): HookReport => {
@@ -1589,7 +1595,8 @@ export function reportHooks(
       if (!waited) return [unstarted];
       if (handed.state === 'held') {
         const detail = `${where}: ${handed.wrong}, so the hook holds every write until the line is mended: name a brief spec-brief lists, or take --brief off the line`;
-        return [{ ...written, state: 'held', detail, note }];
+        // It holds them only where its script is there for it to start.
+        return [{ ...written, state: 'held', detail: untold === null ? detail : `${detail}; ${untold}`, note }];
       }
       if (before === null) return [{ ...written, state: 'unknown', detail: null, note }];
       // What a release wrote: its hook, and nothing after it.
@@ -2082,9 +2089,9 @@ export function guardSwitchedOff(wiring: Wired & Pick<ClaudeCodeWiring, 'hooksOf
 /** The wiring as what tells whether Claude Code guards a write reads it. */
 type Guarding = Wired & Pick<ClaudeCodeWiring, 'serverEntry' | 'hooksOff' | 'lines' | 'pluginScripts' | 'release'>;
 
-/** Whether Claude Code guards a write here, and what doctor says of the wiring. */
+/** Whether Claude Code guards a write here, `null` where that cannot be told, and what doctor says of the wiring. */
 interface GuardReading {
-  readonly guarded: boolean;
+  readonly guarded: boolean | null;
   readonly detail: string;
 }
 
@@ -2092,18 +2099,18 @@ interface GuardReading {
  * The one reading of whether Claude Code guards a write here: doctor's
  * `guarded` and its sentence are both this function's, so they cannot
  * disagree. The sentence says that no write is guarded exactly where
- * `guarded` is `false`.
- *
- * A write is guarded where something brings the guard hooks, a settings
- * file or a plugin that is on and may be on this machine, and nothing stops
- * them all ({@link stoppedBy}).
+ * `guarded` is `false`: nothing brings the guard hooks, neither a settings
+ * file nor a plugin that is on and may be on this machine, or something
+ * stops them all ({@link stoppedBy}). Where neither is so, `guarded` is
+ * `true` if something is known to guard a write ({@link knownToGuard}), and
+ * `null` if something only might.
  */
 function readClaudeCode(wiring: Guarding): GuardReading {
   const brought = wiring.plugin !== null && wiring.presence?.state !== 'absent';
   if (wiring.hooks.length === 0 && !brought) return { guarded: false, detail: describeUnwired(wiring) };
   const stopped = stoppedBy(wiring, brought);
   const detail = describeWired(wiring, stopped === null);
-  return stopped === null ? { guarded: true, detail } : { guarded: false, detail: `${detail}. Claude Code guards no write: ${stopped}` };
+  return stopped === null ? { guarded: knownToGuard(wiring) || null, detail } : { guarded: false, detail: `${detail}. Claude Code guards no write: ${stopped}` };
 }
 
 /**
@@ -2116,7 +2123,8 @@ function readClaudeCode(wiring: Guarding): GuardReading {
  *
  * What cannot be told is no reason: a line only a shell can read, or
  * whether the plugin is on this machine. doctor says that it cannot, and
- * fails for it under --strict.
+ * fails for it under --strict, but for two: a script it cannot look for,
+ * and a plugin left `unchecked` on a CI runner, where no session runs.
  */
 function stoppedBy(wiring: Guarding, brought: boolean): string | null {
   const { hooksOff, release } = wiring;
@@ -2127,8 +2135,27 @@ function stoppedBy(wiring: Guarding, brought: boolean): string | null {
   return describePluginScripts(wiring) === null ? null : "this project has not installed what the plugin's hooks run";
 }
 
-/** Whether Claude Code guards a write here, as {@link describeClaudeCode} says. */
-export function guarded(wiring: Guarding): boolean {
+/**
+ * Whether something is known to guard a write, where nothing stops the guard
+ * ({@link stoppedBy}): the Claude Code here is known to run the hooks, and
+ * runs a line that checks or holds the write, whose tools and script doctor
+ * could tell, or a plugin that is on this machine with what its hooks run
+ * installed. Each is asked for by name, so that a state doctor cannot tell,
+ * or did not look at, is never taken for a guard.
+ */
+function knownToGuard(wiring: Guarding): boolean {
+  if (wiring.release?.state !== 'ok') return false;
+  if (wiring.lines.some((line) => (line.state === 'guards' || line.state === 'held') && line.before !== null && !line.scriptUntold)) return true;
+  return wiring.presence?.state === 'present' && wiring.pluginScripts !== null && describePluginScripts(wiring) === null;
+}
+
+/**
+ * Whether Claude Code guards a write here: `false` exactly where
+ * {@link describeClaudeCode} says that it guards none, and `null` where
+ * nothing is known to guard one and something might. A caller compares it
+ * with the value it means, since `null` is neither.
+ */
+export function guarded(wiring: Guarding): boolean | null {
   return readClaudeCode(wiring).guarded;
 }
 

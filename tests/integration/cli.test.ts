@@ -1691,7 +1691,7 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       );
       // Beside init's hooks those guard, and the plugin is a note under them that fails nothing.
       repo.write('.claude/settings.json', JSON.stringify({ ...ON, ...under(hook([])) }));
-      const beside = await wiring(repo, env);
+      const beside = await wiring(repo, { ...newEnough(), ...env });
       expect(beside).toMatchObject({ code: 0, state: 'init', guarded: true, presence: { state: 'absent', detail: why }, detail: "init's entries: the guard hooks in .claude/settings.json" });
       expect(beside.notes).toEqual([`${gone}. With the plugin installed as well, every write is guarded twice: turn the plugin off for this project with claude plugin disable ${ID} --scope local`]);
       // The server alone guards nothing: the plugin that is not there is the problem still.
@@ -1806,7 +1806,7 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       const repo = aRepository({ '.claude/settings.json': JSON.stringify(ON) });
       for (const more of [[], ['--strict']]) {
         const said = await wiring(repo, { CLAUDE_CODE_PLUGIN_CACHE_DIR: temp(), CI: 'true' }, ...more);
-        expect(said, more.join(' ')).toMatchObject({ code: 0, state: 'none', presence: { state: 'unchecked', detail: RUNNER }, pluginScripts: null, detail: `${PLUGIN}; ${RUNNER}`, notes: [], release: { state: 'unchecked' } });
+        expect(said, more.join(' ')).toMatchObject({ code: 0, state: 'none', guarded: null, presence: { state: 'unchecked', detail: RUNNER }, pluginScripts: null, detail: `${PLUGIN}; ${RUNNER}`, notes: [], release: { state: 'unchecked' } });
       }
       // Off a runner, the same project fails: the plugin may be here, and its hooks cannot start.
       expect((await wiring(repo, { CLAUDE_CODE_PLUGIN_CACHE_DIR: temp() })).code).toBe(1);
