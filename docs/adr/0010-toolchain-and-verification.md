@@ -318,6 +318,20 @@ times wider, all five were killed, so no Timeout of the clock is left. Its
 244 undetected mutants are the baseline's, 214 entries, and none it holds
 is gone, so the baseline is unchanged.
 
+For 0.30.0, where what spec-guard and spec-brief print is read in one gate
+and `init` replaces no value it cannot read, the full run of 9e97608 (run
+50984262761), with spec-guard 0.37.0 and spec-brief 0.18.0 installed, read
+98.51% over 15,941 mutants, 98.23% with every timeout lost, in shards of
+18m21s to 47m10s against their 120, and the score holds nothing. Its first
+pass stopped eight mutants on Stryker's clock; rerun alone with every limit
+four times wider, all eight had another result, five killed and three
+survivors the baseline holds, so no Timeout of the clock is left. Its 238
+undetected mutants are the baseline's but six, which are gone from it:
+three whose code this release took out, and three a test now kills, the
+encoding of a file whose text `fs.ts` now keeps, and two of the line in
+`siblings.ts` that gives the one gate's refusal as its own error. The
+baseline has 210 entries.
+
 One runner took 69 to 130 minutes for the full sweep. Before any sharded
 sweep ran, the report of eb39599 was cut into shards the way Stryker writes
 them and put back by the merge: all 7,507 verdicts came back with their
