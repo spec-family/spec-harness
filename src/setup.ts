@@ -544,18 +544,21 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     const codexRead = await Snapshot.read(CODEX, root, '.codex/hooks.json');
     const codex = codexRead.value;
     const tools = Object.keys(workspace.config.writingTools);
-    const merged = codex === 'unreadable' ? null : attempt(() => checkedOf(codexRead, mergeCodexHooks(codex ?? {}, tools)));
     const by = `add ${JSON.stringify(codexGroup(tools))} under "hooks"."PreToolUse" by hand`;
-    if (codex === 'unreadable') steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `cannot be read as JSON; ${by}` });
-    else if (merged instanceof UnreadShape) steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `its ${merged.message}; ${by}` });
-    else if (merged === null) steps.push({ file: '.codex/hooks.json', action: 'keep', detail: 'Codex runs the guard, hook codex' });
-    else {
-      steps.push({
-        file: '.codex/hooks.json',
-        action: codex === null ? 'create' : 'update',
-        detail: 'Codex runs the guard before apply_patch, and before a shell command that runs it, hook codex; Codex runs a project\'s hook once it is trusted, in /hooks',
-        apply: () => Checked.write(merged),
-      });
+    if (codex === 'unreadable') {
+      steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `cannot be read as JSON; ${by}` });
+    } else {
+      const merged = attempt(() => checkedOf(codexRead, mergeCodexHooks(codex ?? {}, tools)));
+      if (merged instanceof UnreadShape) steps.push({ file: '.codex/hooks.json', action: 'advise', detail: `its ${merged.message}; ${by}` });
+      else if (merged === null) steps.push({ file: '.codex/hooks.json', action: 'keep', detail: 'Codex runs the guard, hook codex' });
+      else {
+        steps.push({
+          file: '.codex/hooks.json',
+          action: codex === null ? 'create' : 'update',
+          detail: 'Codex runs the guard before apply_patch, and before a shell command that runs it, hook codex; Codex runs a project\'s hook once it is trusted, in /hooks',
+          apply: () => Checked.write(merged),
+        });
+      }
     }
   }
   if (isDirectory(join(root, '.github', 'hooks'))) {
@@ -583,19 +586,22 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
     if (!isDirectory(join(root, agent.directory))) continue;
     const agentRead = await Snapshot.read(AGENT_FILES[agent.agent], root, agent.file);
     const current = agentRead.value;
-    const merged = current === 'unreadable' ? null : attempt(() => checkedOf(agentRead, mergeAgentHooks(current ?? {}, agent)));
     const where = agent.under === null ? `"${agent.event}"` : `"${agent.under}"."${agent.event}"`;
     const by = `add ${JSON.stringify(agent.item)} under ${where} by hand`;
-    if (current === 'unreadable') steps.push({ file: agent.file, action: 'advise', detail: `cannot be read as JSON; ${by}` });
-    else if (merged instanceof UnreadShape) steps.push({ file: agent.file, action: 'advise', detail: `its ${merged.message}; ${by}` });
-    else if (merged === null) steps.push({ file: agent.file, action: 'keep', detail: `${agent.name} runs the guard, hook ${agent.agent}` });
-    else {
-      steps.push({
-        file: agent.file,
-        action: current === null ? 'create' : 'update',
-        detail: `${agent.name} runs the guard before it writes a file, hook ${agent.agent}`,
-        apply: () => Checked.write(merged),
-      });
+    if (current === 'unreadable') {
+      steps.push({ file: agent.file, action: 'advise', detail: `cannot be read as JSON; ${by}` });
+    } else {
+      const merged = attempt(() => checkedOf(agentRead, mergeAgentHooks(current ?? {}, agent)));
+      if (merged instanceof UnreadShape) steps.push({ file: agent.file, action: 'advise', detail: `its ${merged.message}; ${by}` });
+      else if (merged === null) steps.push({ file: agent.file, action: 'keep', detail: `${agent.name} runs the guard, hook ${agent.agent}` });
+      else {
+        steps.push({
+          file: agent.file,
+          action: current === null ? 'create' : 'update',
+          detail: `${agent.name} runs the guard before it writes a file, hook ${agent.agent}`,
+          apply: () => Checked.write(merged),
+        });
+      }
     }
   }
 

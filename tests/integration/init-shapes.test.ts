@@ -136,6 +136,15 @@ describe('init where a value of the person stands where it would write one of an
     expect(plan).toContain('advise  .spec-brief.json\n        its "briefs" is not a non-empty string, the shape spec-brief reads, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n');
   });
 
+  it('adds the plugin beside a base the person named, and says nothing of measuring the archive', async () => {
+    const repo = repository({ '.spec-brief.json': JSON.stringify({ archiving: { base: 'origin/dev' } }) });
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(`update  .spec-brief.json\n        load spec-harness's plugin, "${PLUGIN}": `);
+    expect(result.stdout).not.toContain('measure the archive from');
+    expect(JSON.parse(repo.read('.spec-brief.json'))).toEqual({ archiving: { base: 'origin/dev' }, plugins: [PLUGIN] });
+  });
+
   it('names a refused path once where the merge refuses it too', async () => {
     const text = `${JSON.stringify({ archiving: { base: 3 } })}\n`;
     const repo = repository({ '.spec-brief.json': text });

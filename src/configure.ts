@@ -2203,9 +2203,9 @@ export function exportedFile(target: unknown): string | null {
  * `{ module, options }`. spec-brief also loads a plugin by a path, one that
  * starts with `.` or is absolute, read from the root; such a path is the
  * plugin when `isPluginFile` says it names the plugin's file, which only the
- * disk can tell. Without one, no path is: the default's `false` and an
- * `undefined` read the same in `some`, so that mutant is equivalent.
+ * disk can tell. Without one, no path is.
  */
+// mutation-equivalent next-line ArrowFunction `() => false` -> `() => undefined`: `some` reads an undefined as it reads false
 export function loadsPlugin(config: unknown, isPluginFile: (path: string) => boolean = () => false): boolean {
   const plugins = field(config, 'plugins');
   const names = (specifier: unknown): boolean =>
