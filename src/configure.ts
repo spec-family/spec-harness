@@ -2205,11 +2205,10 @@ export function exportedFile(target: unknown): string | null {
  * plugin when `isPluginFile` says it names the plugin's file, which only the
  * disk can tell. Without one, no path is.
  */
-// mutation-equivalent next-line ArrowFunction `() => false` -> `() => undefined`: `some` reads an undefined as it reads false
-export function loadsPlugin(config: unknown, isPluginFile: (path: string) => boolean = () => false): boolean {
+export function loadsPlugin(config: unknown, isPluginFile?: (path: string) => boolean): boolean {
   const plugins = field(config, 'plugins');
   const names = (specifier: unknown): boolean =>
-    specifier === PLUGIN || (typeof specifier === 'string' && (specifier.startsWith('.') || isAbsolute(specifier)) && isPluginFile(specifier));
+    specifier === PLUGIN || (typeof specifier === 'string' && (specifier.startsWith('.') || isAbsolute(specifier)) && isPluginFile?.(specifier) === true);
   return Array.isArray(plugins) && plugins.some((entry) => names(entry) || (isObject(entry) && names(entry['module'])));
 }
 
