@@ -1668,9 +1668,9 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       expect(pretty.code).toBe(1);
       // Said under the wiring, before what is said of each line.
       expect(pretty.stdout).toContain(
-        ["claude  init's entries: the guard hooks in .claude/settings.json", `        ${OFF}`, '        "hook claude --base main" in .claude/settings.json is more than init writes, and guards: the hook reads the line', ''].join('\n'),
+        ['claude  init\'s entries: the guard hooks in .claude/settings.json. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json', `        ${OFF}`, '        "hook claude --base main" in .claude/settings.json is more than init writes, and guards: the hook reads the line', ''].join('\n'),
       );
-      expect(await wiring(repo, {})).toMatchObject({ code: 1, state: 'init', hooksOff: '.claude/settings.json', notes: [OFF] });
+      expect(await wiring(repo, {})).toMatchObject({ code: 1, state: 'init', guarded: false, hooksOff: '.claude/settings.json', notes: [OFF] });
       // Where nothing is wired there is no guard to switch off: a note, which fails nothing.
       const bare = repository({ '.claude/settings.json': JSON.stringify({ disableAllHooks: true }) });
       const noted = await wiring(bare, {});
@@ -1743,12 +1743,12 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       const env = { ...newEnough(), CLAUDE_CODE_PLUGIN_CACHE_DIR: installPlugin(temp()) };
       const repo = aRepository({ '.claude/settings.json': JSON.stringify(ON) });
       const bare = await wiring(repo, env);
-      expect(bare).toMatchObject({ code: 1, state: 'plugin', presence: { state: 'present' }, pluginVersions: ['0.16.0'], pluginScripts: [{ script: SCRIPT, file: null, there: false }] });
+      expect(bare).toMatchObject({ code: 1, state: 'plugin', guarded: false, presence: { state: 'present' }, pluginVersions: ['0.16.0'], pluginScripts: [{ script: SCRIPT, file: null, there: false }] });
       expect(bare.notes).toEqual([`${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed, so Claude Code cannot start them and lets each write go ahead: ${INSTALL}`]);
       const pretty = await cli(['doctor'], repo.root, { env });
-      expect(pretty.stdout).toContain(`\nclaude  ${PLUGIN} and brings the guard hooks and the server\n        ${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed`);
+      expect(pretty.stdout).toContain(`\nclaude  ${PLUGIN} and brings the guard hooks and the server. Claude Code guards no write: this project has not installed what the plugin's hooks run\n        ${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed`);
       installHarness(repo.root);
-      expect(await wiring(repo, env)).toMatchObject({ code: 0, pluginScripts: [{ script: SCRIPT, file: null, there: true }], notes: [] });
+      expect(await wiring(repo, env)).toMatchObject({ code: 0, guarded: true, pluginScripts: [{ script: SCRIPT, file: null, there: true }], notes: [] });
     });
 
     it('reads what the version a cache holds runs, and says a plugin of the earlier scope, or of a release after the package installed', async () => {

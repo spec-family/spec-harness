@@ -1627,13 +1627,21 @@ export function serverEntry(mcp: unknown): ServerEntry {
   return isRecord(entry) ? 'registered' : 'unread';
 }
 
-/** What doctor notes of the server's entry where Claude Code cannot read it, or `null`. */
-export function describeServerEntry(wiring: Pick<ClaudeCodeWiring, 'serverEntry'>): string | null {
-  return wiring.serverEntry === 'unread' ? SERVER_UNREAD : null;
+/**
+ * What doctor notes of the server's entry where Claude Code cannot read it,
+ * or `null`. Beside a plugin settings turn on, which brings a server of its
+ * own, the entry is only to be taken out, as init says as well.
+ */
+export function describeServerEntry(wiring: Pick<ClaudeCodeWiring, 'plugin' | 'serverEntry'>): string | null {
+  if (wiring.serverEntry !== 'unread') return null;
+  return wiring.plugin === null ? SERVER_UNREAD : `note: ${SERVER_UNREAD_BESIDE}`;
 }
 
 /** What doctor notes of an entry {@link serverEntry} reads as `unread`. */
 export const SERVER_UNREAD = 'note: "mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it: make it one, and run spec-harness init --write';
+
+/** The same beside a plugin settings turn on, in doctor and in init: a server the person made of the entry would double the plugin's. */
+export const SERVER_UNREAD_BESIDE = '"mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it, and the server is the spec-harness plugin\'s to bring: take it out';
 
 /** A Claude Code settings file, named as a person finds it, and what reading it gave: an object, or nothing usable. */
 export interface ClaudeSettings {
@@ -2071,15 +2079,57 @@ export function guardSwitchedOff(wiring: Wired & Pick<ClaudeCodeWiring, 'hooksOf
   return wiring.hooksOff !== null && guardWired(wiring);
 }
 
+/** The wiring as what tells whether Claude Code guards a write reads it. */
+type Guarding = Wired & Pick<ClaudeCodeWiring, 'serverEntry' | 'hooksOff' | 'lines' | 'pluginScripts' | 'release'>;
+
+/** Whether Claude Code guards a write here, and what doctor says of the wiring. */
+interface GuardReading {
+  readonly guarded: boolean;
+  readonly detail: string;
+}
+
 /**
- * Whether Claude Code guards a write here: a settings file holds the guard
- * hooks, or a plugin settings turn on is on this machine or may be. Where
- * it does not, a server init registered checks nothing on its own, and
- * describeClaudeCode says so by this same test, so the sentence and doctor's
- * `guarded` agree.
+ * The one reading of whether Claude Code guards a write here: doctor's
+ * `guarded` and its sentence are both this function's, so they cannot
+ * disagree. The sentence says that no write is guarded exactly where
+ * `guarded` is `false`.
+ *
+ * A write is guarded where something brings the guard hooks, a settings
+ * file or a plugin that is on and may be on this machine, and nothing stops
+ * them all ({@link stoppedBy}).
  */
-export function guarded(wiring: Wired): boolean {
-  return wiring.hooks.length > 0 || (wiring.plugin !== null && wiring.presence?.state !== 'absent');
+function readClaudeCode(wiring: Guarding): GuardReading {
+  const brought = wiring.plugin !== null && wiring.presence?.state !== 'absent';
+  if (wiring.hooks.length === 0 && !brought) return { guarded: false, detail: describeUnwired(wiring) };
+  const stopped = stoppedBy(wiring, brought);
+  const detail = describeWired(wiring, stopped === null);
+  return stopped === null ? { guarded: true, detail } : { guarded: false, detail: `${detail}. Claude Code guards no write: ${stopped}` };
+}
+
+/**
+ * Why none of the guard hooks that settings files or the plugin bring
+ * guards a write, or `null` where one does: `disableAllHooks` is `true`,
+ * Claude Code is too old to run them, no line of the hook that Claude Code
+ * waits on before a write does anything but let it go ahead, or what the
+ * plugin's hooks run is not there. A line that holds every write lets none
+ * past unguarded.
+ *
+ * What cannot be told is no reason: a line only a shell can read, or
+ * whether the plugin is on this machine. doctor says that it cannot, and
+ * fails for it under --strict.
+ */
+function stoppedBy(wiring: Guarding, brought: boolean): string | null {
+  const { hooksOff, release } = wiring;
+  if (hooksOff !== null) return `"disableAllHooks" is true in ${hooksOff}`;
+  if (release?.state === 'outdated') return `Claude Code ${release.version} is too old to run the hooks`;
+  if (wiring.lines.some((line) => isStarted(line.before) && line.state !== 'off')) return null;
+  if (!brought) return 'no line of the hook there guards one before it is made';
+  return describePluginScripts(wiring) === null ? null : "this project has not installed what the plugin's hooks run";
+}
+
+/** Whether Claude Code guards a write here, as {@link describeClaudeCode} says. */
+export function guarded(wiring: Guarding): boolean {
+  return readClaudeCode(wiring).guarded;
 }
 
 /** Whether something brings the guard hooks: a settings file that holds them, or a plugin settings turn on that may be on this machine. */
@@ -2120,24 +2170,42 @@ function unguarded(plugin: EnabledPlugin, detail: string, wiring: Wired): string
   return `${isAbsent(plugin, detail, 'no hook')}, and Claude Code guards no write. To have the guard, ${bring(plugin)}, or ${turnOff(plugin)} and ${runInit(wiring)}`;
 }
 
-/** What `doctor` says of the wiring, and what to do when it is doubled or missing. */
-export function describeClaudeCode(wiring: Wired): string {
-  const { plugin } = wiring;
-  const entries = [...wiring.hooks.map((file) => `the guard hooks in ${file}`), ...(wiring.server ? ['the server in .mcp.json'] : [])].join(', ');
-  const own = `init's entries: ${entries}`;
-  if (plugin === null) {
-    if (entries === '') return `neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${runInit(wiring)}, or install the plugin`;
-    // The server alone checks no write, as where init left a settings file
-    // it could not read: init names the key when it runs again.
-    if (!guarded(wiring)) return `${entries}, and neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${runInit(wiring)}, which names any key of ${PROJECT_SETTINGS} it cannot read`;
-    return own;
+/**
+ * What `doctor` says of the wiring, what to do when it is doubled or
+ * missing, and that Claude Code guards no write, with why, exactly where
+ * {@link guarded} is `false`.
+ */
+export function describeClaudeCode(wiring: Guarding): string {
+  return readClaudeCode(wiring).detail;
+}
+
+/** What is said where nothing brings the guard hooks: no settings file holds them, and the plugin is off or not on this machine. */
+function describeUnwired(wiring: Wired): string {
+  const { plugin, server } = wiring;
+  if (plugin !== null) {
+    // Beside the server the plugin is a note under it (describePresence).
+    return server ? "init's entries: the server in .mcp.json, which guards no write" : unguarded(plugin, absence(wiring)!.detail, wiring);
   }
+  const neither = `neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${runInit(wiring)}`;
+  // The server alone checks no write, as where init left a settings file
+  // it could not read: init names the key when it runs again.
+  return server ? `the server in .mcp.json, and ${neither}, which names any key of ${PROJECT_SETTINGS} it cannot read` : `${neither}, or install the plugin`;
+}
+
+/** What brings the guard hooks, and what is doubled, or would be where the hooks guard no write. */
+function describeWired(wiring: Guarding, guards: boolean): string {
+  const { plugin } = wiring;
+  const hooks = wiring.hooks.map((file) => `the guard hooks in ${file}`);
+  const own = `init's entries: ${[...hooks, ...(wiring.server ? ['the server in .mcp.json'] : [])].join(', ')}`;
+  if (plugin === null) return own;
   const absent = absence(wiring);
-  if (absent !== null && entries !== '') return own;
-  if (absent !== null) return absent.state === 'unchecked' ? `${isOn(plugin)}; ${absent.detail}` : unguarded(plugin, absent.detail, wiring);
-  if (entries === '') return `${isOn(plugin)} and brings the guard hooks and the server`;
-  const twice = [...(wiring.hooks.length > 0 ? [PARTS.hooks.twice] : []), ...(wiring.server ? [PARTS.server.twice] : [])].join(' and ');
-  return `${isOn(plugin)}, beside ${entries}: ${twice}. Keep one: take spec-harness's entries out of those files, or ${turnOff(plugin)}`;
+  if (absent !== null) return hooks.length > 0 || wiring.server ? own : `${isOn(plugin)}; ${absent.detail}`;
+  // An entry Claude Code cannot read registers no server a second time, and is said on its own (describeServerEntry).
+  const server = wiring.serverEntry === 'registered';
+  if (hooks.length === 0 && !server) return `${isOn(plugin)} and brings the guard hooks and the server`;
+  const beside = [...hooks, ...(server ? ['the server in .mcp.json'] : [])].join(', ');
+  const twice = [...(hooks.length > 0 ? [guards ? PARTS.hooks.twice : 'every write would be guarded twice'] : []), ...(server ? [PARTS.server.twice] : [])].join(' and ');
+  return `${isOn(plugin)}, beside ${beside}: ${twice}. Keep one: take spec-harness's entries out of those files, or ${turnOff(plugin)}`;
 }
 
 /** The spec-brief plugin this package ships, as spec-brief's `plugins` names it. */
@@ -2284,7 +2352,9 @@ function missAt(config: unknown, key: string, shape: Shape<unknown>): Miss | nul
 export function specBriefRefusal(config: unknown): Miss | null {
   const archiving = field(config, 'archiving');
   const base = field(archiving, 'base');
+  const schema = field(config, '$schema');
   return (
+    (schema === undefined || typeof schema === 'string' ? null : { path: ['$schema'], noun: 'a string' }) ??
     missAt(config, 'plugins', PLUGINS) ??
     missAt(config, 'briefs', NONEMPTY) ??
     missAt(config, 'archive', NONEMPTY) ??

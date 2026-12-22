@@ -130,6 +130,18 @@ function refusal(run: () => unknown): { readonly path: readonly (string | number
 
 const SCRIPT = '${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js';
 
+type Wiring = Parameters<typeof describeClaudeCode>[0];
+
+/**
+ * A wiring as doctor reads one, of what a test names: a line of init's
+ * before a write and after it in each settings file of `hooks`, a server
+ * Claude Code reads, and nothing that stops the hooks.
+ */
+function wired(named: Omit<Partial<Wiring>, 'lines'> & Pick<Wiring, 'plugin' | 'hooks' | 'server'> & { readonly lines?: readonly Partial<Wiring['lines'][number]>[] }): Wiring {
+  const { lines = named.hooks.map((file) => ({ file, state: 'guards', before: ['Write'], after: ['Write'] })), ...rest } = named;
+  return { serverEntry: named.server ? 'registered' : null, hooksOff: null, pluginScripts: null, release: null, ...rest, lines: lines as Wiring['lines'] };
+}
+
 describe('the file an exports target names for an import, as Node resolves it', () => {
   it('is a string that starts with ./, and nothing else', () => {
     expect(exportedFile('./dist/plugin.js')).toBe('./dist/plugin.js');
@@ -482,11 +494,19 @@ describe('the Claude Code plugin beside init\'s entries (ADR-0012)', () => {
       expect(serverEntry({ mcpServers: servers }), JSON.stringify(servers)).toBe('unread');
       expect(registersServer({ mcpServers: servers }), JSON.stringify(servers)).toBe(false);
     }
-    expect(describeServerEntry({ serverEntry: 'unread' })).toBe(SERVER_UNREAD);
+    expect(describeServerEntry({ plugin: null, serverEntry: 'unread' })).toBe(SERVER_UNREAD);
     expect(SERVER_UNREAD).toBe(
       'note: "mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it: make it one, and run spec-harness init --write',
     );
-    for (const entry of ['registered', null] as const) expect(describeServerEntry({ serverEntry: entry }), String(entry)).toBeNull();
+    // Beside a plugin that settings turn on, a server made of the entry would be a second one.
+    const plugin = { id: 'spec-harness@spec-tools', file: USER };
+    expect(describeServerEntry({ plugin, serverEntry: 'unread' })).toBe(
+      'note: "mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it, and the server is the spec-harness plugin\'s to bring: take it out',
+    );
+    for (const entry of ['registered', null] as const) {
+      expect(describeServerEntry({ plugin: null, serverEntry: entry }), String(entry)).toBeNull();
+      expect(describeServerEntry({ plugin, serverEntry: entry }), String(entry)).toBeNull();
+    }
   });
 
   it('refuses an mcpServers it would replace, null among them, and keeps an entry of the person\'s', () => {
@@ -496,14 +516,78 @@ describe('the Claude Code plugin beside init\'s entries (ADR-0012)', () => {
 
   it('says Claude Code guards a write where a settings file holds the guard hooks, or a plugin that may be on this machine brings them', () => {
     const plugin = { id: 'spec-harness@spec-tools', file: USER };
-    expect(guarded({ plugin: null, hooks: [], server: true })).toBe(false);
-    expect(guarded({ plugin: null, hooks: [], server: false })).toBe(false);
-    expect(guarded({ plugin: null, hooks: ['.claude/settings.json'], server: false })).toBe(true);
-    expect(guarded({ plugin, hooks: [], server: false })).toBe(true);
-    expect(guarded({ plugin, hooks: [], server: false, presence: null })).toBe(true);
-    expect(guarded({ plugin, hooks: [], server: true, presence: { state: 'absent', detail: 'd' } })).toBe(false);
-    expect(guarded({ plugin, hooks: ['.claude/settings.json'], server: false, presence: { state: 'absent', detail: 'd' } })).toBe(true);
-    for (const presence of [{ state: 'present', detail: null }, { state: 'unknown', detail: 'd' }, { state: 'unchecked', detail: 'd' }] as const) expect(guarded({ plugin, hooks: [], server: false, presence }), presence.state).toBe(true);
+    expect(guarded(wired({ plugin: null, hooks: [], server: true }))).toBe(false);
+    expect(guarded(wired({ plugin: null, hooks: [], server: false }))).toBe(false);
+    expect(guarded(wired({ plugin: null, hooks: ['.claude/settings.json'], server: false }))).toBe(true);
+    expect(guarded(wired({ plugin, hooks: [], server: false }))).toBe(true);
+    expect(guarded(wired({ plugin, hooks: [], server: false, presence: null }))).toBe(true);
+    expect(guarded(wired({ plugin, hooks: [], server: true, presence: { state: 'absent', detail: 'd' } }))).toBe(false);
+    expect(guarded(wired({ plugin, hooks: ['.claude/settings.json'], server: false, presence: { state: 'absent', detail: 'd' } }))).toBe(true);
+    for (const presence of [{ state: 'present', detail: null }, { state: 'unknown', detail: 'd' }, { state: 'unchecked', detail: 'd' }] as const) expect(guarded(wired({ plugin, hooks: [], server: false, presence })), presence.state).toBe(true);
+  });
+
+  describe('where something brings the guard hooks and they guard no write', () => {
+    const plugin = { id: 'spec-harness@spec-tools', file: USER };
+    const on = `the spec-harness plugin is on (spec-harness@spec-tools in ${USER})`;
+    const hooks = ['.claude/settings.json'];
+    const own = "init's entries: the guard hooks in .claude/settings.json";
+
+    /** The one sentence and the field, which are to agree on every wiring asked about here. */
+    function told(wiring: Parameters<typeof wired>[0]): string {
+      const detail = describeClaudeCode(wired(wiring));
+      expect(guarded(wired(wiring)), detail).toBe(!detail.includes('guards no write'));
+      return detail;
+    }
+
+    it('says so under disableAllHooks, whatever brings them, and that they would guard a write twice', () => {
+      const why = 'Claude Code guards no write: "disableAllHooks" is true in .claude/settings.local.json';
+      const hooksOff = '.claude/settings.local.json';
+      expect(told({ plugin: null, hooks, server: false, hooksOff })).toBe(`${own}. ${why}`);
+      expect(told({ plugin, hooks: [], server: false, hooksOff })).toBe(`${on} and brings the guard hooks and the server. ${why}`);
+      expect(told({ plugin, hooks, server: true, hooksOff })).toBe(
+        `${on}, beside the guard hooks in .claude/settings.json, the server in .mcp.json: every write would be guarded twice and the server is registered twice. Keep one: take spec-harness's entries out of those files, or turn the plugin off for this project with claude plugin disable spec-harness@spec-tools --scope local. ${why}`,
+      );
+      // With nothing to switch off, what would bring a guard is said alone.
+      expect(told({ plugin: null, hooks: [], server: false, hooksOff })).toBe(told({ plugin: null, hooks: [], server: false }));
+    });
+
+    it('says so under a Claude Code too old to run them, and not under one that is not or cannot be told', () => {
+      const release = { state: 'outdated', version: '2.1.100' } as const;
+      expect(told({ plugin: null, hooks, server: false, release })).toBe(`${own}. Claude Code guards no write: Claude Code 2.1.100 is too old to run the hooks`);
+      expect(told({ plugin, hooks: [], server: false, release })).toContain('. Claude Code guards no write: ');
+      expect(told({ plugin: null, hooks, server: false, release: { state: 'ok', version: '2.1.200' } })).toBe(own);
+      expect(told({ plugin: null, hooks, server: false, release: { state: 'unknown', reason: 'r' } })).toBe(own);
+    });
+
+    it('says so where no line of the hook that Claude Code waits on before a write checks one', () => {
+      const none = `${own}. Claude Code guards no write: no line of the hook there guards one before it is made`;
+      const after = { state: 'guards', before: [], after: ['Write'] } as const;
+      expect(told({ plugin: null, hooks, server: false, lines: [after] })).toBe(none);
+      expect(told({ plugin: null, hooks, server: false, lines: [{ ...after, before: ['Write'], state: 'off' }] })).toBe(none);
+      // Beside a plugin that is not on this machine too.
+      expect(told({ plugin, presence: { state: 'absent', detail: 'd' }, hooks, server: false, lines: [after] })).toBe(none);
+      // One line that does is enough, and one that holds every write, or that cannot be told, lets none past that doctor knows of.
+      for (const line of [{ state: 'guards', before: ['Bash'] }, { state: 'held', before: ['Write'] }, { state: 'unknown', before: ['Write'] }, { state: 'unknown', before: null }] as const) {
+        expect(told({ plugin: null, hooks, server: false, lines: [after, line] }), JSON.stringify(line)).toBe(own);
+      }
+      // The plugin guards where the line does not.
+      expect(told({ plugin, hooks, server: false, lines: [after] })).toContain(': every write is guarded twice. Keep one: ');
+    });
+
+    it("says so where the plugin alone brings them and what they run is not installed", () => {
+      const gone = [{ script: 'node_modules/@spec-family/spec-harness/bin/spec-harness.js', there: false }] as never;
+      const there = [{ script: 'node_modules/@spec-family/spec-harness/bin/spec-harness.js', there: true }] as never;
+      expect(told({ plugin, hooks: [], server: false, pluginScripts: gone })).toBe(
+        `${on} and brings the guard hooks and the server. Claude Code guards no write: this project has not installed what the plugin's hooks run`,
+      );
+      expect(told({ plugin, hooks: [], server: false, pluginScripts: there })).toBe(`${on} and brings the guard hooks and the server`);
+      expect(told({ plugin, hooks, server: false, pluginScripts: gone })).toContain(', beside the guard hooks in .claude/settings.json: ');
+    });
+
+    it('counts no server Claude Code cannot read as registered twice', () => {
+      expect(told({ plugin, hooks: [], server: true, serverEntry: 'unread' })).toBe(`${on} and brings the guard hooks and the server`);
+      expect(told({ plugin, hooks, server: true, serverEntry: 'unread' })).toContain(`${on}, beside the guard hooks in .claude/settings.json: every write is guarded twice. Keep one: `);
+    });
   });
 
   it('reads the plugin as on when a settings file enables it, from any marketplace that names it spec-harness', () => {
@@ -591,23 +675,23 @@ describe('the Claude Code plugin beside init\'s entries (ADR-0012)', () => {
     const off = 'turn the plugin off for this project with claude plugin disable spec-harness@spec-tools --scope local';
     const on = `the spec-harness plugin is on (spec-harness@spec-tools in ${USER})`;
     for (const wiring of [{ plugin: null, hooks: [], server: false }, { plugin: null, hooks: [], server: false, unloaded: null }]) {
-      expect(describeClaudeCode(wiring)).toBe(
+      expect(describeClaudeCode(wired(wiring))).toBe(
         'neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: run spec-harness init --write, or install the plugin',
       );
     }
-    expect(describeClaudeCode({ plugin: null, hooks: ['.claude/settings.json'], server: true })).toBe("init's entries: the guard hooks in .claude/settings.json, the server in .mcp.json");
+    expect(describeClaudeCode(wired({ plugin: null, hooks: ['.claude/settings.json'], server: true }))).toBe("init's entries: the guard hooks in .claude/settings.json, the server in .mcp.json");
     // The server alone checks no write: init left no guard hook, as where it could not read the settings file.
-    expect(describeClaudeCode({ plugin: null, hooks: [], server: true })).toBe(
+    expect(describeClaudeCode(wired({ plugin: null, hooks: [], server: true }))).toBe(
       'the server in .mcp.json, and neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: run spec-harness init --write, which names any key of .claude/settings.json it cannot read',
     );
-    expect(describeClaudeCode({ plugin, hooks: [], server: false })).toBe(`${on} and brings the guard hooks and the server`);
-    expect(describeClaudeCode({ plugin, hooks: ['.claude/settings.json', '.claude/settings.local.json'], server: true })).toBe(
+    expect(describeClaudeCode(wired({ plugin, hooks: [], server: false }))).toBe(`${on} and brings the guard hooks and the server`);
+    expect(describeClaudeCode(wired({ plugin, hooks: ['.claude/settings.json', '.claude/settings.local.json'], server: true }))).toBe(
       `${on}, beside the guard hooks in .claude/settings.json, the guard hooks in .claude/settings.local.json, the server in .mcp.json: every write is guarded twice and the server is registered twice. Keep one: take spec-harness's entries out of those files, or ${off}`,
     );
-    expect(describeClaudeCode({ plugin, hooks: ['.claude/settings.json'], server: false })).toBe(
+    expect(describeClaudeCode(wired({ plugin, hooks: ['.claude/settings.json'], server: false }))).toBe(
       `${on}, beside the guard hooks in .claude/settings.json: every write is guarded twice. Keep one: take spec-harness's entries out of those files, or ${off}`,
     );
-    expect(describeClaudeCode({ plugin, hooks: [], server: true })).toBe(
+    expect(describeClaudeCode(wired({ plugin, hooks: [], server: true }))).toBe(
       `${on}, beside the server in .mcp.json: the server is registered twice. Keep one: take spec-harness's entries out of those files, or ${off}`,
     );
   });
@@ -616,12 +700,12 @@ describe('the Claude Code plugin beside init\'s entries (ADR-0012)', () => {
     // init --write, as advised, only advised the array in turn: the advice is the one at the end.
     const unloaded = { event: 'PreToolUse', matcher: '["Bash"]' };
     const mend = `${describeArrayMatcher('.claude/settings.json', unloaded)}, those init writes among them: ${ONE_STRING}, then run spec-harness init --write`;
-    expect(describeClaudeCode({ plugin: null, hooks: [], server: false, unloaded })).toBe(`neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${mend}, or install the plugin`);
+    expect(describeClaudeCode(wired({ plugin: null, hooks: [], server: false, unloaded }))).toBe(`neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${mend}, or install the plugin`);
     expect(mend).toBe(
       '.claude/settings.json has an array for a matcher under PreToolUse, ["Bash"], which Claude Code lists as an invalid setting, and beside one under PreToolUse or PermissionRequest it loads none of the file\'s other hooks, those init writes among them: write the matcher as one string, its names between "|", then run spec-harness init --write',
     );
     // What is wired is said as it was.
-    expect(describeClaudeCode({ plugin: null, hooks: [], server: true, unloaded })).toBe(`the server in .mcp.json, and neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${mend}, which names any key of .claude/settings.json it cannot read`);
+    expect(describeClaudeCode(wired({ plugin: null, hooks: [], server: true, unloaded }))).toBe(`the server in .mcp.json, and neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${mend}, which names any key of .claude/settings.json it cannot read`);
   });
 });
 
@@ -696,7 +780,11 @@ describe('spec-brief\'s plugins', () => {
     }
     for (const archiving of [3, 'main', [], null]) expect(specBriefRefusal({ archiving }), JSON.stringify(archiving)).toEqual({ path: ['archiving'], noun: 'an object' });
     for (const base of [3, true, {}, []]) expect(specBriefRefusal({ archiving: { base } }), JSON.stringify(base)).toEqual({ path: ['archiving', 'base'], noun: 'a string or null' });
-    // In this order: plugins, briefs, archive, archiving, its base.
+    for (const $schema of [3, null, {}, []]) expect(specBriefRefusal({ $schema }), JSON.stringify($schema)).toEqual({ path: ['$schema'], noun: 'a string' });
+    // spec-brief's own schema takes any string there, a blank one among them.
+    for (const $schema of ['./schema.json', '']) expect(specBriefRefusal({ $schema }), $schema).toBeNull();
+    // In this order: $schema, plugins, briefs, archive, archiving, its base.
+    expect(specBriefRefusal({ $schema: 3, plugins: 3 })?.path).toEqual(['$schema']);
     expect(specBriefRefusal({ plugins: 3, briefs: 3 })?.path).toEqual(['plugins']);
     expect(specBriefRefusal({ briefs: 3, archive: 3 })?.path).toEqual(['briefs']);
     expect(specBriefRefusal({ archive: 3, archiving: 3 })?.path).toEqual(['archive']);
@@ -1386,31 +1474,31 @@ describe('the plugin that settings turn on, and whether it is on this machine (A
   });
 
   it('is said as no guard where it is not on the machine and nothing else is wired, with what would bring it', () => {
-    expect(describeClaudeCode({ plugin, presence: gone, hooks: [], server: false })).toBe(
+    expect(describeClaudeCode(wired({ plugin, presence: gone, hooks: [], server: false }))).toBe(
       `${ON} and is not on this machine, so it brings no hook here: why, and Claude Code guards no write. To have the guard, ${BRING}, or ${OFF} and run spec-harness init --write`,
     );
     // Where an array unloads the project's settings, init writes no hook there either, which is said first.
     const unloaded = { event: 'PermissionRequest', matcher: '["Read"]' };
     const mend = `${describeArrayMatcher('.claude/settings.json', unloaded)}, those init writes among them: ${ONE_STRING}, then run spec-harness init --write`;
-    expect(describeClaudeCode({ plugin, presence: gone, hooks: [], server: false, unloaded })).toBe(
+    expect(describeClaudeCode(wired({ plugin, presence: gone, hooks: [], server: false, unloaded }))).toBe(
       `${ON} and is not on this machine, so it brings no hook here: why, and Claude Code guards no write. To have the guard, ${BRING}, or ${OFF} and ${mend}`,
     );
-    expect(describePresence({ plugin, presence: gone, hooks: [], server: true, unloaded })).toBe(describeClaudeCode({ plugin, presence: gone, hooks: [], server: false, unloaded }));
+    expect(describePresence({ plugin, presence: gone, hooks: [], server: true, unloaded })).toBe(describeClaudeCode(wired({ plugin, presence: gone, hooks: [], server: false, unloaded })));
     expect(describePresence({ plugin, presence: gone, hooks: [], server: false })).toBeNull();
     // Beside init's entries those are the wiring, and the plugin is a note under them.
-    expect(describeClaudeCode({ plugin, presence: gone, hooks: [PROJECT], server: true })).toBe("init's entries: the guard hooks in .claude/settings.json, the server in .mcp.json");
+    expect(describeClaudeCode(wired({ plugin, presence: gone, hooks: [PROJECT], server: true }))).toBe("init's entries: the guard hooks in .claude/settings.json, the server in .mcp.json");
     expect(describePresence({ plugin, presence: gone, hooks: [PROJECT], server: true })).toBe(
       `${ON} and is not on this machine, so it brings no hook here: why. With the plugin installed as well, every write is guarded twice: ${OFF}`,
     );
     // The server alone guards nothing: said as no guard, under it.
-    expect(describeClaudeCode({ plugin, presence: gone, hooks: [], server: true })).toBe("init's entries: the server in .mcp.json");
-    expect(describePresence({ plugin, presence: gone, hooks: [], server: true })).toBe(describeClaudeCode({ plugin, presence: gone, hooks: [], server: false }));
+    expect(describeClaudeCode(wired({ plugin, presence: gone, hooks: [], server: true }))).toBe("init's entries: the server in .mcp.json, which guards no write");
+    expect(describePresence({ plugin, presence: gone, hooks: [], server: true })).toBe(describeClaudeCode(wired({ plugin, presence: gone, hooks: [], server: false })));
   });
 
   it('is said as the plugin where it is there or cannot be told, and what cannot be told is said beside it', () => {
     for (const presence of [here, untold, null]) {
-      expect(describeClaudeCode({ plugin, presence, hooks: [], server: false })).toBe(`${ON} and brings the guard hooks and the server`);
-      expect(describeClaudeCode({ plugin, presence, hooks: [PROJECT], server: false })).toContain(', beside the guard hooks in .claude/settings.json: every write is guarded twice. ');
+      expect(describeClaudeCode(wired({ plugin, presence, hooks: [], server: false }))).toBe(`${ON} and brings the guard hooks and the server`);
+      expect(describeClaudeCode(wired({ plugin, presence, hooks: [PROJECT], server: false }))).toContain(', beside the guard hooks in .claude/settings.json: every write is guarded twice. ');
     }
     for (const presence of [here, null]) expect(describePresence({ plugin, presence, hooks: [], server: false })).toBeNull();
     // Nor is there more to say of a plugin that is there beside entries of init's: the double install is the wiring's own sentence.
@@ -1486,8 +1574,9 @@ describe('the plugin that settings turn on, and whether it is on this machine (A
       expect(wiringState({ plugin, presence, hooks: [], server: true })).toBe('init');
       expect(guardWired({ plugin, presence, hooks: [], server: true })).toBe(false);
       expect(guardSwitchedOff({ plugin, presence, hooks: [], server: false, hooksOff: PROJECT })).toBe(false);
-      expect(describeClaudeCode({ plugin, presence, hooks: [], server: false })).toBe(`${ON}; ${RUNNER}`);
-      expect(describeClaudeCode({ plugin, presence, hooks: [PROJECT], server: false })).toBe("init's entries: the guard hooks in .claude/settings.json");
+      expect(describeClaudeCode(wired({ plugin, presence, hooks: [], server: false }))).toBe(`${ON}; ${RUNNER}`);
+      expect(describeClaudeCode(wired({ plugin, presence, hooks: [PROJECT], server: false }))).toBe("init's entries: the guard hooks in .claude/settings.json");
+      expect(describeClaudeCode(wired({ plugin, presence, hooks: [], server: true }))).toBe("init's entries: the server in .mcp.json");
       expect(describePresence({ plugin, presence, hooks: [], server: false })).toBeNull();
       expect(describePresence({ plugin, presence, hooks: [PROJECT], server: false })).toBe(`${ON}; ${RUNNER}`);
       expect(describePresence({ plugin, presence, hooks: [], server: true })).toBe(`${ON}; ${RUNNER}`);

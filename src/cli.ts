@@ -899,6 +899,8 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // this machine, or cannot be told to be, and disableAllHooks, which
   // switches off whatever hooks there are.
   const switchedOff = guardSwitchedOff(wiring);
+  // The sentence and `guarded` read the release too: one too old runs no hook.
+  const told = { ...wiring, release };
   // And whether the hook is started as a session starts, where settings hold
   // the guard: a note, failing nothing, and `sessionStart` in the document.
   const atStart = wiring.hooks.length > 0 && !wiring.sessionStart ? NO_SESSION_START : null;
@@ -965,9 +967,9 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         plugin: { state: plugin.kind, file: 'file' in plugin ? plugin.file : null, detail: describePlugin(plugin) },
         claudeCode: {
           state: claude,
-          guarded: configure.guarded(wiring),
+          guarded: configure.guarded(told),
           ...wiring,
-          detail: describeClaudeCode(wiring),
+          detail: describeClaudeCode(told),
           notes: wiringNotes,
           release:
             release === null
@@ -993,7 +995,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         ...more(signerNotes),
         `protect ${describeProtection(workspace.config.protectHarness, workspace.config.protectHarnessSet)}`,
         `plugin  ${describePlugin(plugin)}`,
-        `claude  ${describeClaudeCode(wiring)}`,
+        `claude  ${describeClaudeCode(told)}`,
         ...more(wiringNotes),
         ...more(lineNotes),
         ...more(release === null ? [] : [describeClaudeRelease(release)]),
