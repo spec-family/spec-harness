@@ -10,11 +10,14 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 // `Checked.of`; the writes are recorded at the one writer every check leads
 // to, and spec-brief's init, which writes its file itself, where it is run.
 const timeline = vi.hoisted((): string[] => []);
+// The file whose merge fails other than by a refusal, for the one test that has one.
+const failing = vi.hoisted(() => ({ file: '' }));
 
 vi.mock('../../src/shape.js', async (original) => {
   const actual = await original<typeof import('../../src/shape.js')>();
   const kept: typeof actual.kept = (file, current, next) => {
     timeline.push(`merge ${file.names[0]!}`);
+    if (file.names[0] === failing.file) throw new Error(`${failing.file} failed as it merged`);
     return actual.kept(file, current, next);
   };
   const existing: typeof actual.existing = (file, container, key, shape, absent) => {
@@ -74,6 +77,7 @@ afterAll(cleanup);
 afterEach(() => {
   vi.restoreAllMocks();
   timeline.length = 0;
+  failing.file = '';
 });
 
 type Path = readonly (string | number)[];
@@ -249,5 +253,15 @@ describe('init --write checks every file before it writes the first (§8.5)', ()
     expect(repo.read('.mcp.json')).toBe(text);
     const settings = JSON.parse(repo.read('.claude/settings.json')) as { hooks: Record<string, { hooks: unknown[] }[]> };
     expect(settings.hooks['PreToolUse']![0]!.hooks[0]).toEqual(GUARD_HOOK);
+  });
+});
+
+describe("init's plan where a merge fails other than by a refusal", () => {
+  it('lets the error go on, where a refusal is advice', async () => {
+    const repo = project();
+    const io = { stdout: { write: () => true }, stderr: { write: () => true }, cwd: repo.root, env: {} };
+    const workspace = await openWorkspace({ root: repo.root }, io);
+    failing.file = '.mcp.json';
+    await expect(plan(workspace, parseOptions(['init']), io)).rejects.toThrow(/^\.mcp\.json failed as it merged$/);
   });
 });
