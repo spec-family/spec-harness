@@ -5,7 +5,9 @@
  * Pure: `setup.ts` and the command line read the files and ask git, and
  * write what these return, so the unit suite reaches all of it.
  * Each merge keeps what a person wrote and returns `null` when there is
- * nothing to add.
+ * nothing to add. Each returns through `kept` (shape.ts), which throws an
+ * UnreadShape, a TypeError, where the merge would change the kind of a
+ * value the person wrote: replacing it would lose it.
  */
 
 import { isAbsolute, join } from 'node:path';
@@ -13,6 +15,7 @@ import { runInNewContext } from 'node:vm';
 
 import { CALLABLE_TOOLS, HOOK_BUDGET_MS } from './hooks.js';
 import { literal } from './literal.js';
+import { AGENT_FILES, CODEX, describeMiss, existing, isRecord, kept, MCP, NONEMPTY, PATTERNS, PLUGINS, SETTINGS, SPEC_BRIEF, SPEC_GRAPH, type Miss, type Shape } from './shape.js';
 import type { AllowedSigner } from './signers.js';
 import type { LocalBranch } from './types.js';
 import { namedTree, type HookLine } from './usage.js';
@@ -23,6 +26,15 @@ type Json = Record<string, unknown>;
 
 function isObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null;
+}
+
+/**
+ * A container a merge writes into, where it is an object; anything else
+ * reads as none. The merge then writes an object there, and `kept` refuses
+ * it for the kind it would change, so what the person wrote stays.
+ */
+function record(value: unknown): Json {
+  return isRecord(value) ? value : {};
 }
 
 function sameStrings(value: unknown, expected: readonly string[]): boolean {
@@ -441,6 +453,11 @@ function answered(event: string, matcher: unknown, hook: Json, pattern: PatternR
  * writes starts the hook for them as well ({@link withWritingTools}). A line
  * that guards already is kept as it stands, and `doctor` says what to add
  * to it ({@link describeUnguarded}).
+ *
+ * It throws an UnreadShape, a TypeError, where `hooks`, `PreToolUse` or
+ * `PostToolUse` is there and is not what Claude Code reads: an object, and
+ * a list under each event, `null` among them. Replacing either would lose
+ * what the person wrote, and filling a `null` is not on Claude Code's page.
  */
 export function mergeClaudeSettings(
   current: Json,
@@ -449,7 +466,7 @@ export function mergeClaudeSettings(
   matching: Matching = TODAY,
   tools: readonly string[] = [],
 ): Json | null {
-  const hooks = isObject(current['hooks']) ? current['hooks'] : {};
+  const hooks = record(current['hooks']);
   const theirs = harnessEntries(current).some((entry) => !isGuard(entry.hook) && !isReleasedGuard(entry.hook) && isHook(entry.words) && isStarted(toolsOf(entry, pattern, matching)));
   if (theirs) return null;
   let changed = false;
@@ -479,7 +496,7 @@ export function mergeClaudeSettings(
       changed = true;
     }
   }
-  return changed ? { ...current, hooks: next } : null;
+  return kept(SETTINGS, current, changed ? { ...current, hooks: next } : null);
 }
 
 /**
@@ -488,14 +505,15 @@ export function mergeClaudeSettings(
  * under both `PreToolUse` and `PostToolUse`, a file init writes no hook
  * into or one it has yet to complete; and where a line of the hook stands
  * under `SessionStart` already, init's or one `isHook` knows, which would
- * say the same twice (ADR-0012).
+ * say the same twice (ADR-0012). It throws an UnreadShape where
+ * `SessionStart` is there and is not a list.
  */
 export function withSessionStart(settings: Json, isHook: (words: readonly string[]) => boolean): Json | null {
-  const hooks = isObject(settings['hooks']) ? settings['hooks'] : {};
+  const hooks = record(settings['hooks']);
   const own = GUARDED_EVENTS.every((event) => harnessEntries({ hooks: { [event]: hooks[event] } }).some((entry) => isGuard(entry.hook)));
   if (!own || startsSessions(settings, isHook)) return null;
   const listed = hooks[AT_START];
-  return { ...settings, hooks: { ...hooks, [AT_START]: [...(Array.isArray(listed) ? listed : []), { hooks: [{ ...GUARD_HOOK, args: [...GUARD_ARGS] }] }] } };
+  return kept(SETTINGS, settings, { ...settings, hooks: { ...hooks, [AT_START]: [...(Array.isArray(listed) ? listed : []), { hooks: [{ ...GUARD_HOOK, args: [...GUARD_ARGS] }] }] } });
 }
 
 /** The events init writes its own line under. */
@@ -511,10 +529,11 @@ const INIT_EVENTS: readonly string[] = [BEFORE, AFTER, AT_START];
  * its timeout among them, do what exit 2 does on its event: before a write,
  * hold it. What a release before 2.1.295 does with the key is on no page, so
  * init writes it only where it is asked to (ADR-0012). An entry a person
- * wrote is theirs, and is left as it is.
+ * wrote is theirs, and is left as it is. It throws an UnreadShape where an
+ * entry of init's holds an `onFailure` that is not a string.
  */
 export function withOnFailure(settings: Json): Json | null {
-  const hooks = isObject(settings['hooks']) ? settings['hooks'] : {};
+  const hooks = record(settings['hooks']);
   const unblocked = (hook: unknown): boolean => isGuard(hook) && (hook as Json)['onFailure'] !== 'block';
   const next: Json = { ...hooks };
   let changed = false;
@@ -524,7 +543,7 @@ export function withOnFailure(settings: Json): Json | null {
     next[event] = groups.map((group) => (hooksOf(group).some(unblocked) ? { ...(group as Json), hooks: hooksOf(group).map((hook) => (unblocked(hook) ? { ...(hook as Json), onFailure: 'block' } : hook)) } : group));
     changed = true;
   }
-  return changed ? { ...settings, hooks: next } : null;
+  return kept(SETTINGS, settings, changed ? { ...settings, hooks: next } : null);
 }
 
 /** Whether an entry is init's own and has Copilot run its line, `node` alone: one with neither key of {@link PASS_OVER}. */
@@ -544,7 +563,7 @@ function passedOverByNone(hook: Json): boolean {
  * key set is the person's, and is left as it is (ADR-0012).
  */
 export function withPassOver(settings: Json): Json | null {
-  const hooks = isObject(settings['hooks']) ? settings['hooks'] : {};
+  const hooks = record(settings['hooks']);
   const next: Json = { ...hooks };
   let changed = false;
   for (const event of [...INIT_EVENTS, AT_TURN_END]) {
@@ -553,7 +572,7 @@ export function withPassOver(settings: Json): Json | null {
     next[event] = groups.map((group) => (hooksOf(group).some(runByCopilot) ? { ...(group as Json), hooks: hooksOf(group).map((hook) => (runByCopilot(hook) ? { ...(hook as Json), ...PASS_OVER } : hook)) } : group));
     changed = true;
   }
-  return changed ? { ...settings, hooks: next } : null;
+  return kept(SETTINGS, settings, changed ? { ...settings, hooks: next } : null);
 }
 
 /** The settings files of the repository that GitHub Copilot's CLI reads as well as Claude Code. */
@@ -594,13 +613,14 @@ export function startsSessions(settings: unknown, isHook: (words: readonly strin
 /**
  * Settings with init's entry under `Stop` added, or `null` where a line
  * of the hook stands there already, init's or one `isHook` knows, which
- * would report the turn twice (ADR-0012).
+ * would report the turn twice (ADR-0012). It throws an UnreadShape where
+ * `hooks` or its `Stop` is there and is not what Claude Code reads.
  */
 export function withTurnReport(settings: Json, isHook: (words: readonly string[]) => boolean): Json | null {
   if (reportsTurns(settings, isHook)) return null;
-  const hooks = isObject(settings['hooks']) ? settings['hooks'] : {};
+  const hooks = record(settings['hooks']);
   const listed = hooks[AT_TURN_END];
-  return { ...settings, hooks: { ...hooks, [AT_TURN_END]: [...(Array.isArray(listed) ? listed : []), { hooks: [{ ...TURN_HOOK, args: [...GUARD_ARGS] }] }] } };
+  return kept(SETTINGS, settings, { ...settings, hooks: { ...hooks, [AT_TURN_END]: [...(Array.isArray(listed) ? listed : []), { hooks: [{ ...TURN_HOOK, args: [...GUARD_ARGS] }] }] } });
 }
 
 /** Whether settings have Claude Code start the hook as a turn ends: an entry under `Stop` whose line is init's, or one `isHook` knows as the hook's. */
@@ -679,12 +699,16 @@ export const SERVER_MOVED = `the entry an earlier release wrote, which ran ${EAR
  * the person's, and stays; an entry an earlier release wrote, 0.1's npx
  * entry or the line of 0.1.2 to 0.21.0 with the earlier scope's script, is
  * replaced, keeping its other fields.
+ *
+ * It throws an UnreadShape, a TypeError, where `mcpServers` is there and is
+ * not an object, `null` among them: replacing it would lose what the
+ * person wrote.
  */
 export function mergeMcp(current: Json): Json | null {
-  const servers = isObject(current['mcpServers']) ? current['mcpServers'] : {};
-  const existing = servers['spec-harness'];
-  if ('spec-harness' in servers && !isLegacyServer(existing) && !isEarlierServer(existing)) return null;
-  return { ...current, mcpServers: { ...servers, 'spec-harness': { ...(existing as Json | undefined), ...mcpServer(PROJECT_DIR_OR_HERE) } } };
+  const servers = record(current['mcpServers']);
+  const entry = servers['spec-harness'];
+  if ('spec-harness' in servers && !isLegacyServer(entry) && !isEarlierServer(entry)) return null;
+  return kept(MCP, current, { ...current, mcpServers: { ...servers, 'spec-harness': { ...(entry as Json | undefined), ...mcpServer(PROJECT_DIR_OR_HERE) } } });
 }
 
 /**
@@ -740,22 +764,22 @@ function runsCodexHook(entry: unknown): boolean {
 
 /**
  * A project's `.codex/hooks.json` with the guard's group added under
- * PreToolUse; `null` where a group there runs `hook codex` already; and
- * `'unread'` where `hooks` or its `PreToolUse` is in a shape Codex's
- * reference does not give, which init leaves to the person. The group's
- * matcher names `tools`, those `writingTools` names, as well.
+ * PreToolUse, or `null` where a group there runs `hook codex` already.
+ * The group's matcher names `tools`, those `writingTools` names, as
+ * well. It throws an UnreadShape where `hooks` or its `PreToolUse` is in
+ * a shape Codex's reference does not give, `null` among them, which init
+ * leaves to the person.
  */
-export function mergeCodexHooks(current: Json, tools: readonly string[] = []): Json | null | 'unread' {
-  const hooks = current['hooks'] ?? {};
-  if (!isObject(hooks) || Array.isArray(hooks)) return 'unread';
-  const before = hooks['PreToolUse'] ?? [];
-  if (!Array.isArray(before)) return 'unread';
+export function mergeCodexHooks(current: Json, tools: readonly string[] = []): Json | null {
+  const hooks = record(current['hooks']);
+  const listed = hooks['PreToolUse'];
+  const before: unknown[] = Array.isArray(listed) ? listed : [];
   const runs = before.some((group) => {
     const entries = field(group, 'hooks');
     return Array.isArray(entries) && entries.some(runsCodexHook);
   });
   if (runs) return null;
-  return { ...current, hooks: { ...hooks, PreToolUse: [...before, codexGroup(tools)] } };
+  return kept(CODEX, current, { ...current, hooks: { ...hooks, PreToolUse: [...before, codexGroup(tools)] } });
 }
 
 /**
@@ -869,20 +893,20 @@ export const AGENT_HOOKS: readonly AgentHooks[] = [
 ];
 
 /**
- * An agent's hooks file with the guard's item added to the event's list;
- * `null` where an item there runs `hook <agent>` already; and `'unread'`
- * where the file, or the list, is in a shape the agent's reference does not
- * give, which init leaves to the person.
+ * An agent's hooks file with the guard's item added to the event's list,
+ * or `null` where an item there runs `hook <agent>` already. It throws an
+ * UnreadShape where the container, or the list, is in a shape the agent's
+ * reference does not give, `null` among them, which init leaves to the
+ * person.
  */
-export function mergeAgentHooks(current: Json, hooks: AgentHooks): Json | null | 'unread' {
-  const container = hooks.under === null ? current : (current[hooks.under] ?? {});
-  if (!isObject(container) || Array.isArray(container)) return 'unread';
-  const before = container[hooks.event] ?? [];
-  if (!Array.isArray(before)) return 'unread';
+export function mergeAgentHooks(current: Json, hooks: AgentHooks): Json | null {
+  const container = hooks.under === null ? current : record(current[hooks.under]);
+  const events = container[hooks.event];
+  const before: unknown[] = Array.isArray(events) ? events : [];
   if (before.some(runsAgentHook(hooks.agent))) return null;
   const listed = { ...container, [hooks.event]: [...before, hooks.item] };
   const base = Object.keys(current).length === 0 ? { ...hooks.fresh } : current;
-  return hooks.under === null ? { ...base, ...listed } : { ...base, [hooks.under]: listed };
+  return kept(AGENT_FILES[hooks.agent], current, hooks.under === null ? { ...base, ...listed } : { ...base, [hooks.under]: listed });
 }
 
 /** Whether an agent's hooks file runs `hook <agent>` under its event: what doctor says of a directory the agent keeps. */
@@ -1227,6 +1251,12 @@ export interface HookReport {
    * lets a write the hook would have held go ahead: doctor fails for it.
    */
   readonly cutShort: boolean;
+  /**
+   * Whether the script the line runs is one doctor cannot look for, a name
+   * or a path it cannot place, so that whether the hook can start cannot be
+   * told. It changes no `state` and fails nothing.
+   */
+  readonly scriptUntold: boolean;
   /** What is said of an entry of init's that GitHub Copilot runs as `node` alone, or `null`. */
   readonly copilot: string | null;
 }
@@ -1496,14 +1526,19 @@ export function reportHooks(
         // someone meant a matcher, is a guard set up that checks nothing;
         // one that stood to be started for none leaves no write unchecked
         // that it was ever asked about.
-        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, copilot: null } satisfies Partial<HookReport>;
+        const unloaded = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before: [], after: [], cover: null, note: null, timeout: null, cutShort: false, scriptUntold: false, copilot: null } satisfies Partial<HookReport>;
         const said = `${where}: ${describeArrayMatcher(file, array)}`;
         if (isStarted(before) || isStarted(after) || mine.some((entry) => Array.isArray(entry.matcher))) {
           return [{ ...unloaded, state: 'off', detail: `${said}, so the guard is off and no write is checked; ${ONE_STRING}` }];
         }
         return [{ ...unloaded, state: 'unstarted', detail: `${said}: the line is not started, and stood to be started for no write as it is, so no guard is switched off` }];
       }
-      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine), copilot: describeCopilot(where, file, mine, copilotHere) } satisfies Partial<HookReport>;
+      // Whatever the hook would do with the words, it never reads them where
+      // its script is not there (below). And where doctor cannot look for
+      // the script, it says so: a line it reads as guarding is then one
+      // whose script it did not see.
+      const located = scripts === null ? null : scriptOf(hook.launcher, scripts);
+      const written = { file, events: hook.events, line: hook.words, onFailure: hook.blocks ? 'block' : null, before, after, cover: describeCover(where, before, after, mine, reading), ...describeTimeout(where, mine), scriptUntold: located?.state === 'untold', copilot: describeCopilot(where, file, mine, copilotHere) } satisfies Partial<HookReport>;
       const note = describeOnFailure(where, hook.blocks);
       // Where the release here reads the field, a line that guards without it is advised it.
       const own = file === PROJECT_SETTINGS && mine.every((entry) => isGuard(entry.hook));
@@ -1517,11 +1552,6 @@ export function reportHooks(
       // init asks of no script, and says it of a line it leaves, which is a
       // person's, and of none it rewrites.
       const moved = earlier === null || (scripts === null && rewrites) ? null : `${where} runs ${hook.launcher.word}, the script of @descent-vtt/spec-harness, the name of this package's releases up to 0.21.0: it guards while that package is installed, and once it is uninstalled the hook cannot start and Claude Code lets each write go ahead without it; ${earlier}`;
-      // Whatever the hook would do with the words, it never reads them where
-      // its script is not there (below). And where doctor cannot look for
-      // the script, it says so: a line it reads as guarding is then one
-      // whose script it did not see.
-      const located = scripts === null ? null : scriptOf(hook.launcher, scripts);
       const absent = located?.state === 'absent' ? located.said : null;
       const untold = located?.state === 'untold' ? `${where}: ${located.said}` : null;
       const guards = (detail: string | null): HookReport => {
@@ -1565,7 +1595,8 @@ export function reportHooks(
       if (!waited) return [unstarted];
       if (handed.state === 'held') {
         const detail = `${where}: ${handed.wrong}, so the hook holds every write until the line is mended: name a brief spec-brief lists, or take --brief off the line`;
-        return [{ ...written, state: 'held', detail, note }];
+        // It holds them only where its script is there for it to start.
+        return [{ ...written, state: 'held', detail: untold === null ? detail : `${detail}; ${untold}`, note }];
       }
       if (before === null) return [{ ...written, state: 'unknown', detail: null, note }];
       // What a release wrote: its hook, and nothing after it.
@@ -1583,6 +1614,41 @@ export function registersServer(mcp: unknown): boolean {
   const servers = field(mcp, 'mcpServers');
   return isObject(servers) && 'spec-harness' in servers;
 }
+
+/** What a project's `.mcp.json` holds under the harness's name, read as Claude Code reads it. */
+export type ServerEntry = 'registered' | 'unread' | null;
+
+/**
+ * Whether a project's `.mcp.json` registers the server in a shape Claude
+ * Code reads: `null` where it holds no `spec-harness` server, `unread`
+ * where `mcpServers` is there and is not an object, or the entry is not
+ * one, and `registered` for anything else. Claude Code starts no server
+ * from an entry it cannot read, and init writes none over it.
+ */
+export function serverEntry(mcp: unknown): ServerEntry {
+  const servers = field(mcp, 'mcpServers');
+  if (servers === undefined) return null;
+  if (!isRecord(servers)) return 'unread';
+  const entry = servers['spec-harness'];
+  if (entry === undefined) return null;
+  return isRecord(entry) ? 'registered' : 'unread';
+}
+
+/**
+ * What doctor notes of the server's entry where Claude Code cannot read it,
+ * or `null`. Beside a plugin settings turn on, which brings a server of its
+ * own, the entry is only to be taken out, as init says as well.
+ */
+export function describeServerEntry(wiring: Pick<ClaudeCodeWiring, 'plugin' | 'serverEntry'>): string | null {
+  if (wiring.serverEntry !== 'unread') return null;
+  return wiring.plugin === null ? SERVER_UNREAD : `note: ${SERVER_UNREAD_BESIDE}`;
+}
+
+/** What doctor notes of an entry {@link serverEntry} reads as `unread`. */
+export const SERVER_UNREAD = 'note: "mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it: make it one, and run spec-harness init --write';
+
+/** The same beside a plugin settings turn on, in doctor and in init: a server the person made of the entry would double the plugin's. */
+export const SERVER_UNREAD_BESIDE = '"mcpServers" in .mcp.json, or its "spec-harness" entry, is not an object, the shape Claude Code reads, so Claude Code starts no server from it, and the server is the spec-harness plugin\'s to bring: take it out';
 
 /** A Claude Code settings file, named as a person finds it, and what reading it gave: an object, or nothing usable. */
 export interface ClaudeSettings {
@@ -1949,6 +2015,8 @@ export interface ClaudeCodeWiring {
   readonly lines: readonly HookReport[];
   /** Whether `.mcp.json` registers the server. */
   readonly server: boolean;
+  /** Whether Claude Code reads the server's entry in `.mcp.json` ({@link serverEntry}); `server` counts one it cannot read. */
+  readonly serverEntry: ServerEntry;
   /** Whether a settings file has Claude Code start the hook as a session starts (startsSessions). */
   readonly sessionStart: boolean;
   /** Whether a settings file has Claude Code start the hook as a turn ends (reportsTurns): the plugin brings no such entry. */
@@ -2018,6 +2086,79 @@ export function guardSwitchedOff(wiring: Wired & Pick<ClaudeCodeWiring, 'hooksOf
   return wiring.hooksOff !== null && guardWired(wiring);
 }
 
+/** The wiring as what tells whether Claude Code guards a write reads it. */
+type Guarding = Wired & Pick<ClaudeCodeWiring, 'serverEntry' | 'hooksOff' | 'lines' | 'pluginScripts' | 'release'>;
+
+/** Whether Claude Code guards a write here, `null` where that cannot be told, and what doctor says of the wiring. */
+interface GuardReading {
+  readonly guarded: boolean | null;
+  readonly detail: string;
+}
+
+/**
+ * The one reading of whether Claude Code guards a write here: doctor's
+ * `guarded` and its sentence are both this function's, so they cannot
+ * disagree. The sentence says that no write is guarded exactly where
+ * `guarded` is `false`: nothing brings the guard hooks, neither a settings
+ * file nor a plugin that is on and may be on this machine, or something
+ * stops them all ({@link stoppedBy}). Where neither is so, `guarded` is
+ * `true` if something is known to guard a write ({@link knownToGuard}), and
+ * `null` if something only might.
+ */
+function readClaudeCode(wiring: Guarding): GuardReading {
+  const brought = wiring.plugin !== null && wiring.presence?.state !== 'absent';
+  if (wiring.hooks.length === 0 && !brought) return { guarded: false, detail: describeUnwired(wiring) };
+  const stopped = stoppedBy(wiring, brought);
+  const detail = describeWired(wiring, stopped === null);
+  return stopped === null ? { guarded: knownToGuard(wiring) || null, detail } : { guarded: false, detail: `${detail}. Claude Code guards no write: ${stopped}` };
+}
+
+/**
+ * Why none of the guard hooks that settings files or the plugin bring
+ * guards a write, or `null` where one does: `disableAllHooks` is `true`,
+ * Claude Code is too old to run them, no line of the hook that Claude Code
+ * waits on before a write does anything but let it go ahead, or what the
+ * plugin's hooks run is not there. A line that holds every write lets none
+ * past unguarded.
+ *
+ * What cannot be told is no reason: a line only a shell can read, or
+ * whether the plugin is on this machine. doctor says that it cannot, and
+ * fails for it under --strict, but for two: a script it cannot look for,
+ * and a plugin left `unchecked` on a CI runner, where no session runs.
+ */
+function stoppedBy(wiring: Guarding, brought: boolean): string | null {
+  const { hooksOff, release } = wiring;
+  if (hooksOff !== null) return `"disableAllHooks" is true in ${hooksOff}`;
+  if (release?.state === 'outdated') return `Claude Code ${release.version} is too old to run the hooks`;
+  if (wiring.lines.some((line) => isStarted(line.before) && line.state !== 'off')) return null;
+  if (!brought) return 'no line of the hook there guards one before it is made';
+  return describePluginScripts(wiring) === null ? null : "this project has not installed what the plugin's hooks run";
+}
+
+/**
+ * Whether something is known to guard a write, where nothing stops the guard
+ * ({@link stoppedBy}): the Claude Code here is known to run the hooks, and
+ * runs a line that checks or holds the write, whose tools and script doctor
+ * could tell, or a plugin that is on this machine with what its hooks run
+ * installed. Each is asked for by name, so that a state doctor cannot tell,
+ * or did not look at, is never taken for a guard.
+ */
+function knownToGuard(wiring: Guarding): boolean {
+  if (wiring.release?.state !== 'ok') return false;
+  if (wiring.lines.some((line) => (line.state === 'guards' || line.state === 'held') && line.before !== null && !line.scriptUntold)) return true;
+  return wiring.presence?.state === 'present' && wiring.pluginScripts !== null && describePluginScripts(wiring) === null;
+}
+
+/**
+ * Whether Claude Code guards a write here: `false` exactly where
+ * {@link describeClaudeCode} says that it guards none, and `null` where
+ * nothing is known to guard one and something might. A caller compares it
+ * with the value it means, since `null` is neither.
+ */
+export function guarded(wiring: Guarding): boolean | null {
+  return readClaudeCode(wiring).guarded;
+}
+
 /** Whether something brings the guard hooks: a settings file that holds them, or a plugin settings turn on that may be on this machine. */
 export function guardWired(wiring: Wired): boolean {
   return wiring.hooks.length > 0 || (wiring.plugin !== null && absence(wiring) === null);
@@ -2056,21 +2197,42 @@ function unguarded(plugin: EnabledPlugin, detail: string, wiring: Wired): string
   return `${isAbsent(plugin, detail, 'no hook')}, and Claude Code guards no write. To have the guard, ${bring(plugin)}, or ${turnOff(plugin)} and ${runInit(wiring)}`;
 }
 
-/** What `doctor` says of the wiring, and what to do when it is doubled or missing. */
-export function describeClaudeCode(wiring: Wired): string {
-  const { plugin } = wiring;
-  const entries = [...wiring.hooks.map((file) => `the guard hooks in ${file}`), ...(wiring.server ? ['the server in .mcp.json'] : [])].join(', ');
-  const own = `init's entries: ${entries}`;
-  if (plugin === null) {
-    if (entries === '') return `neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${runInit(wiring)}, or install the plugin`;
-    return own;
+/**
+ * What `doctor` says of the wiring, what to do when it is doubled or
+ * missing, and that Claude Code guards no write, with why, exactly where
+ * {@link guarded} is `false`.
+ */
+export function describeClaudeCode(wiring: Guarding): string {
+  return readClaudeCode(wiring).detail;
+}
+
+/** What is said where nothing brings the guard hooks: no settings file holds them, and the plugin is off or not on this machine. */
+function describeUnwired(wiring: Wired): string {
+  const { plugin, server } = wiring;
+  if (plugin !== null) {
+    // Beside the server the plugin is a note under it (describePresence).
+    return server ? "init's entries: the server in .mcp.json, which guards no write" : unguarded(plugin, absence(wiring)!.detail, wiring);
   }
+  const neither = `neither the spec-harness plugin nor the hooks init writes, so Claude Code guards no write: ${runInit(wiring)}`;
+  // The server alone checks no write, as where init left a settings file
+  // it could not read: init names the key when it runs again.
+  return server ? `the server in .mcp.json, and ${neither}, which names any key of ${PROJECT_SETTINGS} it cannot read` : `${neither}, or install the plugin`;
+}
+
+/** What brings the guard hooks, and what is doubled, or would be where the hooks guard no write. */
+function describeWired(wiring: Guarding, guards: boolean): string {
+  const { plugin } = wiring;
+  const hooks = wiring.hooks.map((file) => `the guard hooks in ${file}`);
+  const own = `init's entries: ${[...hooks, ...(wiring.server ? ['the server in .mcp.json'] : [])].join(', ')}`;
+  if (plugin === null) return own;
   const absent = absence(wiring);
-  if (absent !== null && entries !== '') return own;
-  if (absent !== null) return absent.state === 'unchecked' ? `${isOn(plugin)}; ${absent.detail}` : unguarded(plugin, absent.detail, wiring);
-  if (entries === '') return `${isOn(plugin)} and brings the guard hooks and the server`;
-  const twice = [...(wiring.hooks.length > 0 ? [PARTS.hooks.twice] : []), ...(wiring.server ? [PARTS.server.twice] : [])].join(' and ');
-  return `${isOn(plugin)}, beside ${entries}: ${twice}. Keep one: take spec-harness's entries out of those files, or ${turnOff(plugin)}`;
+  if (absent !== null) return hooks.length > 0 || wiring.server ? own : `${isOn(plugin)}; ${absent.detail}`;
+  // An entry Claude Code cannot read registers no server a second time, and is said on its own (describeServerEntry).
+  const server = wiring.serverEntry === 'registered';
+  if (hooks.length === 0 && !server) return `${isOn(plugin)} and brings the guard hooks and the server`;
+  const beside = [...hooks, ...(server ? ['the server in .mcp.json'] : [])].join(', ');
+  const twice = [...(hooks.length > 0 ? [guards ? PARTS.hooks.twice : 'every write would be guarded twice'] : []), ...(server ? [PARTS.server.twice] : [])].join(' and ');
+  return `${isOn(plugin)}, beside ${beside}: ${twice}. Keep one: take spec-harness's entries out of those files, or ${turnOff(plugin)}`;
 }
 
 /** The spec-brief plugin this package ships, as spec-brief's `plugins` names it. */
@@ -2136,13 +2298,12 @@ export function exportedFile(target: unknown): string | null {
  * `{ module, options }`. spec-brief also loads a plugin by a path, one that
  * starts with `.` or is absolute, read from the root; such a path is the
  * plugin when `isPluginFile` says it names the plugin's file, which only the
- * disk can tell. Without one, no path is: the default's `false` and an
- * `undefined` read the same in `some`, so that mutant is equivalent.
+ * disk can tell. Without one, no path is.
  */
-export function loadsPlugin(config: Json, isPluginFile: (path: string) => boolean = () => false): boolean {
-  const plugins = config['plugins'];
+export function loadsPlugin(config: unknown, isPluginFile?: (path: string) => boolean): boolean {
+  const plugins = field(config, 'plugins');
   const names = (specifier: unknown): boolean =>
-    specifier === PLUGIN || (typeof specifier === 'string' && (specifier.startsWith('.') || isAbsolute(specifier)) && isPluginFile(specifier));
+    specifier === PLUGIN || (typeof specifier === 'string' && (specifier.startsWith('.') || isAbsolute(specifier)) && isPluginFile?.(specifier) === true);
   return Array.isArray(plugins) && plugins.some((entry) => names(entry) || (isObject(entry) && names(entry['module'])));
 }
 
@@ -2182,26 +2343,51 @@ export const SPEC_BRIEF_SCHEMA = './node_modules/@spec-family/spec-brief/schema.
 const EARLIER_SCHEMAS: readonly string[] = ['./node_modules/@descent-vtt/spec-brief/schema.json', 'https://raw.githubusercontent.com/DescentVTT/spec-brief/main/schema.json'];
 
 /** Whether spec-brief's configuration names its schema where spec-brief's `init` wrote it before the move. */
-export function namesEarlierSchema(config: Json): boolean {
-  return EARLIER_SCHEMAS.some((earlier) => earlier === config['$schema']);
+export function namesEarlierSchema(config: unknown): boolean {
+  return EARLIER_SCHEMAS.some((earlier) => earlier === field(config, '$schema'));
 }
 
 /** What init says where it names spec-brief's schema in place of its earlier place. */
 export const SCHEMA_MOVED = `name spec-brief's schema "${SPEC_BRIEF_SCHEMA}" in "$schema", where spec-brief's init wrote its place before the family moved to @spec-family on 2026-10-26, which an editor cannot read once @descent-vtt/spec-brief is uninstalled`;
 
+/** The base spec-brief's archive measures a round from, as its configuration names it, or `null` where it names none. */
+export function archiveBase(config: unknown): string | null {
+  const base = field(field(config, 'archiving'), 'base');
+  return typeof base === 'string' ? base : null;
+}
+
 /** Whether spec-brief's configuration names the base its archive measures a round from. */
-export function measuresArchive(config: Json): boolean {
-  const archiving = config['archiving'];
-  return isObject(archiving) && typeof archiving['base'] === 'string';
+export function measuresArchive(config: unknown): boolean {
+  return archiveBase(config) !== null;
+}
+
+/** Where a key of spec-brief's configuration departs from its shape, from the top of the file; `null` where it holds it, or is not there. */
+function missAt(config: unknown, key: string, shape: Shape<unknown>): Miss | null {
+  const value = field(config, key);
+  const miss = value === undefined ? null : shape.miss(value);
+  return miss === null ? null : { path: [key, ...miss.path], noun: miss.noun };
 }
 
 /**
- * Whether spec-brief's configuration holds `plugins` as anything but a list,
- * `null` included: spec-brief's schema refuses each, and loads no plugin of
- * a configuration it refuses.
+ * The first value, of those init reads or writes in spec-brief's
+ * configuration, that spec-brief refuses, and what it is to be there;
+ * `null` where none is. spec-brief refuses the whole file for one, and
+ * loads no plugin of it (schema.ts:93-131 from v0.15.0 on), so doctor says
+ * so in place of `loaded`, and init names one where it writes nothing
+ * that would change it. A key that is not there takes spec-brief's default.
  */
-export function unlistedPlugins(config: Json): boolean {
-  return config['plugins'] !== undefined && !Array.isArray(config['plugins']);
+export function specBriefRefusal(config: unknown): Miss | null {
+  const archiving = field(config, 'archiving');
+  const base = field(archiving, 'base');
+  const schema = field(config, '$schema');
+  return (
+    (schema === undefined || typeof schema === 'string' ? null : { path: ['$schema'], noun: 'a string' }) ??
+    missAt(config, 'plugins', PLUGINS) ??
+    missAt(config, 'briefs', NONEMPTY) ??
+    missAt(config, 'archive', NONEMPTY) ??
+    (archiving === undefined || isRecord(archiving) ? null : { path: ['archiving'], noun: 'an object' }) ??
+    (base === undefined || base === null || typeof base === 'string' ? null : { path: ['archiving', 'base'], noun: 'a string or null' })
+  );
 }
 
 /**
@@ -2219,35 +2405,36 @@ export function unlistedPlugins(config: Json): boolean {
  * plugins of one name. A `$schema` where spec-brief's `init` wrote it before
  * the move names the schema where it is now, in the same place in the file.
  *
- * `'unread'` where `plugins` is there and is not a list, which spec-brief
- * refuses: replacing it would drop what the person wrote, so init leaves the
- * file to them.
+ * It throws an UnreadShape, a TypeError, where `plugins` is there and is
+ * not a list of entries spec-brief loads, and where a base is to be written
+ * and `archiving` or its `base` is not what spec-brief reads: spec-brief
+ * refuses such a file, and rewriting the value would drop what the person
+ * wrote, so init leaves the file to them.
  */
-export function mergeSpecBrief(current: Json, base: string | null = null, isPluginFile?: (path: string) => boolean): Json | null | 'unread' {
-  if (unlistedPlugins(current)) return 'unread';
+export function mergeSpecBrief(current: Json, base: string | null = null, isPluginFile?: (path: string) => boolean): Json | null {
+  const listed = existing(SPEC_BRIEF, current, 'plugins', PLUGINS, []);
   const named = loadsPlugin(current, isPluginFile);
-  const listed: unknown[] = Array.isArray(current['plugins']) ? current['plugins'] : [];
   const moved = listed.some(namesEarlierPlugin);
   const renamed = listed.flatMap((entry) => (!namesEarlierPlugin(entry) ? [entry] : named ? [] : [isObject(entry) ? { ...entry, module: PLUGIN } : PLUGIN]));
   const plugin = named || moved;
   const measure = base !== null && !measuresArchive(current);
   const schema = namesEarlierSchema(current);
   if (plugin && !measure && !moved && !schema) return null;
-  const archiving: Json = isObject(current['archiving']) ? current['archiving'] : {};
-  return {
+  const archiving = record(current['archiving']);
+  return kept(SPEC_BRIEF, current, {
     ...current,
     ...(schema ? { $schema: SPEC_BRIEF_SCHEMA } : {}),
     plugins: plugin ? renamed : [...renamed, PLUGIN],
     ...(measure ? { archiving: { ...archiving, base } } : {}),
-  };
+  });
 }
 
 /** What init says where it names the plugin in place of its earlier name. */
 export const PLUGIN_MOVED = `name spec-harness's plugin "${PLUGIN}" where an earlier release wrote "${EARLIER_PLUGIN}", which spec-brief cannot load once @descent-vtt/spec-harness is uninstalled`;
 
 /** Whether spec-brief's configuration names the plugin by the name an earlier release wrote, the earlier scope's. */
-export function loadsEarlierPlugin(config: Json): boolean {
-  const plugins = config['plugins'];
+export function loadsEarlierPlugin(config: unknown): boolean {
+  const plugins = field(config, 'plugins');
   return Array.isArray(plugins) && plugins.some(namesEarlierPlugin);
 }
 
@@ -2255,9 +2442,10 @@ export function loadsEarlierPlugin(config: Json): boolean {
 export type PluginState =
   /**
    * `earlier`: it names the plugin by the name an earlier release wrote, and no entry names it by its name now.
-   * `not-a-list`: its `plugins` is not a list, so spec-brief refuses the file and init leaves it.
    */
-  | { readonly kind: 'loaded' | 'earlier' | 'not-loaded' | 'not-a-list' | 'unreadable'; readonly file: string }
+  | { readonly kind: 'loaded' | 'earlier' | 'not-loaded' | 'unreadable'; readonly file: string }
+  /** `refused`: a value spec-brief refuses, at `path` ({@link specBriefRefusal}), so it refuses the file and loads no plugin. */
+  | ({ readonly kind: 'refused'; readonly file: string } & Miss)
   | { readonly kind: 'unconfigured' };
 
 /** What a person reads about the plugin, and what to do when it is not loaded. */
@@ -2269,8 +2457,8 @@ export function describePlugin(state: PluginState): string {
       return `${state.file} names spec-harness's plugin "${EARLIER_PLUGIN}", by the name of this package's releases up to 0.21.0: spec-brief loads it from @descent-vtt/spec-harness while that is installed, and once it is not, its lint and its archive stop at exit 2, the plugin not loaded. spec-harness init --write names "${PLUGIN}" in its place`;
     case 'not-loaded':
       return `spec-brief does not load spec-harness's plugin, so its archive refuses a protected file whatever ruling is signed: add "${PLUGIN}" to "plugins" in ${state.file}, or run spec-harness init --write`;
-    case 'not-a-list':
-      return `"plugins" in ${state.file} is not a list of plugins, so spec-brief refuses the file and loads no plugin, and init leaves it as it is: make "plugins" a list that holds "${PLUGIN}"`;
+    case 'refused':
+      return `${describeMiss(SPEC_BRIEF, state)} in ${state.file}, so spec-brief refuses the file and loads no plugin: mend it, and run init again`;
     case 'unreadable':
       return `${state.file} cannot be read as JSON, so whether spec-brief loads spec-harness's plugin is unknown`;
     case 'unconfigured':
@@ -2675,31 +2863,21 @@ export function describeGraph(archiveGlob: string, briefs: string, reads: boolea
   return `${history}, for when spec-graph reads the briefs; its patterns do not reach ${briefs}/, so it checks none of them now: add "${briefs}/**/*.md" to its "patterns" if it should`;
 }
 
-/**
- * spec-graph's configuration with the archive read as history, `null` when
- * it already is, or `'unread'` where `historyPatterns` is there and is not a
- * list of strings. spec-graph refuses such a configuration whole, `null`
- * and a list with one entry that is not a string alike, and checks nothing
- * under it; a list rewritten without the entry, or replaced, would drop
- * what the person wrote, so init leaves the file to them.
- */
-export function mergeHistory(current: Json, archiveGlob: string): Json | null | 'unread' {
-  const patterns = current['historyPatterns'] === undefined ? [] : current['historyPatterns'];
-  if (!Array.isArray(patterns) || !patterns.every((pattern) => typeof pattern === 'string')) return 'unread';
-  if (patterns.includes(archiveGlob)) return null;
-  return { ...current, historyPatterns: [...patterns, archiveGlob] };
-}
-
 /** What is said of a `historyPatterns` spec-graph refuses, by init and by {@link mergeSpecGraph}. */
 export const HISTORY_UNREAD = '"historyPatterns" is not a list of path patterns, each a string, the shape spec-graph reads';
 
 /**
- * {@link mergeHistory} for a program, which throws a TypeError where init
- * advises: a caller that writes whatever is not `null` would otherwise
- * write a word over what the person wrote.
+ * spec-graph's configuration with the archive read as history, or `null`
+ * when it already is. It throws an UnreadShape, a TypeError, whose message
+ * is {@link HISTORY_UNREAD}, where `historyPatterns` is there and is not a
+ * list of strings. spec-graph refuses such a configuration whole, `null`
+ * and a list with one entry that is not a string alike, and checks nothing
+ * under it; a list rewritten without the entry, or replaced, would drop
+ * what the person wrote, so init leaves the file to them, and a caller
+ * that writes whatever is not `null` would write a word over it.
  */
 export function mergeSpecGraph(current: Json, archiveGlob: string): Json | null {
-  const merged = mergeHistory(current, archiveGlob);
-  if (merged === 'unread') throw new TypeError(HISTORY_UNREAD);
-  return merged;
+  const patterns = existing(SPEC_GRAPH, current, 'historyPatterns', PATTERNS, []);
+  if (patterns.includes(archiveGlob)) return null;
+  return kept(SPEC_GRAPH, current, { ...current, historyPatterns: [...patterns, archiveGlob] });
 }

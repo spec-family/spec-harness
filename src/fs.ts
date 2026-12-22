@@ -677,24 +677,42 @@ export async function writeAtomic(file: string, content: string): Promise<void> 
   await rename(temporary, file);
 }
 
+/** A JSON object read from a file, with the text it was parsed from (src/shape.ts). */
+export interface JsonFileRead {
+  /** The bytes the object was parsed from, as text: `null` where there is no object. */
+  readonly text: string | null;
+  readonly value: Record<string, unknown> | null | 'unreadable';
+}
+
+const NO_FILE: JsonFileRead = Object.freeze({ text: null, value: null });
+const UNREADABLE: JsonFileRead = Object.freeze({ text: null, value: 'unreadable' });
+
 /**
- * A JSON object from a file: `null` when there is no file, `'unreadable'`
- * when it holds anything else. Only a file is read: a named pipe where a
+ * A JSON object from a file, beside its text: `null` when there is no
+ * file, `'unreadable'` when it holds anything else, a byte order mark
+ * before the object among it. Only a file is read: a named pipe where a
  * settings file is expected was read without end, and neither doctor nor
  * init came back. What is neither a file nor a directory holds no JSON
- * object, as a directory holds none.
+ * object, as a directory holds none. The text goes with the object so that
+ * init's check compares what it writes with the bytes on disk, never with
+ * an object a merge was handed and could have changed.
  */
-export async function readJsonObject(file: string): Promise<Record<string, unknown> | null | 'unreadable'> {
+export async function readJsonFile(file: string): Promise<JsonFileRead> {
   const there = standing(file);
-  if (there === null) return null;
-  if (!there.isFile()) return 'unreadable';
+  if (there === null) return NO_FILE;
+  if (!there.isFile()) return UNREADABLE;
   try {
-    // A Buffer parses as its text, so the encoding is equivalent to its mutant.
-    const value: unknown = JSON.parse(await readFile(file, 'utf8'));
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : 'unreadable';
+    const text = await readFile(file, 'utf8');
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? { text, value: value as Record<string, unknown> } : UNREADABLE;
   } catch {
-    return 'unreadable';
+    return UNREADABLE;
   }
+}
+
+/** The object {@link readJsonFile} reads, without its text. */
+export async function readJsonObject(file: string): Promise<Record<string, unknown> | null | 'unreadable'> {
+  return (await readJsonFile(file)).value;
 }
 
 /** Whether a path names a directory that is there; one that cannot be read names none. */

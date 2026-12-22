@@ -1668,9 +1668,9 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       expect(pretty.code).toBe(1);
       // Said under the wiring, before what is said of each line.
       expect(pretty.stdout).toContain(
-        ["claude  init's entries: the guard hooks in .claude/settings.json", `        ${OFF}`, '        "hook claude --base main" in .claude/settings.json is more than init writes, and guards: the hook reads the line', ''].join('\n'),
+        ['claude  init\'s entries: the guard hooks in .claude/settings.json. Claude Code guards no write: "disableAllHooks" is true in .claude/settings.json', `        ${OFF}`, '        "hook claude --base main" in .claude/settings.json is more than init writes, and guards: the hook reads the line', ''].join('\n'),
       );
-      expect(await wiring(repo, {})).toMatchObject({ code: 1, state: 'init', hooksOff: '.claude/settings.json', notes: [OFF] });
+      expect(await wiring(repo, {})).toMatchObject({ code: 1, state: 'init', guarded: false, hooksOff: '.claude/settings.json', notes: [OFF] });
       // Where nothing is wired there is no guard to switch off: a note, which fails nothing.
       const bare = repository({ '.claude/settings.json': JSON.stringify({ disableAllHooks: true }) });
       const noted = await wiring(bare, {});
@@ -1691,13 +1691,13 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       );
       // Beside init's hooks those guard, and the plugin is a note under them that fails nothing.
       repo.write('.claude/settings.json', JSON.stringify({ ...ON, ...under(hook([])) }));
-      const beside = await wiring(repo, env);
-      expect(beside).toMatchObject({ code: 0, state: 'init', presence: { state: 'absent', detail: why }, detail: "init's entries: the guard hooks in .claude/settings.json" });
+      const beside = await wiring(repo, { ...newEnough(), ...env });
+      expect(beside).toMatchObject({ code: 0, state: 'init', guarded: true, presence: { state: 'absent', detail: why }, detail: "init's entries: the guard hooks in .claude/settings.json" });
       expect(beside.notes).toEqual([`${gone}. With the plugin installed as well, every write is guarded twice: turn the plugin off for this project with claude plugin disable ${ID} --scope local`]);
       // The server alone guards nothing: the plugin that is not there is the problem still.
       repo.write('.claude/settings.json', JSON.stringify(ON));
       repo.write('.mcp.json', JSON.stringify(mergeMcp({})));
-      expect(await wiring(repo, env)).toMatchObject({ code: 1, state: 'init', hooks: [], notes: [expect.stringContaining(', and Claude Code guards no write. To have the guard, ')] });
+      expect(await wiring(repo, env)).toMatchObject({ code: 1, state: 'init', guarded: false, hooks: [], notes: [expect.stringContaining(', and Claude Code guards no write. To have the guard, ')] });
     });
 
     it('cannot tell where what Claude Code keeps on disk does not say, which fails --strict alone', async () => {
@@ -1743,12 +1743,12 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       const env = { ...newEnough(), CLAUDE_CODE_PLUGIN_CACHE_DIR: installPlugin(temp()) };
       const repo = aRepository({ '.claude/settings.json': JSON.stringify(ON) });
       const bare = await wiring(repo, env);
-      expect(bare).toMatchObject({ code: 1, state: 'plugin', presence: { state: 'present' }, pluginVersions: ['0.16.0'], pluginScripts: [{ script: SCRIPT, file: null, there: false }] });
+      expect(bare).toMatchObject({ code: 1, state: 'plugin', guarded: false, presence: { state: 'present' }, pluginVersions: ['0.16.0'], pluginScripts: [{ script: SCRIPT, file: null, there: false }] });
       expect(bare.notes).toEqual([`${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed, so Claude Code cannot start them and lets each write go ahead: ${INSTALL}`]);
       const pretty = await cli(['doctor'], repo.root, { env });
-      expect(pretty.stdout).toContain(`\nclaude  ${PLUGIN} and brings the guard hooks and the server\n        ${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed`);
+      expect(pretty.stdout).toContain(`\nclaude  ${PLUGIN} and brings the guard hooks and the server. Claude Code guards no write: this project has not installed what the plugin's hooks run\n        ${PLUGIN}, and its hooks and server run ${SCRIPT}, which this project has not installed`);
       installHarness(repo.root);
-      expect(await wiring(repo, env)).toMatchObject({ code: 0, pluginScripts: [{ script: SCRIPT, file: null, there: true }], notes: [] });
+      expect(await wiring(repo, env)).toMatchObject({ code: 0, guarded: true, pluginScripts: [{ script: SCRIPT, file: null, there: true }], notes: [] });
     });
 
     it('reads what the version a cache holds runs, and says a plugin of the earlier scope, or of a release after the package installed', async () => {
@@ -1806,7 +1806,7 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       const repo = aRepository({ '.claude/settings.json': JSON.stringify(ON) });
       for (const more of [[], ['--strict']]) {
         const said = await wiring(repo, { CLAUDE_CODE_PLUGIN_CACHE_DIR: temp(), CI: 'true' }, ...more);
-        expect(said, more.join(' ')).toMatchObject({ code: 0, state: 'none', presence: { state: 'unchecked', detail: RUNNER }, pluginScripts: null, detail: `${PLUGIN}; ${RUNNER}`, notes: [], release: { state: 'unchecked' } });
+        expect(said, more.join(' ')).toMatchObject({ code: 0, state: 'none', guarded: null, presence: { state: 'unchecked', detail: RUNNER }, pluginScripts: null, detail: `${PLUGIN}; ${RUNNER}`, notes: [], release: { state: 'unchecked' } });
       }
       // Off a runner, the same project fails: the plugin may be here, and its hooks cannot start.
       expect((await wiring(repo, { CLAUDE_CODE_PLUGIN_CACHE_DIR: temp() })).code).toBe(1);
@@ -1942,7 +1942,8 @@ describe('doctor on the rest of what a ruling and a commit need', () => {
   it('says a spec-brief plugins that is not a list is the file\'s to mend, where init leaves it', async () => {
     const r = repository({ [BRIEF_FILE]: brief(), '.spec-brief.json': JSON.stringify({ plugins: '@spec-family/spec-harness/spec-brief-plugin' }) });
     const doctor = parsed<{ plugin: { state: string; file: string | null; detail: string } }>(await cli(['doctor', '--format', 'json'], r.root));
-    expect(doctor.plugin).toMatchObject({ state: 'not-a-list', file: '.spec-brief.json' });
+    expect(doctor.plugin).toMatchObject({ state: 'refused', file: '.spec-brief.json' });
+    expect(doctor.plugin.detail).toBe('"plugins" is not a list of plugins, the shape spec-brief reads in .spec-brief.json, so spec-brief refuses the file and loads no plugin: mend it, and run init again');
     expect(doctor.plugin.detail).not.toContain('init --write');
   });
 

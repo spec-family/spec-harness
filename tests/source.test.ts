@@ -117,7 +117,7 @@ interface AstNode {
 const isNode = (value: unknown): value is AstNode => typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 
 /** The keys of a node that hold no code: its comments, among them, are no nodes here. */
-const NOT_CODE = new Set(['leadingComments', 'trailingComments', 'innerComments', 'loc', 'extra']);
+const NOT_CODE = new Set(['comments', 'leadingComments', 'trailingComments', 'innerComments', 'loc', 'extra']);
 
 /** Each node of a parsed source, with the nodes it stands in, outermost first. */
 function* nodesOf(node: AstNode, around: readonly AstNode[] = []): Generator<{ readonly node: AstNode; readonly around: readonly AstNode[] }> {
@@ -129,10 +129,19 @@ function* nodesOf(node: AstNode, around: readonly AstNode[] = []): Generator<{ r
   }
 }
 
-/** The name of the function declaration a node stands in, nearest first, or `(module)`. */
+/**
+ * The name of the function declaration or class method a node stands in,
+ * nearest first, or `(module)`. A method is named with its class, as
+ * `Checked.of`: src/shape.ts reads and writes JSON in static methods.
+ */
 function declaredIn(around: readonly AstNode[]): string {
-  const declaration = around.findLast((node) => node.type === 'FunctionDeclaration');
-  return declaration === undefined ? '(module)' : String((declaration['id'] as AstNode)['name']);
+  const index = around.findLastIndex((node) => node.type === 'FunctionDeclaration' || node.type === 'ClassMethod');
+  const declaration = around[index];
+  if (declaration === undefined) return '(module)';
+  if (declaration.type === 'FunctionDeclaration') return String((declaration['id'] as AstNode)['name']);
+  const owner = around.slice(0, index).findLast((node) => node.type === 'ClassDeclaration');
+  const name = owner === undefined ? '(class)' : String((owner['id'] as AstNode)['name']);
+  return `${name}.${String((declaration['key'] as AstNode)['name'])}`;
 }
 
 type Parsed = (source: string) => AstNode;
@@ -141,9 +150,13 @@ type Parsed = (source: string) => AstNode;
  * The parser Stryker reads a source with, declared as this suite's own, so
  * that a Stryker that stops bringing it leaves this test its parser. It
  * fails closed: a source it cannot read throws, and one read as an empty
- * program finds no parse, which the lists below, never empty, refuse.
+ * program finds no parse, which the lists below, never empty, refuse. The
+ * program comes with the comments of its file, which `comments` holds.
  */
-const parser = async (): Promise<Parsed> => (source) => babelParse(source, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as AstNode;
+const parser = async (): Promise<Parsed> => (source) => {
+  const { program, comments } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] });
+  return { ...program, comments } as unknown as AstNode;
+};
 
 /**
  * Each place a source reaches `JSON` for anything but to write it, by the
@@ -207,7 +220,8 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/siblings.ts declaredVersion': [1, "a package.json's version, npm's format, which only checkVersion reads, as semver"],
     'src/round.ts pluginFile': [1, "the harness's own installed manifest, for the file its plugin export names"],
     'src/fs.ts keptAnswer': [1, "the harness's own envelope of a kept answer, whose text goes to the gate"],
-    'src/fs.ts readJsonObject': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
+    'src/fs.ts readJsonFile': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
+    'src/shape.ts Checked.of': [2, "the bytes Snapshot.read read of a file init writes, parsed again so that the check never reads an object a merge could change, and the text it is to write, which is what the check compares"],
     'src/config.ts configFromText': [1, "the harness's configuration"],
     'src/hooks.ts otherAgent': [1, 'a hook payload'],
     'src/hooks.ts parseClaudeHook': [1, 'a hook payload'],
@@ -233,7 +247,13 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/round.ts pluginScripts': [1, "a cached plugin's hooks and MCP files"],
     'src/round.ts claudeSettings': [1, "Claude Code's settings files"],
     'src/round.ts claudeCodeWiring': [1, "the project's .mcp.json"],
-    'src/setup.ts plan': [10, 'the configuration and settings files init merges into, as readJson'],
+    'src/setup.ts plan': [1, 'package.json, for whether spec-graph reads its configuration from a key there, which init does not edit; as readJson'],
+  };
+
+  /** Every caller of `readJsonFile`, the one parse of a file a person or init writes, and what it reads. */
+  const READ_JSON_FILE: Readonly<Record<string, readonly [number, string]>> = {
+    'src/fs.ts readJsonObject': [1, 'the object alone, for every caller counted above'],
+    'src/shape.ts Snapshot.read': [1, 'a file init writes, with the bytes its check compares'],
   };
 
   it('reach JSON in each spelling of a parse, and are not misled by a comment, a string or spacing', async () => {
@@ -250,8 +270,9 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
       '// JSON.parse(t) in a comment',
       'function said() { /* JSON.parse */ return "JSON.parse(t)" + `${"JSON"}`; }',
       'const atTop = JSON.parse("1");',
+      'class Kept { static of(t: string) { return JSON.parse(t); } read(t: string) { return [1].map(() => JSON.parse(t)); } }',
     ].join('\n');
-    expect(counted(jsonReached(parse, source))).toEqual({ called: 1, uncalled: 1, indexed: 3, takenApart: 1, namedAgain: 1, handedOn: 1, optional: 1, '(module)': 1 });
+    expect(counted(jsonReached(parse, source))).toEqual({ called: 1, uncalled: 1, indexed: 3, takenApart: 1, namedAgain: 1, handedOn: 1, optional: 1, '(module)': 1, 'Kept.of': 1, 'Kept.read': 1 });
   });
 
   it('parse JSON only in the gate, and where the list says why it is no sibling\'s output, as many times as it says', async () => {
@@ -268,8 +289,413 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     expect(text('src/setup.ts')).toMatch(/readJsonObject as readJson\b/);
   });
 
+  it('read a file a person or init writes through readJsonFile only where the list says why', async () => {
+    const parse = await parser();
+    const found = counted(sources.flatMap((path) => referencesTo(parse, path, 'readJsonFile').map((within) => `${path} ${within}`)));
+    expect(found).toEqual(Object.fromEntries(Object.entries(READ_JSON_FILE).map(([place, [count]]) => [place, count])));
+  });
+
   it('leave the gate as its readings alone: nothing parsed is exported from answers.ts', async () => {
     expect(Object.keys(await import('../src/answers.js')).sort()).toEqual(['SiblingOutputError', 'foreignVersions', 'readForeign']);
+  });
+});
+
+/** Every source in src/, the vendored spec-core copies with the rest: a write is a write wherever it stands. */
+const allSources = [...walk('src')].filter((path) => /\.[cm]?[jt]s$/.test(path));
+
+/** The specifiers of Node's file system, however a source writes them. */
+const FS_SPECIFIERS = new Set(['fs', 'node:fs', 'fs/promises', 'node:fs/promises']);
+
+/** What of Node's file system changes no byte of a file that exists, so any function may call it: at worst a later read or write fails, loudly. */
+const UNWRITING = new Set([
+  'existsSync',
+  'statSync',
+  'lstatSync',
+  'readFileSync',
+  'readdirSync',
+  'readlinkSync',
+  'realpathSync',
+  'accessSync',
+  'constants',
+  'lstat',
+  'stat',
+  'readdir',
+  'readFile',
+  'mkdir',
+  'mkdtempSync',
+  'chmod',
+]);
+
+/** What writes or removes a file, each reached only by a call in the functions WRITERS lists: writeAtomic, fs.ts's, with Node's own. */
+const WRITING = new Set(['writeAtomic', 'writeFile', 'rename', 'rm', 'rmSync']);
+
+/** What loads a module past the imports these tests read, so that no source names it. */
+const LOADERS = new Set(['require', 'createRequire', 'getBuiltinModule']);
+
+/**
+ * The syntax that could name a module and may stand in src/, by the parser's
+ * name for it: what of `import`, `export`, `import.meta` and TypeScript's
+ * own a source may use. Everything else {@link COULD_NAME_A_MODULE} reads is
+ * refused, one a later parser adds among it, until it is listed here on
+ * purpose. JavaScript's other syntax names no module; a call does, which
+ * LOADERS and ImportExpression read.
+ *
+ * Left out on purpose:
+ * - `import x = require('…')`, `export import` and `import type` of one,
+ *   which bring in a whole module past the named imports read below, and
+ *   `import x = A.B`, the same node (TSImportEqualsDeclaration);
+ * - `declare module '…'`, `declare global` and `namespace`, which say what
+ *   a module holds or make one (TSModuleDeclaration);
+ * - `export =` and `export as namespace`, CommonJS's and a script's.
+ */
+const SYNTAX = new Set([
+  // Each read below for the module it names: static, re-exported, dynamic, and a type of one.
+  ...['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression', 'TSImportType'],
+  // What stands in those, an export of the source's own, and import.meta, read below for the one property it may give.
+  ...['ImportSpecifier', 'ImportDefaultSpecifier', 'ImportNamespaceSpecifier', 'ExportSpecifier', 'ExportNamespaceSpecifier', 'ExportDefaultDeclaration', 'MetaProperty'],
+  // TypeScript's types, which are compiled away, and its operators on a value.
+  ...['TSAnyKeyword', 'TSBooleanKeyword', 'TSNeverKeyword', 'TSNullKeyword', 'TSNumberKeyword', 'TSObjectKeyword', 'TSStringKeyword', 'TSSymbolKeyword', 'TSUndefinedKeyword', 'TSUnknownKeyword', 'TSVoidKeyword'],
+  ...['TSArrayType', 'TSConditionalType', 'TSFunctionType', 'TSIndexedAccessType', 'TSIntersectionType', 'TSLiteralType', 'TSMappedType', 'TSTupleType', 'TSTypeLiteral', 'TSTypeOperator', 'TSTypePredicate', 'TSTypeQuery', 'TSTypeReference', 'TSUnionType'],
+  ...['TSInterfaceBody', 'TSInterfaceDeclaration', 'TSInterfaceHeritage', 'TSMethodSignature', 'TSPropertySignature', 'TSQualifiedName', 'TSTypeAliasDeclaration', 'TSTypeAnnotation', 'TSTypeParameter', 'TSTypeParameterDeclaration', 'TSTypeParameterInstantiation'],
+  ...['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression'],
+]);
+
+/** The parser's names for the syntax of modules and for TypeScript's own, in which every form that names a module stands but a call. */
+const COULD_NAME_A_MODULE = /^(?:Import|Export|Module|Meta|TS)/;
+
+/**
+ * The function a node stands in, nearest first: a function declaration, a
+ * class method named with its class, or a function a `const` names, as
+ * commands.ts's `measure` is, or `(module)`.
+ */
+function functionOf(around: readonly AstNode[]): string {
+  const index = around.findLastIndex(
+    (node) =>
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'ClassMethod' ||
+      (node.type === 'VariableDeclarator' && isNode(node['init']) && ['ArrowFunctionExpression', 'FunctionExpression'].includes(node['init'].type)),
+  );
+  const declaration = around[index];
+  if (declaration === undefined) return '(module)';
+  if (declaration.type !== 'ClassMethod') return String((declaration['id'] as AstNode)['name']);
+  const owner = around.slice(0, index).findLast((node) => node.type === 'ClassDeclaration');
+  const name = owner === undefined ? '(class)' : String((owner['id'] as AstNode)['name']);
+  return `${name}.${String((declaration['key'] as AstNode)['name'])}`;
+}
+
+/** What one source does with what writes a file: the calls, by function, what it imports of Node's file system, and each reference refused, with where. */
+interface Writes {
+  readonly calls: readonly string[];
+  readonly imports: readonly string[];
+  readonly refused: readonly string[];
+}
+
+/**
+ * Read from the parsed source, so a comment or a string is no reference.
+ * A writer is reached by its own name or the name an import binds it to;
+ * the one reference that counts is the callee of a call, and any other,
+ * an alias, `.bind`, a value handed on or an export, is refused. A module
+ * that holds a writer is imported by name alone: a namespace, a default or
+ * a dynamic import of it, or a re-export of it, is refused, and so is a
+ * loader that reads past the imports.
+ *
+ * A module reaches a source by a static import, a re-export, a dynamic
+ * import of one named in place, or the type of one named so, and by no other
+ * syntax: SYNTAX lists what may stand, and the rest is refused by default.
+ */
+function writesIn(parse: Parsed, path: string, source: string): Writes {
+  const program = parse(source);
+  const calls: string[] = [];
+  const imports: string[] = [];
+  const refused: string[] = [];
+  const refuse = (node: AstNode, around: readonly AstNode[], what: string): void => {
+    refused.push(`${path}:${node.loc.start.line} ${functionOf(around)}: ${what}`);
+  };
+  const ownFs = (specifier: unknown): boolean => typeof specifier === 'string' && specifier.startsWith('.') && /^src\/fs(\.[cm]?[jt]s)?$/.test(posix.join(posix.dirname(path), specifier));
+  const holdsWriter = (specifier: unknown): boolean => (typeof specifier === 'string' && FS_SPECIFIERS.has(specifier)) || ownFs(specifier);
+  /** The module a string names in place, or `null` for anything else. */
+  const names = (specifier: unknown): string | null => (isNode(specifier) && specifier.type === 'StringLiteral' ? String(specifier['value']) : null);
+  /** Whether it is one of the harness beside the source, or a built-in, and holds no writer. */
+  const reachable = (literal: string | null): boolean => literal !== null && ((literal.startsWith('./') && !ownFs(literal)) || (literal.startsWith('node:') && !FS_SPECIFIERS.has(literal)));
+  // A comment is no code, but TypeScript reads one that starts so as a directive, which names a file or a module.
+  for (const comment of program['comments'] as AstNode[]) if (comment.type === 'CommentLine' && /^\/\s*</.test(String(comment['value']))) refuse(comment, [], `//${String(comment['value'])}`);
+  // The local names of a writer, each with the writer it names.
+  const writers = new Map<string, string>([['writeAtomic', 'writeAtomic']]);
+  for (const statement of program['body'] as AstNode[]) {
+    const from = isNode(statement['source']) ? statement['source']['value'] : undefined;
+    if (!holdsWriter(from)) continue;
+    if (statement.type === 'ExportAllDeclaration' || statement.type === 'ExportNamedDeclaration') {
+      // A name re-exported is read below as any other reference; a whole module re-exported hands on every writer it holds.
+      const whole = statement.type === 'ExportAllDeclaration' || (statement['specifiers'] as AstNode[]).some((specifier) => specifier.type !== 'ExportSpecifier');
+      if (statement['exportKind'] !== 'type' && (FS_SPECIFIERS.has(String(from)) || whole)) refuse(statement, [], `a re-export of ${String(from)}`);
+      continue;
+    }
+    if (statement.type !== 'ImportDeclaration' || statement['importKind'] === 'type') continue;
+    for (const specifier of statement['specifiers'] as AstNode[]) {
+      if (specifier['importKind'] === 'type') continue;
+      if (specifier.type !== 'ImportSpecifier') {
+        refuse(specifier, [], `${specifier.type === 'ImportNamespaceSpecifier' ? 'a namespace' : 'a default'} import of ${String(from)}`);
+        continue;
+      }
+      const imported = specifier['imported'] as AstNode;
+      const name = String(imported['name'] ?? imported['value']);
+      if (FS_SPECIFIERS.has(String(from))) imports.push(name);
+      if (WRITING.has(name) && (name === 'writeAtomic') === ownFs(from)) writers.set(String((specifier['local'] as AstNode)['name']), name);
+    }
+  }
+  for (const { node, around } of nodesOf(program)) {
+    const parent = around.at(-1);
+    if (COULD_NAME_A_MODULE.test(node.type) && !SYNTAX.has(node.type)) refuse(node, around, node.type);
+    if (node.type === 'ImportExpression' || node.type === 'TSImportType') {
+      const literal = names(node['source']);
+      if (!reachable(literal)) refuse(node, around, `${node.type === 'TSImportType' ? 'the type ' : ''}import(${literal ?? 'a computed specifier'})`);
+      continue;
+    }
+    // import.meta gives a source its own address, and import.meta.resolve another module's.
+    if (node.type === 'MetaProperty' && !(parent?.type === 'MemberExpression' && parent['computed'] === false && (parent['property'] as AstNode)['name'] === 'url')) refuse(node, around, 'import.meta but for its url');
+    if (node.type === 'StringLiteral' && LOADERS.has(String(node['value'])) && parent?.['computed'] === true && parent['property'] === node) refuse(node, around, `[${String(node['value'])}]`);
+    if (node.type !== 'Identifier') continue;
+    // An import or an export names its binding twice where it renames none: the local name is the one read.
+    if ((parent?.type === 'ImportSpecifier' || parent?.type === 'ExportSpecifier') && parent['local'] !== node) continue;
+    const name = String(node['name']);
+    if (LOADERS.has(name)) refuse(node, around, name);
+    const writer = writers.get(name);
+    if (writer === undefined || parent === undefined || parent.type === 'ImportSpecifier') continue;
+    if (parent.type === 'FunctionDeclaration' && parent['id'] === node && path === 'src/fs.ts' && name === 'writeAtomic') continue;
+    // A key or a property of that name is another thing that shares it, but for writeAtomic, which nothing else is named.
+    const keyed = (parent.type === 'ObjectProperty' && parent['key'] === node && parent['shorthand'] !== true) || (parent.type.endsWith('MemberExpression') && parent['property'] === node);
+    if (keyed && parent['computed'] !== true && writer !== 'writeAtomic') continue;
+    if (parent.type === 'CallExpression' && parent['callee'] === node) calls.push(`${path} ${functionOf(around)} ${writer}`);
+    else refuse(node, around, `${name}, not called`);
+  }
+  return { calls, imports, refused };
+}
+
+/**
+ * What one source does that the lists below do not allow: a refused
+ * reference, a call of a writer in a function not listed for it, and a
+ * name of Node's file system the source does not have listed.
+ */
+function unlisted(found: Writes, path: string, allowed: Readonly<Record<string, readonly string[]>>, writers: Readonly<Record<string, unknown>>): string[] {
+  const listed = new Set(allowed[path] ?? []);
+  return [
+    ...found.refused,
+    ...found.calls.filter((call) => !(call in writers)).map((call) => `${call}, not listed`),
+    ...found.imports.filter((name) => !listed.has(name) || !(UNWRITING.has(name) || WRITING.has(name))).map((name) => `${path} imports ${name}, not listed`),
+  ];
+}
+
+describe('the writes of a file, one sink for every configuration, and the rest listed', () => {
+  /**
+   * Every call of what writes or removes a file, by file, function and
+   * writer, with how many it makes and why it is not a configuration a
+   * person writes: those reach the disk through Checked.write alone, after
+   * the check of src/shape.ts. A call outside the list, or one more inside
+   * a function listed, fails until it is listed here with its reason.
+   */
+  const WRITERS: Readonly<Record<string, readonly [number, string]>> = {
+    'src/shape.ts Checked.write writeAtomic': [1, 'every JSON configuration init writes, checked against the bytes plan read of it'],
+    'src/setup.ts writeGitHook writeAtomic': [1, "git's pre-commit hook, a shell script init writes whole"],
+    'src/round.ts checkRulings writeAtomic': [1, 'the allowed signers of the base branch, in the harness state, for git to verify a ruling against'],
+    'src/round.ts raiseEscalation writeAtomic': [1, 'a new escalation request, in the harness state'],
+    'src/round.ts recordRuling writeAtomic': [1, 'a ruling row in the rulings document, which the harness writes and a person signs'],
+    'src/round.ts recordRuling rm': [1, 'the escalation request the ruling retires, in the harness state'],
+    'src/fs.ts keepCall writeAtomic': [1, "a call the hook keeps, in the harness's own state"],
+    'src/fs.ts keepCall rm': [1, "a kept call past its life, in the harness's own state"],
+    'src/fs.ts takeCall rm': [1, "a kept call, taken, in the harness's own state"],
+    'src/fs.ts keepAnswer writeAtomic': [1, "a sibling's answer the harness keeps, in its own state"],
+    'src/fs.ts keepAnswer rm': [1, "a kept answer past its life, in the harness's own state"],
+    'src/fs.ts writeAtomic writeFile': [1, 'the sink itself: a temporary file beside the target'],
+    'src/fs.ts writeAtomic rename': [1, 'the sink itself: the temporary file renamed over the target'],
+    'src/commands.ts measure writeFile': [1, "a probe's files, in a temporary worktree"],
+    'src/commands.ts runProbe rm': [1, "a probe's report left from a run before, in a temporary worktree"],
+    'src/sandbox.ts discard rmSync': [1, 'a sandbox the harness made, and removes whole'],
+  };
+
+  /** What each source imports of Node's file system, every name of it in UNWRITING or WRITING. A source not listed imports none. */
+  const FS_IMPORTS: Readonly<Record<string, readonly string[]>> = {
+    'src/commands.ts': ['existsSync', 'mkdir', 'readFile', 'rm', 'writeFile'],
+    'src/fs.ts': ['existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'readlinkSync', 'realpathSync', 'statSync', 'lstat', 'mkdir', 'readdir', 'readFile', 'rename', 'rm', 'stat', 'writeFile'],
+    'src/host.ts': ['existsSync', 'statSync'],
+    'src/round.ts': ['existsSync', 'readFileSync', 'realpathSync', 'readdir', 'readFile', 'rm'],
+    'src/sandbox.ts': ['mkdtempSync', 'rmSync'],
+    'src/server.ts': ['readFileSync'],
+    'src/setup.ts': ['accessSync', 'constants', 'existsSync', 'statSync', 'chmod', 'mkdir', 'readFile'],
+    'src/siblings.ts': ['existsSync', 'readFileSync'],
+    'src/workspace.ts': ['readFileSync'],
+  };
+
+  const judged = async (path: string, source: string): Promise<{ found: Writes; refused: string[] }> => {
+    const found = writesIn(await parser(), path, source);
+    return { found, refused: unlisted(found, path, FS_IMPORTS, WRITERS) };
+  };
+
+  it('refuse every way to writeAtomic but a call in a function listed', async () => {
+    const lines = [
+      "import { writeAtomic, writeAtomic as put, isFile } from './fs.js';",
+      'function alias() { const w = writeAtomic; return w; }',
+      'function bound() { return writeAtomic.bind(null, "a"); }',
+      'function handedOn(f: (a: string, b: string) => Promise<void>) { return [writeAtomic].map(() => f); }',
+      'function renamed() { return put("a", "b"); }',
+      'export { writeAtomic as written };',
+      'export { put };',
+      'async function keepCall() { await writeAtomic("a", "b"); await put("a", "b"); return isFile("a"); }',
+      '// writeAtomic(a, b) in a comment',
+      'function said() { return "writeAtomic(a, b)"; }',
+    ];
+    const { found, refused } = await judged('src/fs.ts', lines.join('\n'));
+    expect(found.calls).toEqual(['src/fs.ts renamed writeAtomic', 'src/fs.ts keepCall writeAtomic', 'src/fs.ts keepCall writeAtomic']);
+    expect(refused).toEqual([
+      'src/fs.ts:2 alias: writeAtomic, not called',
+      'src/fs.ts:3 bound: writeAtomic, not called',
+      'src/fs.ts:4 handedOn: writeAtomic, not called',
+      'src/fs.ts:6 (module): writeAtomic, not called',
+      'src/fs.ts:7 (module): put, not called',
+      'src/fs.ts renamed writeAtomic, not listed',
+    ]);
+    // Re-exported, or taken from a module by any route but a named import.
+    const routes = [
+      "export * from './fs.js';",
+      "export { writeAtomic } from './fs.js';",
+      "export * as moved from '../src/fs.js';",
+      "import * as fs from './fs.js';",
+      "import fsDefault from './fs.js';",
+      "async function late() { return (await import('./fs.js')).writeAtomic; }",
+      "import { isFile } from './fs.js';",
+      "export { isFile } from './fs.js';",
+    ];
+    expect((await judged('src/round.ts', routes.join('\n'))).refused).toEqual([
+      'src/round.ts:1 (module): a re-export of ./fs.js',
+      'src/round.ts:3 (module): a re-export of ../src/fs.js',
+      'src/round.ts:4 (module): a namespace import of ./fs.js',
+      'src/round.ts:5 (module): a default import of ./fs.js',
+      'src/round.ts:2 (module): writeAtomic, not called',
+      'src/round.ts:6 late: import(./fs.js)',
+      'src/round.ts:6 late: writeAtomic, not called',
+    ]);
+    // A specifier is read from where the source stands: the vendored copies' ./fs.js is another module, and a source one folder down reaches fs.ts by ../.
+    expect((await judged('src/vendor/spec-core/x.ts', routes[3]!)).refused).toEqual([]);
+    expect((await judged('src/sub/x.ts', "import * as fs from '../fs';")).refused).toEqual(['src/sub/x.ts:1 (module): a namespace import of ../fs']);
+    expect((await judged('src/x.ts', "const late = () => import('./fs.ts');")).refused).toEqual(['src/x.ts:1 late: import(./fs.ts)']);
+  });
+
+  it("refuse Node's file system but by a name listed for the source, and a writer of it but by a call in a function listed", async () => {
+    const lines = [
+      "import { readFile, rm, rm as remove, type Stats } from 'node:fs/promises';",
+      "import type { WriteStream } from 'node:fs';",
+      'async function recordRuling(f: string) { await rm(f); }',
+      'async function elsewhere(f: string) { await remove(f); const r = rm; return [r, { rm: 1 }.rm, readFile]; }',
+    ];
+    expect((await judged('src/round.ts', lines.join('\n'))).refused).toEqual([
+      'src/round.ts:4 elsewhere: rm, not called',
+      'src/round.ts elsewhere rm, not listed',
+    ]);
+    // Names no source has listed, and a source that has none listed.
+    const more = ["import { open, cp } from 'node:fs/promises';", "import { rmSync } from 'fs';", 'function discard(d: string) { rmSync(d); }'];
+    expect((await judged('src/round.ts', more.join('\n'))).refused).toEqual([
+      'src/round.ts discard rmSync, not listed',
+      'src/round.ts imports open, not listed',
+      'src/round.ts imports cp, not listed',
+      'src/round.ts imports rmSync, not listed',
+    ]);
+    expect((await judged('src/sandbox.ts', more[2]!)).refused).toEqual([]);
+    expect((await judged('src/guard.ts', "import { existsSync } from 'node:fs';")).refused).toEqual(['src/guard.ts imports existsSync, not listed']);
+    // A name in no tier is refused even where a source lists it.
+    expect(unlisted({ calls: [], imports: ['truncate'], refused: [] }, 'src/x.ts', { 'src/x.ts': ['truncate'] }, {})).toEqual(['src/x.ts imports truncate, not listed']);
+  });
+
+  it("refuse Node's file system by any route but a named import, and pass a dynamic import of a module of the harness or of another built-in", async () => {
+    const lines = [
+      "import * as fs from 'node:fs';",
+      "import fsDefault from 'fs/promises';",
+      "export { writeFile } from 'node:fs/promises';",
+      "export * from 'fs';",
+      "export type { Stats } from 'node:fs';",
+      "async function dynamic() { return [await import('node:fs'), await import(\"fs\"), await import(`node:fs/promises`), await import('fs/' + 'promises')]; }",
+      "async function computed(name: string) { return import(['node', 'fs'].join(':') + name); }",
+      "async function passes() { const { createHash } = await import('node:crypto'); return [createHash, await import('./guard.js')]; }",
+      "async function parent() { return import('../outside.js'); }",
+      "import { createRequire } from 'node:module';",
+      'function loaders() { return [require("fs"), createRequire(import.meta.url), process.getBuiltinModule("fs"), process["getBuiltinModule"]]; }',
+      "function said() { return { section: 'require' }; }",
+    ];
+    expect((await judged('src/round.ts', lines.join('\n'))).refused).toEqual([
+      'src/round.ts:1 (module): a namespace import of node:fs',
+      'src/round.ts:2 (module): a default import of fs/promises',
+      'src/round.ts:3 (module): a re-export of node:fs/promises',
+      'src/round.ts:4 (module): a re-export of fs',
+      'src/round.ts:6 dynamic: import(node:fs)',
+      'src/round.ts:6 dynamic: import(fs)',
+      'src/round.ts:6 dynamic: import(a computed specifier)',
+      'src/round.ts:6 dynamic: import(a computed specifier)',
+      'src/round.ts:7 computed: import(a computed specifier)',
+      'src/round.ts:9 parent: import(../outside.js)',
+      'src/round.ts:10 (module): createRequire',
+      'src/round.ts:11 loaders: require',
+      'src/round.ts:11 loaders: createRequire',
+      'src/round.ts:11 loaders: getBuiltinModule',
+      'src/round.ts:11 loaders: [getBuiltinModule]',
+    ]);
+  });
+
+  it('refuse every other syntax that names a module, and pass the forms src/ uses', async () => {
+    const refusals: readonly (readonly [source: string, refused: readonly string[]])[] = [
+      ["import fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ["export import fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ["import type fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      // No writer in it, and refused all the same: the form is, not the module.
+      ["import guard = require('./guard.js');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ['import Stats = fs.Stats;', ['(module): TSImportEqualsDeclaration']],
+      ["declare module 'node:fs' { export const x: number; }", ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ["declare module 'outside';", ['(module): TSModuleDeclaration']],
+      ['declare global { const x: number; }', ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ['namespace Inner { export const x = 1; }', ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ['const fs = 1; export = fs;', ['(module): TSExportAssignment']],
+      ['export as namespace harness;', ['(module): TSNamespaceExportDeclaration']],
+      ['/// <reference types="node" />', ['(module): /// <reference types="node" />']],
+      ['///<amd-dependency path="fs" name="fs" />', ['(module): ///<amd-dependency path="fs" name="fs" />']],
+      ["type Fs = typeof import('node:fs');", ['(module): the type import(node:fs)']],
+      ["type Own = import('./fs.js').FileText;", ['(module): the type import(./fs.js)']],
+      ["type Outside = import('outside').Thing;", ['(module): the type import(outside)']],
+      ["const at = import.meta.resolve('node:fs');", ['(module): import.meta but for its url']],
+      ["const at = import.meta['resolve'];", ['(module): import.meta but for its url']],
+      ['const meta = import.meta;', ['(module): import.meta but for its url']],
+      ['const { resolve } = import.meta;', ['(module): import.meta but for its url']],
+      // TypeScript's syntax that names no module is refused too until it is listed.
+      ['enum Colour { Red }', ['(module): TSEnumDeclaration', '(module): TSEnumBody', '(module): TSEnumMember']],
+    ];
+    for (const [source, refused] of refusals) expect((await judged('src/round.ts', source)).refused, source).toEqual(refused.map((what) => `src/round.ts:1 ${what}`));
+    // The parser reads no import in a phase of its own, so a source with one fails every test here.
+    for (const source of ["import defer * as fs from 'node:fs';", "import source fs from 'node:fs';", "const fs = import.defer('node:fs');"]) await expect(judged('src/round.ts', source), source).rejects.toThrow(SyntaxError);
+
+    const passes = [
+      "import { spawn } from 'node:child_process';",
+      "import guard, { decide } from './guard.js';",
+      "import * as posix from 'node:path/posix';",
+      "import type { Stats } from 'node:fs';",
+      "export { decide } from './guard.js';",
+      "export * from './guard.js';",
+      "export * as configure from './configure.js';",
+      'export default function plugin(): void {}',
+      "const late = () => import('./guard.js');",
+      "type Late = Pick<typeof import('./guard.js'), 'decide'>;",
+      "const at = new URL('../dist/plugin.js', import.meta.url);",
+      '// <reference types="node" /> with two slashes is a comment, and so is this one /// <reference />',
+      '/* / <reference types="node" /> */',
+      "const said = 'import fs = require(\"node:fs\")';",
+    ];
+    for (const source of passes) expect((await judged('src/round.ts', source)).refused, source).toEqual([]);
+  });
+
+  it('write a file only where the lists say why, as many times as they say, and import of fs only the names listed', async () => {
+    const parse = await parser();
+    const found = allSources.map((path) => ({ path, writes: writesIn(parse, path, text(path)) }));
+    expect(found.flatMap(({ path, writes }) => unlisted(writes, path, FS_IMPORTS, WRITERS))).toEqual([]);
+    expect(counted(found.flatMap(({ writes }) => writes.calls))).toEqual(Object.fromEntries(Object.entries(WRITERS).map(([place, [count]]) => [place, count])));
+    const imported = Object.fromEntries(found.filter(({ writes }) => writes.imports.length > 0).map(({ path, writes }) => [path, [...writes.imports].sort()]));
+    expect(imported).toEqual(Object.fromEntries(Object.entries(FS_IMPORTS).map(([path, names]) => [path, [...names].sort()])));
+    // The vendored copies are read with the rest.
+    expect(allSources.filter((path) => path.startsWith('src/vendor/')).length).toBeGreaterThan(0);
   });
 });
 

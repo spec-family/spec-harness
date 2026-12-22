@@ -495,6 +495,7 @@ describe("doctor, of the hook's line in Claude Code's settings", () => {
     note: null,
     timeout: null,
     cutShort: false,
+    scriptUntold: false,
     copilot: null,
   };
   /**

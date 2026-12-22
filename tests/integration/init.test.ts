@@ -86,7 +86,7 @@ describe('init', () => {
     expect(advised.stdout).toContain('advise  .github/hooks/spec-harness.json\n        holds what init did not write');
     // Codex's file in a shape it does not read is left to the person; one it reads gains the guard's group.
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), '{"hooks":[]}\n');
-    expect((await cli(['init'], repo.root)).stdout).toContain(`advise  .codex/hooks.json\n        its "hooks" is not in the shape Codex reads; add ${JSON.stringify(CODEX_GROUP)} under "hooks"."PreToolUse" by hand\n`);
+    expect((await cli(['init'], repo.root)).stdout).toContain(`advise  .codex/hooks.json\n        its "hooks" is not an object, the shape Codex reads; add ${JSON.stringify(CODEX_GROUP)} under "hooks"."PreToolUse" by hand\n`);
     const stop = { hooks: [{ type: 'command', command: 'notify.sh' }] };
     writeFileSync(join(repo.root, '.codex', 'hooks.json'), `${JSON.stringify({ hooks: { Stop: [stop] } })}\n`);
     expect((await cli(['init', '--write'], repo.root)).stdout).toContain('update  .codex/hooks.json\n');
@@ -130,7 +130,7 @@ describe('init', () => {
     writeFileSync(join(repo.root, '.gemini', 'settings.json'), '{ not json');
     const advised = await cli(['init'], repo.root);
     expect(advised.stdout).toContain(`advise  .devin/hooks.v1.json\n        cannot be read as JSON; add ${JSON.stringify(devin!.item)} under "PreToolUse" by hand\n`);
-    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        it is not in the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
+    expect(advised.stdout).toContain(`advise  .cursor/hooks.json\n        its "hooks" is not an object, the shape Cursor reads; add ${JSON.stringify(cursor!.item)} under "hooks"."preToolUse" by hand\n`);
     // One under a key, read as JSON or not, is said as one that cannot be read, and left as it is.
     expect(advised.stdout).toContain(`advise  .gemini/settings.json\n        cannot be read as JSON; add ${JSON.stringify(gemini!.item)} under "hooks"."BeforeTool" by hand\n`);
     expect((await cli(['init', '--write'], repo.root)).code).toBe(0);
@@ -622,9 +622,26 @@ describe('init', () => {
     expect((await cli(['init'], unreadable.root)).stdout).toContain(`advise  .spec-brief.json\n        cannot be read as JSON; add "plugins": ["${PLUGIN}"] by hand\n`);
   });
 
-  it('reads the default directories past a spec-brief setting that is not a path', async () => {
-    const repo = repository({ '.spec-brief.json': JSON.stringify({ briefs: 7, archive: ['x'] }) });
-    expect((await cli(['init'], repo.root)).stdout).toContain('keep    .spec-brief.json\n        briefs in briefs/, the archive in briefs/archive/\n');
+  it('names a spec-brief directory that is not a path, and guesses no pattern of spec-graph from it', async () => {
+    const graph = { tools: { ...siblings(), 'spec-graph': ['node', 'graph.js'] } };
+    const repo = repository({ '.spec-brief.json': JSON.stringify({ briefs: 7, archive: ['x'] }) }, graph);
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain('briefs in ');
+    expect(result.stdout).toContain(
+      'advise  .spec-brief.json\n        its "briefs" is not a non-empty string, the shape spec-brief reads, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n',
+    );
+    expect(result.stdout).toContain(
+      'advise  .spec-graph.json\n        init cannot tell where spec-brief keeps archived briefs, as "briefs" is not a non-empty string, the shape spec-brief reads in .spec-brief.json: mend it, and run init again\n',
+    );
+    expect(existsSync(join(repo.root, '.spec-graph.json'))).toBe(false);
+    // The plugin entry is written all the same: it loads once the file is mended.
+    expect(JSON.parse(repo.read('.spec-brief.json'))).toEqual({ briefs: 7, archive: ['x'], plugins: [PLUGIN], archiving: { base: 'main' } });
+
+    const archive = repository({ '.spec-brief.json': JSON.stringify({ briefs: 'docs', archive: '' }), 'package.json': JSON.stringify({ 'spec-graph': {} }) }, graph);
+    const named = (await cli(['init'], archive.root)).stdout;
+    expect(named).toContain('advise  .spec-graph.json\n        init cannot tell where spec-brief keeps archived briefs, as "archive" is not a non-empty string, the shape spec-brief reads in .spec-brief.json: mend it, and run init again\n');
+    expect(named).not.toContain('advise  package.json\n        spec-graph reads');
   });
 
   describe('with what spec-brief init writes', () => {
@@ -647,7 +664,7 @@ describe('init', () => {
       const written = `${JSON.stringify({ plugins: 'x' })}\n`;
       const repo = writing(written);
       const result = await cli(['init', '--write'], repo.root);
-      expect(result).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote a "plugins" that is not a list of plugins\n' });
+      expect(result).toMatchObject({ code: 2, stderr: 'spec-harness: .spec-brief.json: spec-brief init wrote a configuration whose "plugins" is not a list of plugins, the shape spec-brief reads\n' });
       expect(repo.read('.spec-brief.json')).toBe(written);
     });
 
