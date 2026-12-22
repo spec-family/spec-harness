@@ -83,6 +83,16 @@ describe('a file read and written through its check', () => {
     expect(await refused(() => Checked.of(snapshot, value))).toEqual({ type: 'UnreadShape', message: '"mcpServers" is not an object, the shape Claude Code reads', path: ['mcpServers'] });
     expect(await refused(() => Checked.of(snapshot, { ...value }))).toEqual({ type: 'UnreadShape', message: '"mcpServers" is not an object, the shape Claude Code reads', path: ['mcpServers'] });
     expect(readFileSync(join(root, '.mcp.json'), 'utf8')).toBe('{"mcpServers":"x"}');
+    // The settings file, as the design names it: a guard hook written into the value read.
+    mkdirSync(join(root, '.claude'));
+    writeFileSync(join(root, '.claude', 'settings.json'), '{"hooks":"x"}');
+    const settings = await Snapshot.read(SETTINGS, root, '.claude/settings.json');
+    const read = settings.value;
+    if (read === null || read === 'unreadable') throw new Error('no object read');
+    read['hooks'] = { Stop: [] };
+    expect(await refused(() => Checked.of(settings, read))).toEqual({ type: 'UnreadShape', message: '"hooks" is not an object, the shape Claude Code reads', path: ['hooks'] });
+    expect(await refused(() => Checked.of(settings, { ...read }))).toMatchObject({ type: 'UnreadShape', path: ['hooks'] });
+    expect(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).toBe('{"hooks":"x"}');
   });
 
   it("checks the item shapes of the snapshot's file", async () => {

@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { GUARD_HOOK, mcpServer, PLUGIN, PROJECT_DIR_OR_HERE } from '../../src/configure.js';
-import { cleanup, cli, parsed, repository, type Repository } from './helpers.js';
+import { cleanup, cli, parsed, repository, siblings, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -146,6 +149,23 @@ describe('init where a value of the person stands where it would write one of an
     const plan = (await cli(['init'], both.root)).stdout;
     expect(plan).toContain(`advise  .spec-brief.json\n        its "archiving" is not an object, the shape spec-brief reads; make it one that holds "${PLUGIN}", and add "archiving": { "base": "main" } by hand\n`);
     expect(plan).toContain('advise  .spec-brief.json\n        its "briefs" is not a non-empty string, the shape spec-brief reads, so spec-brief refuses the file and loads no plugin: mend it, and run init again\n');
+  });
+});
+
+describe('init and doctor where spec-brief refuses where it keeps briefs', () => {
+  // Each sample of the shape a value of the person fails, at each key: one test each, a second or so.
+  it.for(['briefs', 'archive'].flatMap((key) => [3, '', null].map((value) => [key, value] as const)))('names %s at %j, writes no pattern of a guessed directory, and doctor reads the plugin as refused', async ([key, value]) => {
+    const repo = repository({ '.spec-brief.json': JSON.stringify({ briefs: 'briefs', archive: 'briefs/archive', [key]: value }) }, { tools: { ...siblings(), 'spec-graph': ['node', 'graph.js'] } });
+    const result = await cli(['init', '--write'], repo.root);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(`advise  .spec-graph.json\n        init cannot tell where spec-brief keeps archived briefs, as "${key}" is not a non-empty string, the shape spec-brief reads in .spec-brief.json: mend it, and run init again\n`);
+    expect(existsSync(join(repo.root, '.spec-graph.json'))).toBe(false);
+    const report = await cli(['doctor', '--format', 'json'], repo.root);
+    expect(parsed<{ plugin: { state: string; file: string | null; detail: string } }>(report).plugin).toEqual({
+      state: 'refused',
+      file: '.spec-brief.json',
+      detail: `"${key}" is not a non-empty string, the shape spec-brief reads in .spec-brief.json, so spec-brief refuses the file and loads no plugin: mend it, and run init again`,
+    });
   });
 });
 
