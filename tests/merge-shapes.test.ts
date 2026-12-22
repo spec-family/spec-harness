@@ -39,6 +39,8 @@ interface Run {
   readonly file: JsonFile;
   readonly seed: Json;
   readonly run: (current: Json) => Json | null;
+  /** The paths beyond its seed the run reads or writes, so that a trace that loses a read fails. */
+  readonly reaches: readonly Path[];
   readonly sets?: { readonly at: (path: Path) => boolean; readonly reason: string };
 }
 
@@ -65,41 +67,65 @@ const guardedSettings = (): Json => mergeClaudeSettings(clone(PERSON_SETTINGS))!
  * it is here, or a reason it is none.
  */
 const SCENARIOS: Readonly<Record<string, readonly Run[]>> = {
-  mergeClaudeSettings: [{ label: 'a person\'s settings', file: SETTINGS, seed: PERSON_SETTINGS, run: (current) => mergeClaudeSettings(current) }],
-  withSessionStart: [{ label: 'the guard written', file: SETTINGS, seed: guardedSettings(), run: (current) => withSessionStart(current, () => false) }],
-  withOnFailure: [{ label: 'the guard written', file: SETTINGS, seed: guardedSettings(), run: withOnFailure, sets: BLOCKED }],
+  mergeClaudeSettings: [{ label: 'a person\'s settings', file: SETTINGS, seed: PERSON_SETTINGS, reaches: [['hooks', 'PostToolUse'], ['hooks', 'PreToolUse', 0, 'hooks', 0, 'args'], ['hooks', 'SessionStart']], run: (current) => mergeClaudeSettings(current) }],
+  withSessionStart: [
+    {
+      label: 'the guard written',
+      file: SETTINGS,
+      seed: guardedSettings(),
+      reaches: [['hooks', 'PostToolUse', 0, 'hooks', 0, 'onFailure'], ['hooks', 'PreToolUse', 0, 'hooks', 0, 'args'], ['hooks', 'PreToolUse', 1, 'hooks', 0, 'onFailure'], ['hooks', 'SessionStart']],
+      run: (current) => withSessionStart(current, () => false),
+    },
+  ],
+  withOnFailure: [{ label: 'the guard written', file: SETTINGS, seed: guardedSettings(), reaches: [['hooks', 'PostToolUse', 0, 'hooks', 0, 'onFailure'], ['hooks', 'PreToolUse', 1, 'hooks', 0, 'onFailure'], ['hooks', 'SessionStart']], run: withOnFailure, sets: BLOCKED }],
   withPassOver: [
     {
       label: "a guard without Copilot's pass-over",
       file: SETTINGS,
       seed: { ...PERSON_SETTINGS, hooks: { PreToolUse: [{ matcher: 'Edit', hooks: [BARE_GUARD, { type: 'command', command: 'echo' }] }], PostToolUse: [{ hooks: [BARE_GUARD] }] } },
+      reaches: [
+        ['hooks', 'PostToolUse', 0, 'hooks', 0, 'bash'],
+        ['hooks', 'PostToolUse', 0, 'hooks', 0, 'powershell'],
+        ['hooks', 'PreToolUse', 0, 'hooks', 0, 'bash'],
+        ['hooks', 'PreToolUse', 0, 'hooks', 0, 'powershell'],
+        ['hooks', 'SessionStart'],
+        ['hooks', 'Stop'],
+      ],
       run: withPassOver,
     },
   ],
-  withTurnReport: [{ label: 'a person\'s turn-end hook', file: SETTINGS, seed: PERSON_SETTINGS, run: (current) => withTurnReport(current, () => false) }],
-  mergeMcp: [{ label: 'a server of their own', file: MCP, seed: { mcpServers: { other: { command: 'x', args: ['y'], env: { A: '1' } } }, inputs: [] }, run: mergeMcp }],
+  withTurnReport: [{ label: 'a person\'s turn-end hook', file: SETTINGS, seed: PERSON_SETTINGS, reaches: [['hooks', 'Stop', 0, 'hooks', 0, 'args']], run: (current) => withTurnReport(current, () => false) }],
+  mergeMcp: [{ label: 'a server of their own', file: MCP, seed: { mcpServers: { other: { command: 'x', args: ['y'], env: { A: '1' } } }, inputs: [] }, reaches: [['mcpServers', 'spec-harness']], run: mergeMcp }],
   mergeCodexHooks: [
     {
       label: 'a hook of their own',
       file: CODEX,
       seed: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo' }] }], Stop: [] } },
+      reaches: [],
       run: (current) => mergeCodexHooks(current, ['Edit']),
     },
   ],
   mergeAgentHooks: AGENT_HOOKS.map((hooks) => {
     const listed = { [hooks.event]: [{ command: 'echo', matcher: 'x' }], other: [1] };
-    return { label: hooks.name, file: AGENT_FILES[hooks.agent], seed: hooks.under === null ? { ...listed, extra: { a: 1 } } : { version: 1, [hooks.under]: listed }, run: (current: Json) => mergeAgentHooks(current, hooks) };
+    return {
+      label: hooks.name,
+      file: AGENT_FILES[hooks.agent],
+      seed: hooks.under === null ? { ...listed, extra: { a: 1 } } : { version: 1, [hooks.under]: listed },
+      reaches: [hooks.under === null ? [hooks.event, 0, 'hooks'] : [hooks.under, hooks.event, 0, 'hooks']],
+      run: (current: Json) => mergeAgentHooks(current, hooks),
+    };
   }),
   mergeSpecBrief: [
     {
       label: 'a plugin of their own, and a null base',
       file: SPEC_BRIEF,
       seed: { $schema: 'x', briefs: 'docs/briefs', plugins: ['other', { module: 'm', options: { a: [1] } }], archiving: { base: null, archive: 'docs/archive' } },
+      reaches: [],
       run: (current) => mergeSpecBrief(current, 'main'),
     },
   ],
   mergeSpecGraph: [
-    { label: 'a pattern of their own', file: SPEC_GRAPH, seed: { historyPatterns: ['docs/old/**'], rules: { a: [1] } }, run: (current) => mergeSpecGraph(current, 'docs/archive/**') },
+    { label: 'a pattern of their own', file: SPEC_GRAPH, seed: { historyPatterns: ['docs/old/**'], rules: { a: [1] } }, reaches: [], run: (current) => mergeSpecGraph(current, 'docs/archive/**') },
   ],
 };
 
@@ -253,6 +279,12 @@ function candidates({ seed, run }: Run): Path[] {
   return [...reads.values()].filter((path) => path.length > 0);
 }
 
+/** Every path of a document below its root: each value's, and each of its entries'. */
+function pathsOf(value: unknown, path: Path): Path[] {
+  const below = Array.isArray(value) ? value.map((item, index) => pathsOf(item, [...path, index])) : isRecord(value) ? Object.entries(value).map(([name, item]) => pathsOf(item, [...path, name])) : [];
+  return [...(path.length > 0 ? [path] : []), ...below.flat()];
+}
+
 const INJECTED: readonly unknown[] = ['x', 3, true, null, ['x'], { x: 1 }];
 
 /** Whether `path` is `above` or under it. */
@@ -347,6 +379,15 @@ describe('every merge init runs', () => {
       }),
     );
     expect([...reached].map(([name, ways]) => `${name}: ${[...ways].filter((way) => way !== 'nothing').sort().join(' ')}`)).toEqual(declared);
+  });
+
+  it('reaches every path of its seed, as the kind check walks it, and beyond the seed the paths each run lists', () => {
+    for (const [name, scenarios] of Object.entries(SCENARIOS)) {
+      for (const scenario of scenarios) {
+        const expected = [...pathsOf(scenario.seed, []), ...scenario.reaches].map(key).sort();
+        expect(candidates(scenario).map(key).sort(), `${name}, ${scenario.label}`).toEqual(expected);
+      }
+    }
   });
 
   it('refuses each sample of each item shape a file declares, at the path the shape names, in every scenario that writes the file', () => {
