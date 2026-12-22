@@ -18,10 +18,13 @@ import {
   withPassOver,
   withSessionStart,
   withTurnReport,
-} from '../../src/configure.js';
-import * as index from '../../src/index.js';
-import * as shapes from '../../src/shape.js';
-import { AGENT_FILES, CODEX, isRecord, JsonFile, kindChange, MCP, SETTINGS, SPEC_BRIEF, SPEC_GRAPH, UnreadShape, type Path } from '../../src/shape.js';
+} from '../src/configure.js';
+import * as index from '../src/index.js';
+import * as shapes from '../src/shape.js';
+import { AGENT_FILES, CODEX, isRecord, JsonFile, kindChange, MCP, SETTINGS, SPEC_BRIEF, SPEC_GRAPH, UnreadShape, type Path } from '../src/shape.js';
+
+// Beside tests/unit, not in it: finding every merge reads src/ from the disk,
+// which the unit suite never does (tests/source.test.ts).
 
 type Json = Record<string, unknown>;
 
@@ -284,7 +287,7 @@ describe('every merge init runs', () => {
   it('is found in src/ and in what src/index.ts exports, and is a scenario here or no merge, with a reason', () => {
     const found = new Set<string>();
     for (const path of sources()) {
-      for (const name of mergesIn(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'))) found.add(name);
+      for (const name of mergesIn(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))) found.add(name);
     }
     for (const [name, value] of Object.entries(index)) {
       if (typeof value === 'function') found.add(name);
@@ -395,7 +398,7 @@ describe('every merge init runs', () => {
 
 /** The sources in src/, the vendored copies left out: they hold no merge of init's. */
 function sources(): string[] {
-  return readdirSync(new URL('../../src', import.meta.url), { recursive: true, encoding: 'utf8' })
+  return readdirSync(new URL('../src', import.meta.url), { recursive: true, encoding: 'utf8' })
     .map((path) => posix.join('src', path.replaceAll('\\', '/')))
     .filter((path) => path.endsWith('.ts') && !path.startsWith('src/vendor/'));
 }
