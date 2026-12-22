@@ -117,7 +117,7 @@ interface AstNode {
 const isNode = (value: unknown): value is AstNode => typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 
 /** The keys of a node that hold no code: its comments, among them, are no nodes here. */
-const NOT_CODE = new Set(['leadingComments', 'trailingComments', 'innerComments', 'loc', 'extra']);
+const NOT_CODE = new Set(['comments', 'leadingComments', 'trailingComments', 'innerComments', 'loc', 'extra']);
 
 /** Each node of a parsed source, with the nodes it stands in, outermost first. */
 function* nodesOf(node: AstNode, around: readonly AstNode[] = []): Generator<{ readonly node: AstNode; readonly around: readonly AstNode[] }> {
@@ -150,9 +150,13 @@ type Parsed = (source: string) => AstNode;
  * The parser Stryker reads a source with, declared as this suite's own, so
  * that a Stryker that stops bringing it leaves this test its parser. It
  * fails closed: a source it cannot read throws, and one read as an empty
- * program finds no parse, which the lists below, never empty, refuse.
+ * program finds no parse, which the lists below, never empty, refuse. The
+ * program comes with the comments of its file, which `comments` holds.
  */
-const parser = async (): Promise<Parsed> => (source) => babelParse(source, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as AstNode;
+const parser = async (): Promise<Parsed> => (source) => {
+  const { program, comments } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] });
+  return { ...program, comments } as unknown as AstNode;
+};
 
 /**
  * Each place a source reaches `JSON` for anything but to write it, by the
@@ -329,6 +333,37 @@ const WRITING = new Set(['writeAtomic', 'writeFile', 'rename', 'rm', 'rmSync']);
 const LOADERS = new Set(['require', 'createRequire', 'getBuiltinModule']);
 
 /**
+ * The syntax that could name a module and may stand in src/, by the parser's
+ * name for it: what of `import`, `export`, `import.meta` and TypeScript's
+ * own a source may use. Everything else {@link COULD_NAME_A_MODULE} reads is
+ * refused, one a later parser adds among it, until it is listed here on
+ * purpose. JavaScript's other syntax names no module; a call does, which
+ * LOADERS and ImportExpression read.
+ *
+ * Left out on purpose:
+ * - `import x = require('…')`, `export import` and `import type` of one,
+ *   which bring in a whole module past the named imports read below, and
+ *   `import x = A.B`, the same node (TSImportEqualsDeclaration);
+ * - `declare module '…'`, `declare global` and `namespace`, which say what
+ *   a module holds or make one (TSModuleDeclaration);
+ * - `export =` and `export as namespace`, CommonJS's and a script's.
+ */
+const SYNTAX = new Set([
+  // Each read below for the module it names: static, re-exported, dynamic, and a type of one.
+  ...['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression', 'TSImportType'],
+  // What stands in those, an export of the source's own, and import.meta, read below for the one property it may give.
+  ...['ImportSpecifier', 'ImportDefaultSpecifier', 'ImportNamespaceSpecifier', 'ExportSpecifier', 'ExportNamespaceSpecifier', 'ExportDefaultDeclaration', 'MetaProperty'],
+  // TypeScript's types, which are compiled away, and its operators on a value.
+  ...['TSAnyKeyword', 'TSBooleanKeyword', 'TSNeverKeyword', 'TSNullKeyword', 'TSNumberKeyword', 'TSObjectKeyword', 'TSStringKeyword', 'TSSymbolKeyword', 'TSUndefinedKeyword', 'TSUnknownKeyword', 'TSVoidKeyword'],
+  ...['TSArrayType', 'TSConditionalType', 'TSFunctionType', 'TSIndexedAccessType', 'TSIntersectionType', 'TSLiteralType', 'TSMappedType', 'TSTupleType', 'TSTypeLiteral', 'TSTypeOperator', 'TSTypePredicate', 'TSTypeQuery', 'TSTypeReference', 'TSUnionType'],
+  ...['TSInterfaceBody', 'TSInterfaceDeclaration', 'TSInterfaceHeritage', 'TSMethodSignature', 'TSPropertySignature', 'TSQualifiedName', 'TSTypeAliasDeclaration', 'TSTypeAnnotation', 'TSTypeParameter', 'TSTypeParameterDeclaration', 'TSTypeParameterInstantiation'],
+  ...['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression'],
+]);
+
+/** The parser's names for the syntax of modules and for TypeScript's own, in which every form that names a module stands but a call. */
+const COULD_NAME_A_MODULE = /^(?:Import|Export|Module|Meta|TS)/;
+
+/**
  * The function a node stands in, nearest first: a function declaration, a
  * class method named with its class, or a function a `const` names, as
  * commands.ts's `measure` is, or `(module)`.
@@ -363,6 +398,10 @@ interface Writes {
  * that holds a writer is imported by name alone: a namespace, a default or
  * a dynamic import of it, or a re-export of it, is refused, and so is a
  * loader that reads past the imports.
+ *
+ * A module reaches a source by a static import, a re-export, a dynamic
+ * import of one named in place, or the type of one named so, and by no other
+ * syntax: SYNTAX lists what may stand, and the rest is refused by default.
  */
 function writesIn(parse: Parsed, path: string, source: string): Writes {
   const program = parse(source);
@@ -374,6 +413,12 @@ function writesIn(parse: Parsed, path: string, source: string): Writes {
   };
   const ownFs = (specifier: unknown): boolean => typeof specifier === 'string' && specifier.startsWith('.') && /^src\/fs(\.[cm]?[jt]s)?$/.test(posix.join(posix.dirname(path), specifier));
   const holdsWriter = (specifier: unknown): boolean => (typeof specifier === 'string' && FS_SPECIFIERS.has(specifier)) || ownFs(specifier);
+  /** The module a string names in place, or `null` for anything else. */
+  const names = (specifier: unknown): string | null => (isNode(specifier) && specifier.type === 'StringLiteral' ? String(specifier['value']) : null);
+  /** Whether it is one of the harness beside the source, or a built-in, and holds no writer. */
+  const reachable = (literal: string | null): boolean => literal !== null && ((literal.startsWith('./') && !ownFs(literal)) || (literal.startsWith('node:') && !FS_SPECIFIERS.has(literal)));
+  // A comment is no code, but TypeScript reads one that starts so as a directive, which names a file or a module.
+  for (const comment of program['comments'] as AstNode[]) if (comment.type === 'CommentLine' && /^\/\s*</.test(String(comment['value']))) refuse(comment, [], `//${String(comment['value'])}`);
   // The local names of a writer, each with the writer it names.
   const writers = new Map<string, string>([['writeAtomic', 'writeAtomic']]);
   for (const statement of program['body'] as AstNode[]) {
@@ -400,13 +445,14 @@ function writesIn(parse: Parsed, path: string, source: string): Writes {
   }
   for (const { node, around } of nodesOf(program)) {
     const parent = around.at(-1);
-    if (node.type === 'ImportExpression') {
-      const specifier = node['source'];
-      const literal = isNode(specifier) && specifier.type === 'StringLiteral' ? String(specifier['value']) : null;
-      const named = literal !== null && ((literal.startsWith('./') && !ownFs(literal)) || (literal.startsWith('node:') && !FS_SPECIFIERS.has(literal)));
-      if (!named) refuse(node, around, `import(${literal === null ? 'a computed specifier' : literal})`);
+    if (COULD_NAME_A_MODULE.test(node.type) && !SYNTAX.has(node.type)) refuse(node, around, node.type);
+    if (node.type === 'ImportExpression' || node.type === 'TSImportType') {
+      const literal = names(node['source']);
+      if (!reachable(literal)) refuse(node, around, `${node.type === 'TSImportType' ? 'the type ' : ''}import(${literal ?? 'a computed specifier'})`);
       continue;
     }
+    // import.meta gives a source its own address, and import.meta.resolve another module's.
+    if (node.type === 'MetaProperty' && !(parent?.type === 'MemberExpression' && parent['computed'] === false && (parent['property'] as AstNode)['name'] === 'url')) refuse(node, around, 'import.meta but for its url');
     if (node.type === 'StringLiteral' && LOADERS.has(String(node['value'])) && parent?.['computed'] === true && parent['property'] === node) refuse(node, around, `[${String(node['value'])}]`);
     if (node.type !== 'Identifier') continue;
     // An import or an export names its binding twice where it renames none: the local name is the one read.
@@ -590,6 +636,55 @@ describe('the writes of a file, one sink for every configuration, and the rest l
       'src/round.ts:11 loaders: getBuiltinModule',
       'src/round.ts:11 loaders: [getBuiltinModule]',
     ]);
+  });
+
+  it('refuse every other syntax that names a module, and pass the forms src/ uses', async () => {
+    const refusals: readonly (readonly [source: string, refused: readonly string[]])[] = [
+      ["import fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ["export import fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ["import type fs = require('node:fs');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      // No writer in it, and refused all the same: the form is, not the module.
+      ["import guard = require('./guard.js');", ['(module): TSImportEqualsDeclaration', '(module): TSExternalModuleReference']],
+      ['import Stats = fs.Stats;', ['(module): TSImportEqualsDeclaration']],
+      ["declare module 'node:fs' { export const x: number; }", ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ["declare module 'outside';", ['(module): TSModuleDeclaration']],
+      ['declare global { const x: number; }', ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ['namespace Inner { export const x = 1; }', ['(module): TSModuleDeclaration', '(module): TSModuleBlock']],
+      ['const fs = 1; export = fs;', ['(module): TSExportAssignment']],
+      ['export as namespace harness;', ['(module): TSNamespaceExportDeclaration']],
+      ['/// <reference types="node" />', ['(module): /// <reference types="node" />']],
+      ['///<amd-dependency path="fs" name="fs" />', ['(module): ///<amd-dependency path="fs" name="fs" />']],
+      ["type Fs = typeof import('node:fs');", ['(module): the type import(node:fs)']],
+      ["type Own = import('./fs.js').FileText;", ['(module): the type import(./fs.js)']],
+      ["type Outside = import('outside').Thing;", ['(module): the type import(outside)']],
+      ["const at = import.meta.resolve('node:fs');", ['(module): import.meta but for its url']],
+      ["const at = import.meta['resolve'];", ['(module): import.meta but for its url']],
+      ['const meta = import.meta;', ['(module): import.meta but for its url']],
+      ['const { resolve } = import.meta;', ['(module): import.meta but for its url']],
+      // TypeScript's syntax that names no module is refused too until it is listed.
+      ['enum Colour { Red }', ['(module): TSEnumDeclaration', '(module): TSEnumBody', '(module): TSEnumMember']],
+    ];
+    for (const [source, refused] of refusals) expect((await judged('src/round.ts', source)).refused, source).toEqual(refused.map((what) => `src/round.ts:1 ${what}`));
+    // The parser reads no import in a phase of its own, so a source with one fails every test here.
+    for (const source of ["import defer * as fs from 'node:fs';", "import source fs from 'node:fs';", "const fs = import.defer('node:fs');"]) await expect(judged('src/round.ts', source), source).rejects.toThrow(SyntaxError);
+
+    const passes = [
+      "import { spawn } from 'node:child_process';",
+      "import guard, { decide } from './guard.js';",
+      "import * as posix from 'node:path/posix';",
+      "import type { Stats } from 'node:fs';",
+      "export { decide } from './guard.js';",
+      "export * from './guard.js';",
+      "export * as configure from './configure.js';",
+      'export default function plugin(): void {}',
+      "const late = () => import('./guard.js');",
+      "type Late = Pick<typeof import('./guard.js'), 'decide'>;",
+      "const at = new URL('../dist/plugin.js', import.meta.url);",
+      '// <reference types="node" /> with two slashes is a comment, and so is this one /// <reference />',
+      '/* / <reference types="node" /> */',
+      "const said = 'import fs = require(\"node:fs\")';",
+    ];
+    for (const source of passes) expect((await judged('src/round.ts', source)).refused, source).toEqual([]);
   });
 
   it('write a file only where the lists say why, as many times as they say, and import of fs only the names listed', async () => {
