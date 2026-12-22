@@ -9,7 +9,7 @@ only fixes, reports less or documents, so `^0.7.0` takes only releases that
 cannot turn a run red. The family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
-## Unreleased
+## 0.30.0
 
 A branch that two templates read as two briefs is refused, and so are two
 briefs of one number, whatever names them: each held a round's writes
@@ -22,6 +22,10 @@ another version, or one missing a list, was read as one that says nothing.
 An assertion spec-guard did not run, and an `@assert` comment it recorded
 nothing for, are reported, and fail `--strict`: each read as a goal or a
 premise checked, where nothing it states was.
+
+`init` replaces no value it cannot read, a `null` among them, and says
+which key to mend; `doctor` says where Claude Code guards no write, and
+`--format json` has it as a field.
 
 ### Changed
 
@@ -60,9 +64,10 @@ premise checked, where nothing it states was.
   number two briefs share carries `shared`: the number as the name spells
   it, the briefs' files, and the branch's first id where only a later
   template read the number.
-- A run that turns red here is a refusal under ADR-0004 that corrects a
-  guess, as 0.28.0's refusal of a branch whose ids name two briefs was, and
-  not a new rule, so it does not ship first as a warning (spec-core's
+- A run that turns red over a branch two templates read as two briefs, or
+  over two briefs of one number, is a refusal under ADR-0004 that corrects
+  a guess, as 0.28.0's refusal of a branch whose ids name two briefs was,
+  and not a new rule, so it does not ship first as a warning (spec-core's
   ADR-0009). Exit codes keep their meanings.
 - **spec-guard query, spec-brief archive and spec-brief list documents are
   read only at the versions this release knows, and only with every list
@@ -104,9 +109,8 @@ premise checked, where nothing it states was.
 - **`Measured` gains the required `notRunAssertions` and
   `unrecordedAssertions`, and `AuditInput` the optional
   `notRunAssertions` and `unrecordedAssertions`.** `NotRunAssertion` and
-  `UnrecordedAssertions` are exported. `premises --format json` gains
-  `notRun` and `unrecorded`, and `unreadable` keeps its meaning.
-  Upgrading: a library caller that builds a `Measured` sets both counts.
+  `UnrecordedAssertions` are exported. Upgrading: a library caller that
+  builds a `Measured` sets both counts.
 - **`mergeMcp` and `mergeClaudeSettings` throw a `TypeError` where they
   replaced a value of another kind**, such as `"hooks": []`, as
   `mergeSpecGraph` does for a `historyPatterns` that is not a list of
@@ -137,6 +141,8 @@ premise checked, where nothing it states was.
   a `null` at `base` in `.spec-harness.json` and at `archiving.base`, which
   each reads as no base. Upgrading: take out the `null` at the key the
   advice names, and run `init` again.
+- **spec-core is vendored at e512206.** One comment in
+  `records/vector.ts` changed, and no code. Upgrading: nothing to do.
 
 ### Added
 
@@ -148,10 +154,11 @@ premise checked, where nothing it states was.
   records, or in a comment never closed, which spec-guard records from
   0.36.0, was passed over: a goal or a premise that read as checked, where
   nothing it states was run. `audit` reports each in the brief, and
-  `premises` each in a premise section; `measured` counts them,
-  `assertions not run: 2`. Upgrading: close the comment with `-->`, or
-  move it out of the code block; if it is an example, write it without the
-  `<!--`.
+  `premises` each in a premise section. The audit's `measured` line counts
+  them, `assertions not run: 2`, and the summary of `premises` does,
+  `; 2 premise(s) spec-guard did not run`. Upgrading: close the comment
+  with `-->`, or move it out of the code block; if it is an example, write
+  it without the `<!--`.
 - **A brief with an `@assert` comment the spec-guard run recorded nothing
   for is reported once as `assertion-unrecorded`, a warning, and fails
   `--strict`**, with every supported spec-guard: a comment an earlier
@@ -159,11 +166,20 @@ premise checked, where nothing it states was.
   comment never closed. The harness finds each `@assert` opening as
   spec-guard does, past the quoted value of an enclosing `@assert`
   comment, and counts the openings on each line against the run's
-  entries. Upgrading: close the comment, or the one before it, with
-  `-->`; if it is an example, write it without the `<!--`. With
-  spec-guard 0.30 to 0.35 and `@assert` comments in briefs, upgrade
-  spec-guard to 0.36.0 or later, which reports the first comment never
-  closed.
+  entries. The audit's `measured` line says `unrecorded assertions: 1`,
+  the comments it found no entry for, and the summary of `premises` counts
+  the briefs, `; 1 brief(s) with an @assert comment in a premise section
+  spec-guard recorded nothing for`. Upgrading: close the comment, or the
+  one before it, with `-->`; if it is an example, write it without the
+  `<!--`. With spec-guard 0.30 to 0.35 and `@assert` comments in briefs,
+  upgrade spec-guard to 0.36.0 or later, which reports the first comment
+  never closed.
+- **`audit --format json` has `notRunAssertions` and
+  `unrecordedAssertions` under `measured`, and `premises --format json`
+  has `notRun` and `unrecorded`**, the counts of the two above;
+  `unreadable` keeps its meaning. Where no brief is live, `premises` prints
+  `checked`, 0, and none of its counts, these two included, as before: a
+  script reads a missing one as 0.
 - **`doctor --format json` has `claudeCode.serverEntry` and
   `claudeCode.guarded`.** `serverEntry` is how Claude Code reads the
   server's entry in `.mcp.json`: `registered`, `unread` where
