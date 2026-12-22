@@ -115,22 +115,28 @@ premise checked, where nothing it states was.
   `"hooks" is not an object, the shape Claude Code reads`. Upgrading: a
   caller of `mergeMcp`, `mergeClaudeSettings` or `mergeSpecGraph`
   catches `TypeError` and leaves the file as it is.
-- **`init` fills no `null` at `hooks`, an event under it, or
-  `mcpServers`.** 0.29.0 wrote its entries over a `null` at:
+- **`init` fills no `null` at `hooks`, an event under it, `mcpServers`,
+  `archiving`, `plugins`, `historyPatterns` or `onFailure`.** 0.29.0 wrote
+  its own value over a `null` at:
   - `hooks`, and `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`
     under it, in `.claude/settings.json`;
   - `hooks` in Codex's, Cursor's and Gemini CLI's hooks files, and
     `PreToolUse`, `preToolUse` and `BeforeTool` under it in turn;
   - `PreToolUse`, at the top of Devin's hooks file;
   - `mcpServers` in `.mcp.json`;
-  - `archiving` in `.spec-brief.json`, which spec-brief refuses.
+  - `archiving`, which spec-brief refuses, and `plugins` in
+    `.spec-brief.json`;
+  - `historyPatterns` in `.spec-graph.json`;
+  - `onFailure` on `init`'s own entries in `.claude/settings.json`, with
+    `--block-on-failure`.
 
   A `null` is a value of the person's, and `init` now leaves it, says so
   (`advise`), as for any value of another kind, and writes nothing in its
   place; at `hooks`, `PreToolUse` or `PostToolUse` in
-  `.claude/settings.json` that is no guard hook installed. Upgrading: take
-  out the `null` at the key the advice names, or make it `{}`, or `[]` for
-  an event, and run `init` again.
+  `.claude/settings.json` that is no guard hook installed. It still fills
+  a `null` at `base` in `.spec-harness.json` and at `archiving.base`, which
+  each reads as no base. Upgrading: take out the `null` at the key the
+  advice names, and run `init` again.
 
 ### Added
 
@@ -221,10 +227,12 @@ premise checked, where nothing it states was.
   mark**, as Windows PowerShell 5 writes UTF-8. In 0.26.0 to 0.29.0
   `init --write` destroyed such a file: it wrote each of its characters
   under a number, `{"0":"u","1":"n",`, with `"base"` beside them, whether
-  the file named a base or not, and exited 0. It now reads the base the
-  file names and keeps the file; where it names none, it leaves the file as
-  it is and says what to add (`advise`). Upgrading: take a file an
-  `init --write` of those releases destroyed back from git.
+  the file named a base or not, and exited 0. Only where `init` could tell
+  no base, as on a branch `x/001-y` beside another with no remote default,
+  did it leave the file alone. It now reads the base the file names and
+  keeps the file; where it names none, it leaves the file as it is and says
+  what to add (`advise`). Upgrading: take a file an `init --write` of those
+  releases destroyed back from git.
 
 ## 0.29.0
 
