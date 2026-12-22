@@ -234,7 +234,7 @@ Run `doctor` without `--strict`, which fails where the release of Claude Code ca
 
 ## Verified
 
-CI fails a pull request that leaves a mutant of a line it changes undetected and unexplained, and runs every mutant weekly and before each release against the record of those known; the last full sweep read **98.36% over 14,884 mutants** on b802f50 (run 50501703373), the sweep of 0.29.0, and the score holds nothing. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and spec-core's [ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md) the gate the family shares.
+CI fails a pull request that leaves a mutant of a line it changes undetected and unexplained, and runs every mutant weekly and before each release against the record of those known; the last full sweep read **98.51% over 15,941 mutants** on 9e97608 (run 50984262761), the sweep of 0.30.0, and the score holds nothing. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and spec-core's [ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md) the gate the family shares.
 
 ## Design
 
