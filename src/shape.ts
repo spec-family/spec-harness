@@ -68,7 +68,6 @@ export class UnreadShape extends TypeError {
   }
 }
 
-// mutation-equivalent next-line StringLiteral `'shape'` -> `""`: KEY is compared by identity alone, and its description is printed nowhere
 const KEY: unique symbol = Symbol('shape');
 
 /** Allowances or items, frozen with each entry and its path, as only this module writes them. */
