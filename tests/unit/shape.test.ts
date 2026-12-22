@@ -75,6 +75,15 @@ describe('the kind check', () => {
     }
   });
 
+  it('names an infinite number, which JSON writes as null, as what is to be a finite one', () => {
+    for (const read of [Infinity, -Infinity]) {
+      expect(said(kindChange(SETTINGS, { k: read }, { k: null }))).toEqual({ path: ['k'], message: '"k" is not a finite number, the shape Claude Code reads' });
+      expect(said(kindChange(SETTINGS, { k: read }, { k: 'x' }))?.message).toBe('"k" is not a string, the shape Claude Code reads');
+      expect(kindChange(SETTINGS, { k: read }, { k: read })).toBeNull();
+    }
+    expect(said(kindChange(SETTINGS, { k: 3 }, { k: null }))?.message).toBe('"k" is not null, the shape Claude Code reads');
+  });
+
   it("refuses a value dropped, by the kind of the person's value", () => {
     expect(said(kindChange(SETTINGS, { k: 'x' }, {}))).toEqual({ path: ['k'], message: '"k" is not a string, the shape Claude Code reads' });
     expect(said(kindChange(SETTINGS, { a: [1, 2] }, { a: [1] }))).toEqual({ path: ['a', 1], message: '"a"[1] is not a number, the shape Claude Code reads' });

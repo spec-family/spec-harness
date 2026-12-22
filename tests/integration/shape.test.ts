@@ -66,6 +66,17 @@ describe('a file read and written through its check', () => {
     expect(bytes(root)).toEqual(files);
   });
 
+  it('checks the text it writes, in which an infinite number is null, not the value it was handed', async () => {
+    const files = { '.mcp.json': '{"a":[1e999],"n":3}' };
+    const root = holding(files);
+    const snapshot = await Snapshot.read(MCP, root, '.mcp.json');
+    expect(await refused(() => Checked.of(snapshot, { a: [Infinity], n: 3 }))).toEqual({ type: 'UnreadShape', message: '"a"[0] is not a finite number, the shape Claude Code reads', path: ['a', 0] });
+    // And a value that writes itself as another is checked as what it writes.
+    expect((await refused(() => Checked.of(snapshot, { a: [1], n: { toJSON: () => 'x' } }))).message).toBe('"n" is not a string, the shape Claude Code reads');
+    expect(Checked.of(snapshot, { a: [1], n: { toJSON: () => 4 } }).text).toBe('{\n  "a": [\n    1\n  ],\n  "n": 4\n}\n');
+    expect(bytes(root)).toEqual(files);
+  });
+
   it("reads a file by its own names alone, so that no check borrows another file's allowances", async () => {
     const root = holding({ 'settings.json': '{}', '.mcp.json': '{}' });
     expect(await refused(() => Snapshot.read(SETTINGS, root, 'settings.json'))).toEqual({ type: 'TypeError', message: 'settings.json is not a name of the file Claude Code reads' });

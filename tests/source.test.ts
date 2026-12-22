@@ -217,7 +217,7 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/round.ts pluginFile': [1, "the harness's own installed manifest, for the file its plugin export names"],
     'src/fs.ts keptAnswer': [1, "the harness's own envelope of a kept answer, whose text goes to the gate"],
     'src/fs.ts readJsonFile': [1, 'configuration and settings files a person or init writes; its callers are counted below'],
-    'src/shape.ts Checked.of': [1, "the bytes Snapshot.read read of a file init writes, parsed again so that the check never reads an object a merge could change"],
+    'src/shape.ts Checked.of': [2, "the bytes Snapshot.read read of a file init writes, parsed again so that the check never reads an object a merge could change, and the text it is to write, which is what the check compares"],
     'src/config.ts configFromText': [1, "the harness's configuration"],
     'src/hooks.ts otherAgent': [1, 'a hook payload'],
     'src/hooks.ts parseClaudeHook': [1, 'a hook payload'],

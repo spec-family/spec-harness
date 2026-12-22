@@ -164,6 +164,8 @@ function walk(file: JsonFile, read: unknown, next: unknown, path: Path): UnreadS
   // there is none: nothing of the person's stands there to lose.
   if (was === undefined) return null;
   const is = kindOf(next);
+  // 1e999 parses as an infinite number, which JSON writes as null.
+  if (was === 'number' && is === 'null' && !Number.isFinite(read)) return unread(file, path, 'a finite number');
   if (is !== was) return was === 'null' && allows(file, 'null-filled', path) ? null : unread(file, path, KIND_NOUN[is ?? was]);
   if (was === 'list') {
     const before = read as readonly unknown[];
@@ -349,15 +351,21 @@ export class Checked {
     Object.freeze(this);
   }
 
-  /** `next` for the snapshot's file, where it keeps every kind of the bytes read; it throws the UnreadShape where it does not. */
+  /**
+   * `next` for the snapshot's file, as the text it is written in, where that
+   * keeps every kind of the bytes read; it throws the UnreadShape where it
+   * does not. What is compared is that text parsed again, not `next`, some
+   * values of which JSON writes as another: an infinite number as `null`.
+   */
   static of(snapshot: Snapshot, next: Json): Checked {
     if (!Snapshot.is(snapshot) || snapshot.value === 'unreadable') throw new TypeError('Checked.of takes a Snapshot of a file that holds a JSON object, or of none');
     // Parsed afresh, never `snapshot.value`, which a merge may have written
     // into along with its result. No file parses as `null`, which compares nothing.
     const read: unknown = JSON.parse(bytesOf(snapshot) ?? 'null');
-    const found = refusal(snapshot.file, read, next);
+    const text = `${JSON.stringify(next, null, 2)}\n`;
+    const found = refusal(snapshot.file, read, JSON.parse(text));
     if (found !== null) throw found;
-    return new Checked(KEY, snapshot.path, `${JSON.stringify(next, null, 2)}\n`);
+    return new Checked(KEY, snapshot.path, text);
   }
 
   /** The one writer of a JSON configuration init writes. */
