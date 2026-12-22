@@ -475,7 +475,7 @@ export async function plan(workspace: Workspace, options: Options, io: CliIO): P
       // entries an earlier release wrote, which it ran as node alone and held
       // every edit by (ADR-0012, amended 2026-12-05). It adds two keys beside
       // init's own entries alone, so no kind changes and it is never refused.
-      // mutation-equivalent next-line StringLiteral: withPassOver adds keys only beside init's own entries, so it is never refused and this is never said
+      // mutation-equivalent next-line StringLiteral `'no bash and powershell for GitHub Copilot on its entries'` -> `""`: withPassOver adds keys only beside init's own entries, so it is never refused and this is never said
       const passed = merged !== null || !broken ? optional(() => withPassOver(blocked ?? merged ?? current), 'no bash and powershell for GitHub Copilot on its entries') : null;
       return { guarded, started, turned, merged, blocked, passed, checked: checkedOf(settingsRead, passed ?? blocked ?? merged) };
     });
