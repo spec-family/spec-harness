@@ -86,7 +86,7 @@ describe("the release's CI", () => {
   it('has a run of every commit on main to read: no push there ends the run of the one before, and nothing calls CI', () => {
     expect(under(ci, 'on')).toEqual(['push:', '  branches: [main]', 'pull_request:', 'workflow_dispatch:']);
     expect(under(ci, 'concurrency')).toEqual(['group: ci-${{ github.event.pull_request.number || github.sha }}', "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"]);
-    // A pull request still runs three of the twelve legs, and a push to main all twelve.
+    // A pull request still runs four of the twelve legs, and a push to main all twelve.
     expect(under(under(ci, 'jobs'), 'test').join('\n')).toContain("exclude: ${{ fromJSON(github.event_name == 'pull_request' && ");
   });
 });
