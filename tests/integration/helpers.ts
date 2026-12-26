@@ -43,6 +43,11 @@ afterAll(() => rmSync(gitHome, { recursive: true, force: true, maxRetries: 10, r
 
 const made: string[] = [];
 
+/** What a command says in a directory that is in no work tree, whole, with the words git says of it. */
+export function notInside(directory: string): RegExp {
+  return new RegExp(`^spec-harness: ${directory.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} is not inside a git work tree \\(fatal: not a git repository .+\\); spec-harness measures rounds by their commits\n$`);
+}
+
 /** A fresh directory under the system temporary directory, removed by {@link cleanup}. */
 export function temp(): string {
   const directory = mkdtempSync(join(TEMP, 'spec-harness-test-'));
@@ -298,6 +303,20 @@ export function guardRecordsNeverClosed(): boolean {
   return meets(installed, { major: 0, minor: 36, patch: 0, prerelease: false });
 }
 
+/**
+ * The severity of a spec-brief rule out of the box, as the reference that the
+ * installed spec-brief ships has it, or `null` where it has no such rule. The
+ * suite runs the lockfile's release and, in CI's `test (minimum siblings)`,
+ * the oldest this package runs, and a release may add a rule or raise one.
+ */
+export function briefRule(id: string): string | null {
+  const table = readFileSync(join(ROOT, 'node_modules', '@spec-family', 'spec-brief', 'docs', 'reference', 'rules.md'), 'utf8');
+  const severities = new Map([...table.matchAll(/^\| `([a-z-]+)` \| (error|warning|info|off) \|/gm)].map(([, rule, severity]) => [rule, severity]));
+  // A rule every release has: without it, the reference is not written as it is read here.
+  if (!severities.has('duplicate-id')) throw new Error("spec-brief's reference has no table of rules that can be read");
+  return severities.get(id) ?? null;
+}
+
 /** The words spec-guard gives the rule at `line` of `document`, asked about `path` as the harness asks it. */
 export function guardRule(root: string, path: string, document: string, line: number): string {
   const answer = guardAnswer(root, ['query', path, '--json']) as { results: { rules: { document: string; line: number; description: string }[] }[] };
@@ -414,6 +433,11 @@ export function hasSshKeygen(): boolean {
   return (result.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
 }
 
+/** Whether git finds a gpg to verify an OpenPGP signature with. */
+export function hasGpg(): boolean {
+  return spawnSync('git', ['-c', 'alias.gpg=!gpg --version', 'gpg'], { stdio: 'ignore' }).status === 0;
+}
+
 /** Whether the filesystem holding `directory` ignores case, measured rather than assumed from the platform. */
 export function ignoresCase(directory: string): boolean {
   const probe = join(directory, 'case-probe.txt');
@@ -438,3 +462,12 @@ export function commitSigned(repo: Repository, key: string, message: string): st
   repo.git('-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-m', message);
   return repo.git('rev-parse', 'HEAD');
 }
+
+/** Why a ruling whose row HEAD does not hold counts for nothing, and how a person has it count. */
+export const notCommitted = (id: string): string => `its row is not committed; a person commits it signed, with the line "ruling ${id}: allow" in the message`;
+
+/** How a person has a ruling count whose row is committed and does not. */
+export const again = (id: string): string => `to have it count, a person changes a word of its note and commits it signed, with the line "ruling ${id}: allow" in the message`;
+
+/** Why a ruling counts for nothing whose row a commit wrote that carries no signature. */
+export const notSigned = (id: string, sha: string): string => `commit ${sha.slice(0, 12)} last changed its row, and it is not signed; ${again(id)}`;

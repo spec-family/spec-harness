@@ -158,6 +158,17 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   writingTools: {},
 };
 
+/**
+ * The configuration a round is measured by: the base's, with the work tree's
+ * value of the keys no verdict of the audit reads. Those are the keys named
+ * here and no other, so one a later release adds is the base's, and is
+ * compared, until it is named (ADR-0006, amended 2026-12-24).
+ */
+export function measuringConfig(workTree: HarnessConfig, base: HarnessConfig): HarnessConfig {
+  const { outOfScope, context, probes, turnReport, protectHarness, protectHarnessSet, writingTools } = workTree;
+  return { ...base, outOfScope, context, probes, turnReport, protectHarness, protectHarnessSet, writingTools };
+}
+
 export class ConfigError extends Error {
   /**
    * The configuration file that did not load, where one stands at its path:

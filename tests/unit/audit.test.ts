@@ -13,6 +13,7 @@ import {
   unrecordedFinding,
   type AssertionOutcome,
   type AuditInput,
+  type Contract,
   type UnrecordedAssertions,
 } from '../../src/audit.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
@@ -107,6 +108,10 @@ describe('what the audit measured', () => {
     expect(Object.keys(RULES)).toEqual([
       'unmeasured',
       'harness-config-changed',
+      'brief-config-changed',
+      'brief-replaced',
+      'brief-not-on-base',
+      'brief-names-no-file',
       'harness-config-unanchored',
       'history-shallow',
       'archive-unchecked',
@@ -614,6 +619,8 @@ describe('what the round is measured by (ADR-0006)', () => {
         configChanges: [
           { key: 'base', workTree: 'evil', measured: 'main', at },
           { key: 'rulings.allowedSigners', workTree: 'signers', measured: '.github/allowed_signers', at },
+          { key: 'rulings.section', workTree: 'Examples', measured: 'Rulings', at },
+          { key: 'branches', workTree: '["work/{id}"]', measured: '["brief/{id}"]', at },
         ],
       }),
     );
@@ -622,7 +629,7 @@ describe('what the round is measured by (ADR-0006)', () => {
         rule: 'harness-config-changed',
         severity: 'warning',
         message: "the work tree's .spec-harness.json measures the round from evil, where origin/main has main: the round is measured from main",
-        hint: 'a change to "base" counts once it is on the base: merge it there first, take it out of the round, or ask for a ruling on .spec-harness.json',
+        hint: 'a change to "base" counts once it is on the base: merge it there first, or take it out of the round; take the base in where it is the base that changed; or ask for a ruling on .spec-harness.json',
         file: '.spec-harness.json',
         subject: 'base',
       },
@@ -630,12 +637,195 @@ describe('what the round is measured by (ADR-0006)', () => {
         rule: 'harness-config-changed',
         severity: 'warning',
         message: "the work tree's .spec-harness.json reads the allowed signers from signers, where origin/main has .github/allowed_signers: rulings are verified against .github/allowed_signers",
-        hint: 'a change to "rulings.allowedSigners" counts once it is on the base: merge it there first, take it out of the round, or ask for a ruling on .spec-harness.json',
+        hint: 'a change to "rulings.allowedSigners" counts once it is on the base: merge it there first, or take it out of the round; take the base in where it is the base that changed; or ask for a ruling on .spec-harness.json',
         file: '.spec-harness.json',
         subject: 'rulings.allowedSigners',
       },
+      {
+        rule: 'harness-config-changed',
+        severity: 'warning',
+        message: `the work tree's .spec-harness.json reads the rulings from the section "Examples", where origin/main has "Rulings": rulings are read from "Rulings"`,
+        hint: 'a change to "rulings.section" counts once it is on the base: merge it there first, or take it out of the round; take the base in where it is the base that changed; or ask for a ruling on .spec-harness.json',
+        file: '.spec-harness.json',
+        subject: 'rulings.section',
+      },
+      {
+        rule: 'harness-config-changed',
+        severity: 'warning',
+        message: `the work tree's .spec-harness.json sets "branches" to ["work/{id}"], where origin/main has ["brief/{id}"]: a round is measured by what origin/main has`,
+        hint: 'a change to "branches" counts once it is on the base: merge it there first, or take it out of the round; take the base in where it is the base that changed; or ask for a ruling on .spec-harness.json',
+        file: '.spec-harness.json',
+        subject: 'branches',
+      },
     ]);
-    expect(report.counts).toEqual({ error: 0, warning: 2, note: 0 });
+    expect(report.counts).toEqual({ error: 0, warning: 4, note: 0 });
+  });
+
+  describe('spec-brief\'s configuration, which chooses the round\'s brief', () => {
+    const file = '.spec-brief.json';
+    const change = { file, how: 'changed', at, by: 'round', now: 'a'.repeat(40) } as const;
+    const required = { requireMeasured: { unanchored: null } };
+    /** The one finding of the audit, as its severity, its message and its hint. */
+    const said = (fields: Partial<AuditInput>): readonly [string, string, string] => {
+      const findings = audit(input(fields)).findings.filter((each) => each.rule === 'brief-config-changed');
+      expect(findings.map((each) => [each.file, each.subject])).toEqual([[file, undefined]]);
+      return [findings[0]!.severity, findings[0]!.message, findings[0]!.hint];
+    };
+    const FIRST = "a change of spec-brief's configuration counts once it is on the base: merge it there first, or take it out of the round";
+    const ASK = `or ask for a ruling on ${file}, recorded with spec-harness rule --bind`;
+
+    it('says what the round has where the base has another, which side changed it, and how to go on from there', () => {
+      expect(said({ ...required, briefConfig: change })).toEqual(['error', ".spec-brief.json says other than spec-brief's configuration on origin/main: the round changed it", `${FIRST}; ${ASK}`]);
+      expect(said({ ...required, briefConfig: { ...change, by: 'both' } })).toEqual([
+        'error',
+        ".spec-brief.json says other than spec-brief's configuration on origin/main: the round and the base each changed it",
+        `${FIRST}, and take the base in; ${ASK}`,
+      ]);
+      expect(said({ ...required, briefConfig: { ...change, by: 'base' } })).toEqual([
+        'error',
+        ".spec-brief.json says other than spec-brief's configuration on origin/main: the base changed it after the round began",
+        'take the base in: merge it into the round, or rebase the round on it',
+      ]);
+      expect(said({ ...required, briefConfig: { ...change, how: 'added' } })).toEqual([
+        'error',
+        "the work tree has .spec-brief.json, where origin/main has no configuration of spec-brief's: the round changed it",
+        `${FIRST}; ${ASK}`,
+      ]);
+      // With no file there is no content a ruling could be bound to.
+      expect(said({ ...required, briefConfig: { ...change, how: 'removed', now: null } })).toEqual([
+        'error',
+        "the work tree has no configuration of spec-brief's, where origin/main has .spec-brief.json: the round changed it",
+        FIRST,
+      ]);
+      expect(said({ ...required, briefConfig: { ...change, how: 'astray' } })).toEqual([
+        'error',
+        '.spec-brief.json on origin/main is a symbolic link that leads to no file of that commit, so what spec-brief is to read is not known',
+        'put a file in its place on the base, and take the base in',
+      ]);
+    });
+
+    it('is a warning under --allow-unmeasured, and nothing where the two say the same or were not compared', () => {
+      expect(said({ briefConfig: change })[0]).toBe('warning');
+      expect(audit(input({ ...required, briefConfig: null })).findings).toEqual([]);
+      expect(audit(input(required)).findings).toEqual([]);
+    });
+
+    it('is allowed by a signed ruling bound to what the file holds, and by no other', () => {
+      const ruled = { verifiedRulings: [{ id: 'R-012-1', paths: [file], signer: 't@example.com' }] };
+      const bound = { id: 'R-012-1', path: file, ruled: change.now, now: change.now };
+      for (const how of [required, {}]) {
+        expect(said({ ...how, ...ruled, briefConfig: change, boundContent: [{ ...bound, path: 'other.json', ruled: 'c' }, bound] })).toEqual([
+          'note',
+          ".spec-brief.json says other than spec-brief's configuration on origin/main: the round changed it; a signed ruling bound to what .spec-brief.json holds allows it",
+          'nothing to do: the change counts for other rounds once it is on the base',
+        ]);
+      }
+      const none = [
+        'error',
+        ".spec-brief.json says other than spec-brief's configuration on origin/main: the round changed it; ruling R-012-1 allows the file and is not bound to what it holds, so it does not count here",
+        `${FIRST}; or have the person rule again with spec-harness rule --bind`,
+      ];
+      // Bound to nothing, to what the file held before, to another file's content, and where HEAD holds another than the work tree.
+      expect(said({ ...required, ...ruled, briefConfig: change })).toEqual(none);
+      expect(said({ ...required, ...ruled, briefConfig: change, boundContent: [{ ...bound, ruled: 'c' }] })).toEqual(none);
+      expect(said({ ...required, ...ruled, briefConfig: change, boundContent: [{ ...bound, path: 'other.json' }] })).toEqual(none);
+      expect(said({ ...required, ...ruled, briefConfig: { ...change, now: null } })).toEqual(none);
+    });
+  });
+
+  describe('by the brief the base has', () => {
+    const required = { requireMeasured: { unanchored: null } };
+    const DB = 'src/db/schema.ts';
+    const held: Contract = { brief: row(), held: 'same', at: 'origin/main', changed: [], listed: [FILE] };
+    const DENIED = `brief 012 does not empower this round to change ${DB} (protectedFiles: ${DB})`;
+    const ASK = 'if the round cannot be done without it, stop and ask for a ruling: spec-harness escalate --path <file> --reason <why>, or the request_escalation tool';
+    /** Every finding of the audit, each as its severity, its rule, its message, its hint and its subject. */
+    const said = (contract: Partial<Contract>, fields: Partial<AuditInput> = required): unknown[] =>
+      audit(input({ ...fields, contract: { ...held, ...contract } })).findings.map((each) => {
+        expect(each.file).toBe((fields.brief ?? row()).file);
+        return [each.severity, each.rule, each.message, each.hint, ...(each.subject === undefined ? [] : [each.subject])];
+      });
+
+    it('says nothing where the base has the brief and it allows every file, or where none was asked', () => {
+      expect(said({ changed: ['src/auth/a.ts', 'src/auth/b.ts'] })).toEqual([]);
+      expect(audit(input({ ...required, contract: null })).findings).toEqual([]);
+    });
+
+    it('says which brief the base has, where it is not the round\'s, and what to do', () => {
+      const other = row({ id: '7', file: 'briefs/007_other.md' });
+      const replaced = [
+        [{ held: 'another', brief: other }, `here the round's brief is 012, ${FILE}, and it is 7, briefs/007_other.md, on origin/main`, "put briefs/007_other.md back as it was; or merge the brief's new name on the base first, take the base in, and have the rulings of the old one signed again"],
+        [{ held: 'closed', brief: row({ file: 'briefs/archive/012.md' }) }, `brief 012 is archived as briefs/archive/012.md on origin/main, and the round still works under ${FILE}`, 'the round is closed on the base: take the base in, and work under a new brief; or bring this one back on the base first'],
+        [{ held: { unread: 'why' } }, "the round's brief could not be read on origin/main: why", 'mend on the base what stops spec-brief from listing the briefs there, and take the base in'],
+      ] as const;
+      for (const [contract, message, hint] of replaced) {
+        expect(said(contract)).toEqual([['error', 'brief-replaced', message, hint]]);
+        expect(said(contract, {})).toEqual([['warning', 'brief-replaced', message, hint]]);
+      }
+      expect(said({ held: 'none' })).toEqual([['note', 'brief-not-on-base', "no brief of the round's name is on origin/main, so the round is measured by the brief it brings, 012", 'read the brief as part of the round']]);
+    });
+
+    it('fails a protected file by the brief that measures it, whatever may stay unmeasured, but where a ruling allows it', () => {
+      const changed = [DB, 'src/auth/a.ts'];
+      const base = ['error', 'archive/protected-file', `${DENIED}, as the brief stands on origin/main, and the round changed it`, `revert the change to ${DB}; or take the base in, and ${ASK}`, DB];
+      expect(said({ changed })).toEqual([base]);
+      expect(said({ changed }, {})).toEqual([base]);
+      expect(said({ changed }, { ...required, verifiedRulings: [{ id: 'R-012-1', paths: [DB], signer: 't@example.com' }] })).toEqual([]);
+      // The round's own brief measures it where the base has none, or has one it could not say.
+      const own = ['error', 'archive/protected-file', `${DENIED}, as the round has the brief, and the round changed it`, `revert the change to ${DB}; or ${ASK}`, DB];
+      expect(said({ changed, held: 'none' }).slice(1)).toEqual([own]);
+      expect(said({ changed, held: { unread: 'why' } }).slice(1)).toEqual([own]);
+      expect(said({ changed, held: 'another' }).slice(1)).toEqual([base]);
+    });
+
+    it('says once what spec-brief\'s archive says of the same file, and what it says of another beside it', () => {
+      const reason = { rule: 'protected-file', severity: 'error', message: 'm', hint: 'h', file: FILE, path: DB } as const;
+      const rules = (archive: AuditInput['archive']): unknown[] =>
+        audit(input({ ...required, archive, contract: { ...held, brief: row({ protectedFiles: ['src/db/**'] }), changed: ['src/db/a.ts', DB] } })).findings.map((each) => [each.rule, each.message.slice(0, 9), each.subject]);
+      expect(rules({ blocking: [reason], warnings: [] })).toEqual([
+        ['archive/protected-file', 'brief 012', 'src/db/a.ts'],
+        ['archive/protected-file', 'm', DB],
+      ]);
+      // Another reason that names the file, or none asked of the archive, says nothing of what protects it.
+      const both = [['archive/protected-file', 'brief 012', 'src/db/a.ts'], ['archive/protected-file', 'brief 012', DB]];
+      expect(rules({ blocking: [{ ...reason, rule: 'out-of-scope' }], warnings: [] }).slice(0, 2)).toEqual(both);
+      expect(rules({ unavailable: 'why' }).slice(0, 2)).toEqual(both);
+    });
+
+    it('says once that the brief cannot be read whole, and which copy of it to mend', () => {
+      const brief = row({ protectedFiles: [], problems: [{ rule: 'r', field: 'protectedFiles', line: 4, message: 'm' }] });
+      const unread = 'spec-brief cannot read brief 012 whole, so what it protects cannot be told: m (line 4)';
+      expect(said({ brief, changed: [DB, 'src/auth/a.ts'] })).toEqual([['error', 'archive/protected-file', `${unread}, as the brief stands on origin/main`, `the brief on the base cannot be read: mend ${FILE} there first, and take the base in`]]);
+      expect(said({ brief, changed: [DB], held: 'none' })[1]).toEqual(['error', 'archive/protected-file', `${unread}, as the round has the brief`, expect.not.stringContaining('on the base')]);
+    });
+
+    it('notes a brief that names no file, and not one whose files cannot be read', () => {
+      const none = { affectedFiles: [], protectedFiles: [] };
+      const note = (stands: string, hint: string): string[] => ['note', 'brief-names-no-file', `brief 012 names no affected and no protected file, ${stands}, so no file the round changed is held to it`, hint];
+      expect(said({ brief: row(none), changed: [DB] })).toEqual([note('as the brief stands on origin/main', 'name in affectedFiles what the round may change, on the base')]);
+      expect(said({ brief: row(none), held: 'none' }).slice(1)).toEqual([note('as the round has the brief', 'name in affectedFiles what the round may change')]);
+      expect(said({ brief: row({ ...none, protectedFiles: ['a'] }), changed: [DB] })).toEqual([]);
+      expect(said({ brief: row({ ...none, problems: [{ rule: 'r', field: 'affectedFiles', line: 4, message: 'm' }] }) })).toEqual([]);
+    });
+
+    it('warns of the files outside the scope that the archive does not name, five of them by name', () => {
+      const warned = (count: number, named: string, stands = 'as the brief stands on origin/main', hint = 'widen affectedFiles on the base'): string[] => [
+        'warning',
+        'archive/out-of-scope',
+        `the round changed ${count} file(s) outside affectedFiles, ${stands}: ${named}`,
+        `${hint} if the scope was wrong, or say why in the summary`,
+      ];
+      const closed = { ...required, brief: row({ phase: 'archived' }) };
+      const five = ['a', 'b', 'c', 'd', 'e'];
+      expect(said({ changed: [...five, 'src/auth/a.ts'] }, closed)).toEqual([warned(5, 'a, b, c, d, e')]);
+      expect(said({ changed: [...five, 'f', 'g'] }, closed)).toEqual([warned(7, 'a, b, c, d, e, and 2 more')]);
+      expect(said({ changed: ['a'], held: 'none' }, closed).slice(1)).toEqual([warned(1, 'a', 'as the round has the brief', 'widen affectedFiles')]);
+      // A brief of the base's that the round deleted is no file of a scope.
+      expect(said({ changed: ['a', 'briefs/001.md'], listed: ['briefs/001.md'] }, closed)).toEqual([warned(1, 'a')]);
+      // Of a live round the archive names what its own copy leaves out, and not what only the base's does.
+      expect(said({ changed: ['a'] })).toEqual([]);
+      expect(said({ changed: ['a', 'b'] }, { ...required, brief: row({ affectedFiles: ['a'] }) })).toEqual([warned(1, 'a')]);
+    });
   });
 
   it('fails a change of what measures the round where the run requires it measured, but where a signed ruling allows the configuration file', () => {
@@ -723,7 +913,7 @@ describe('the archive', () => {
 
   it('says a protected file a verified ruling covers is refused because spec-brief does not load the plugin', () => {
     const { findings } = audit(input({ archive: { blocking: [refused('src/db/schema.ts'), refused('src/api.ts')], warnings: [] }, verifiedRulings: signed, pluginLoaded: false }));
-    const loadIt = 'but spec-brief does not load spec-harness\'s plugin, which is how its archive learns of signed rulings: add "@spec-family/spec-harness/spec-brief-plugin" to "plugins" in its configuration, or run spec-harness init --write';
+    const loadIt = 'but spec-brief does not load spec-harness\'s plugin, which is how its archive learns of signed rulings: add "@spec-family/spec-harness/spec-brief-plugin" to "plugins" in its configuration, or run spec-harness init --write, on the base first, and then take the base in';
     expect(findings).toEqual([
       { rule: 'archive/protected-file', severity: 'error', message: 'the round changed src/db/schema.ts, which this brief protects', hint: `ruling R-012-1, signed by person@example.com, allows it, ${loadIt}`, file: FILE, line: 7, subject: 'src/db/schema.ts' },
       { rule: 'archive/protected-file', severity: 'error', message: 'the round changed src/api.ts, which this brief protects', hint: `ruling R-012-2, signed by other@example.com, allows it, ${loadIt}`, file: FILE, line: 7, subject: 'src/api.ts' },
@@ -731,7 +921,7 @@ describe('the archive', () => {
   });
 
   it("says to name the plugin in place of the earlier name, not beside it, where spec-brief's configuration names it so", () => {
-    const named = 'but spec-brief\'s configuration names spec-harness\'s plugin "@descent-vtt/spec-harness/spec-brief-plugin", by the name of this package\'s releases up to 0.21.0, so its archive asks that release and not the one installed here: run spec-harness init --write, which names "@spec-family/spec-harness/spec-brief-plugin" in its place, since spec-brief refuses the two side by side';
+    const named = 'but spec-brief\'s configuration names spec-harness\'s plugin "@descent-vtt/spec-harness/spec-brief-plugin", by the name of this package\'s releases up to 0.21.0, so its archive asks that release and not the one installed here: run spec-harness init --write, which names "@spec-family/spec-harness/spec-brief-plugin" in its place, since spec-brief refuses the two side by side, on the base first, and then take the base in';
     const refusedFile = { archive: { blocking: [refused('src/db/schema.ts')], warnings: [] }, verifiedRulings: signed };
     expect(audit(input({ ...refusedFile, pluginLoaded: false, pluginNamedEarlier: true })).findings[0]?.hint).toBe(`ruling R-012-1, signed by person@example.com, allows it, ${named}`);
     // Not given, or false, it is the advice to load the plugin, as before.
@@ -843,7 +1033,7 @@ describe('rulings', () => {
         rule: 'ruling-unverified',
         severity: 'warning',
         message: 'ruling R-012-1 allows nothing: its row is not committed',
-        hint: "a ruling counts when the commit that last changed its row is signed by a key in the base branch's allowed signers",
+        hint: "a ruling counts when a commit signed by a key in the base branch's allowed signers holds its row and has the line `ruling <id>: allow` in its message",
         file: FILE,
         subject: 'R-012-1',
       },

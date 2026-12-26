@@ -440,10 +440,11 @@ export function gitDirectories(root: string, env: Readonly<Record<string, string
   const dotGit = join(top, '.git');
   let gitDir = dotGit;
   if (found.isFile()) {
-    // The path is the rest of the line: `.` stops at a line's end, a
-    // carriage return among them, so the mutant that drops `$` is
-    // equivalent; and a Buffer is read as its text, so is the encoding's.
-    const named = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
+    // The path is the rest of the line. A file that cannot be read names
+    // none, as an empty one does.
+    // mutation-equivalent next-line Regex `/^gitdir: (.+)$/m` -> `/^gitdir: (.+)/m`: `.` stops at a line's end, so the match ends there either way
+    // mutation-equivalent next-line StringLiteral `''` -> `"Stryker was here!"`: neither text has a line that names a git directory
+    const named = /^gitdir: (.+)$/m.exec(textOf(dotGit) ?? '')?.[1];
     if (named === undefined) return null;
     gitDir = resolve(top, named);
   }
@@ -457,7 +458,7 @@ export function gitDirectories(root: string, env: Readonly<Record<string, string
 }
 
 /** A file's text, or `null` where it cannot be read or is no file. */
-function textOf(file: string): string | null {
+export function textOf(file: string): string | null {
   if (!isFile(file)) return null;
   try {
     return readFileSync(file, 'utf8');

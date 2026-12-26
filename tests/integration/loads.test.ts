@@ -20,7 +20,7 @@ import { join } from 'node:path';
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { brief, BRIEF_FILE, cleanup, installHarness, repository, temp, type Captured, type Repository } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, installHarness, notInside, repository, temp, type Captured, type Repository } from './helpers.js';
 
 const seen = {
   /** The modules asked for since the command line was last loaded, in the order they were. */
@@ -46,7 +46,10 @@ function watch(): void {
   vi.doMock('../../src/audit.js', (original) => handedOn('audit', original));
   vi.doMock('../../src/commands.js', (original) => handedOn('commands', original));
   vi.doMock('../../src/configure.js', (original) => handedOn('configure', original));
+  vi.doMock('../../src/held.js', (original) => handedOn('held', original));
   vi.doMock('../../src/host.js', (original) => handedOn('host', original));
+  vi.doMock('../../src/measure.js', (original) => handedOn('measure', original));
+  vi.doMock('../../src/origin.js', (original) => handedOn('origin', original));
   vi.doMock('../../src/premises.js', (original) => handedOn('premises', original));
   vi.doMock('../../src/reader.js', (original) => handedOn('reader', original));
   vi.doMock('../../src/round.js', (original) => handedOn('round', original));
@@ -79,10 +82,11 @@ async function fresh(argv: readonly string[], cwd: string, options: { readonly e
     stdin: async () => options.stdin ?? '',
   });
   const loaded = [...seen.loaded];
-  // doctor asks for its modules at once, and ends on the first that cannot
-  // be loaded while the others are still loading. They are waited for here:
-  // one that came to its end during the next run would be that run's.
-  await Promise.allSettled([import('../../src/configure.js'), import('../../src/round.js'), import('../../src/setup.js'), import('../../src/signers.js')]);
+  // doctor asks for its modules at once, as the check of a ruling does for
+  // its two, and ends on the first that cannot be loaded while the others are
+  // still loading. They are waited for here: one that came to its end during
+  // the next run would be that run's.
+  await Promise.allSettled([import('../../src/configure.js'), import('../../src/held.js'), import('../../src/origin.js'), import('../../src/round.js'), import('../../src/setup.js'), import('../../src/signers.js')]);
   seen.broken = new Set();
   return { code, stdout, stderr, loaded };
 }
@@ -110,6 +114,18 @@ function onBrief(rows: readonly string[] = []): Repository {
   return repo;
 }
 
+/** The same, with a row that allows the schema and a base that lists a signer to check its commit against. */
+function onRuled(): Repository {
+  const repo = onBrief([ALLOW]);
+  repo.git('checkout', '-q', 'main');
+  repo.write('.github/allowed_signers', 'a@example.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQUDZWhs8k/cvAw9yvIZ8xSV4FzrRbRUQ1o4rqxa1w\n');
+  repo.commit('signers');
+  repo.git('checkout', '-q', 'brief/001-rotate');
+  // A signer counts where the merge base lists it too (ADR-0006).
+  repo.git('merge', '-q', '--no-edit', 'main');
+  return repo;
+}
+
 describe('the hook', () => {
   it('loads the operations of a round to decide a write, and no other command, where no brief is named', async () => {
     const repo = repository({ 'src/app.ts': 'app;\n' });
@@ -127,23 +143,19 @@ describe('the hook', () => {
     expect(ofThem(await hook(repo, 'PostToolUse', 'README.md'))).toEqual(['round']);
   });
 
-  it('loads the reader where a ruling is read, and the hash where a copy of the signers is named by it', async () => {
+  it('loads the reader where a ruling is read, and what looks for its signed commit where one can count', async () => {
     // No row allows anything: the rulings are read, and nothing is verified.
     const unruled = await hook(onBrief(), 'PreToolUse', 'src/db/schema.ts');
     expect(unruled.stdout).toContain('"permissionDecision":"deny"');
     expect(ofThem(unruled)).toEqual(['round', 'reader']);
-    // A row allows the file, and the base has signers to check its commit against.
-    const repo = onBrief([ALLOW]);
-    repo.git('checkout', '-q', 'main');
-    repo.write('.github/allowed_signers', 'a@example.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQUDZWhs8k/cvAw9yvIZ8xSV4FzrRbRUQ1o4rqxa1w\n');
-    repo.commit('signers');
-    repo.git('checkout', '-q', 'brief/001-rotate');
-    // A signer counts where the merge base lists it too (ADR-0006).
-    repo.git('merge', '-q', '--no-edit', 'main');
-    const ruled = await hook(repo, 'PreToolUse', 'src/db/schema.ts');
+    // A row allows the file, and the base lists nobody.
+    const unsigned = await hook(onBrief([ALLOW]), 'PreToolUse', 'src/db/schema.ts');
+    expect(ofThem(unsigned)).toEqual(['round', 'reader']);
+    // The base lists a signer. A copy of the list is named by its hash.
+    const ruled = await hook(onRuled(), 'PreToolUse', 'src/db/schema.ts');
     // The row's commit is not signed, so the ruling does not count.
     expect(ruled.stdout).toContain('"permissionDecision":"deny"');
-    expect(ofThem(ruled)).toEqual(['round', 'reader', 'node:crypto']);
+    expect(ofThem(ruled)).toEqual(['round', 'reader', 'node:crypto', 'held', 'origin']);
   });
 
   it('loads nothing after a write it answers from what the run before kept, or where nothing can be said', async () => {
@@ -186,7 +198,6 @@ describe('the command line', () => {
   // Each command opens its work tree first. In a directory that is in none
   // it ends there, with its module loaded and nothing of a round asked:
   // what a command loads does not turn on where it runs.
-  const nowhere = (directory: string): string => `spec-harness: ${directory} is not inside a git work tree; spec-harness measures rounds by their commits\n`;
 
   it("loads a command's module where the command is the one typed, and no other command's", async () => {
     const outside = temp();
@@ -194,7 +205,7 @@ describe('the command line', () => {
     const line: Readonly<Record<string, readonly string[]>> = { escalate: ['escalate', '--list'], rule: ['rule', 'E-001-1', '--deny', '--note', 'no'] };
     for (const [command, module] of Object.entries(own)) {
       const ran = await fresh(line[command] ?? [command], outside);
-      expect(ran, command).toMatchObject({ code: 2, stdout: '', stderr: nowhere(outside) });
+      expect(ran, command).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(notInside(outside)) });
       expect(ran.loaded.filter((name) => ['commands', 'premises', 'server', 'setup'].includes(name)), command).toEqual([module]);
       expect(ran.loaded, command).not.toContain('host');
     }
@@ -203,7 +214,7 @@ describe('the command line', () => {
   it('loads for doctor what doctor reads, and no command that reads a round', async () => {
     const outside = temp();
     const doctor = await fresh(['doctor'], outside);
-    expect(doctor).toMatchObject({ code: 2, stdout: '', stderr: nowhere(outside) });
+    expect(doctor).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(notInside(outside)) });
     expect([...doctor.loaded].sort()).toEqual(expect.arrayContaining(['configure', 'round', 'setup', 'signers']));
     expect(doctor.loaded.filter((name) => ['commands', 'premises', 'server', 'host'].includes(name))).toEqual([]);
   });
@@ -244,7 +255,7 @@ describe('a module that cannot be loaded', () => {
       expect(ran.loaded, argv.join(' ')).toContain(broken);
     }
     // What a command does not run is nothing to it.
-    const others = ['commands', 'premises', 'server', 'setup', 'signers', 'host', 'audit'];
+    const others = ['commands', 'premises', 'server', 'setup', 'signers', 'host', 'audit', 'measure'];
     expect(await fresh(['--version'], repo.root, { broken: [...others, 'round', 'reader'] })).toMatchObject({ code: 0, stderr: '' });
     const decided = await hook(repo, 'PreToolUse', 'src/db/schema.ts', { broken: others });
     expect(decided).toMatchObject({ code: 0, stderr: '' });
@@ -259,8 +270,8 @@ describe('a module that cannot be loaded', () => {
   });
 
   it('holds the write the hook cannot check for it, before the write, and ends in exit 2 after it', async () => {
-    const repo = onBrief();
-    for (const broken of ['round', 'reader']) {
+    const repo = onRuled();
+    for (const broken of ['round', 'reader', 'held', 'origin']) {
       const before = await hook(repo, 'PreToolUse', 'src/db/schema.ts', { broken: [broken] });
       expect(before, broken).toMatchObject({ code: 2, stdout: '' });
       expect(before.stderr, broken).toMatch(/^spec-harness: cannot check this write: /);
@@ -269,10 +280,12 @@ describe('a module that cannot be loaded', () => {
       expect(after, broken).toMatchObject({ code: 2, stdout: '' });
       expect(after.stderr, broken).toMatch(/^spec-harness: unexpected error: /);
     }
-    // The audit's judgement is loaded where an audit is run.
-    const audit = await fresh(['audit'], repo.root, { broken: ['audit'] });
-    expect(audit).toMatchObject({ code: 2, stdout: '' });
-    expect(audit.stderr).toMatch(/^spec-harness: unexpected error: /);
-    expect(audit.loaded).toContain('audit');
+    // What opens a round by the base, and the audit's judgement, are loaded where an audit is run.
+    for (const broken of ['measure', 'audit']) {
+      const audit = await fresh(['audit'], repo.root, { broken: [broken] });
+      expect(audit, broken).toMatchObject({ code: 2, stdout: '' });
+      expect(audit.stderr, broken).toMatch(/^spec-harness: unexpected error: /);
+      expect(audit.loaded, broken).toContain(broken);
+    }
   });
 });

@@ -231,6 +231,7 @@ describe("siblings' output, parsed in the gate alone (ADR-0002, amended 2026-12-
     'src/hooks.ts toolInput': [1, 'the tool arguments a hook payload carries as text'],
     'src/hooks.ts warningsKept': [1, "the harness's own record of a call's warnings"],
     'src/manifests.ts readNpm': [1, 'a package manifest the round changed'],
+    'src/measure.ts meaning': [1, "spec-brief's configuration, compared by what it says"],
     'src/round.ts listEscalations': [1, "the harness's own escalation request"],
     'src/workspace.ts version': [1, "the harness's own package.json"],
   };
@@ -500,6 +501,7 @@ describe('the writes of a file, one sink for every configuration, and the rest l
     'src/round.ts raiseEscalation writeAtomic': [1, 'a new escalation request, in the harness state'],
     'src/round.ts recordRuling writeAtomic': [1, 'a ruling row in the rulings document, which the harness writes and a person signs'],
     'src/round.ts recordRuling rm': [1, 'the escalation request the ruling retires, in the harness state'],
+    'src/measure.ts briefsAt writeAtomic': [1, "spec-brief's configuration as the base has it, less its plugins, in a temporary worktree the audit made"],
     'src/fs.ts keepCall writeAtomic': [1, "a call the hook keeps, in the harness's own state"],
     'src/fs.ts keepCall rm': [1, "a kept call past its life, in the harness's own state"],
     'src/fs.ts takeCall rm': [1, "a kept call, taken, in the harness's own state"],
@@ -517,6 +519,8 @@ describe('the writes of a file, one sink for every configuration, and the rest l
     'src/commands.ts': ['existsSync', 'mkdir', 'readFile', 'rm', 'writeFile'],
     'src/fs.ts': ['existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'readlinkSync', 'realpathSync', 'statSync', 'lstat', 'mkdir', 'readdir', 'readFile', 'rename', 'rm', 'stat', 'writeFile'],
     'src/host.ts': ['existsSync', 'statSync'],
+    'src/marks.ts': ['lstatSync', 'readdirSync', 'statSync'],
+    'src/measure.ts': ['mkdir'],
     'src/round.ts': ['existsSync', 'readFileSync', 'realpathSync', 'readdir', 'readFile', 'rm'],
     'src/sandbox.ts': ['mkdtempSync', 'rmSync'],
     'src/server.ts': ['readFileSync'],
@@ -1081,7 +1085,7 @@ describe('a module that is loaded where it runs', () => {
     // module asked for with import() has a test file that imports it at its
     // top. This file is in no sweep, and is not counted.
     const lazy = new Set(sources.flatMap((path) => [...text(path).matchAll(/(?<!typeof )\bimport\('\.\/([a-z]+)\.js'\)/g)].map((match) => `src/${match[1] as string}.ts`)));
-    expect([...lazy].sort()).toEqual(['src/audit.ts', 'src/commands.ts', 'src/configure.ts', 'src/guard.ts', 'src/host.ts', 'src/premises.ts', 'src/reader.ts', 'src/round.ts', 'src/server.ts', 'src/setup.ts', 'src/signers.ts']);
+    expect([...lazy].sort()).toEqual(['src/audit.ts', 'src/cli.ts', 'src/commands.ts', 'src/configure.ts', 'src/guard.ts', 'src/held.ts', 'src/host.ts', 'src/measure.ts', 'src/origin.ts', 'src/premises.ts', 'src/reader.ts', 'src/round.ts', 'src/server.ts', 'src/setup.ts', 'src/signers.ts', 'src/workspace.ts']);
     const tests = [...walk('tests')].filter((path) => path.endsWith('.test.ts') && path !== 'tests/source.test.ts');
     const loadedBy = (module: string): string[] =>
       tests.filter((path) => [...text(path).matchAll(/^import (?!type )[^;]*? from '((?:\.\.\/)+src\/[a-z]+)\.js';$/gm)].some((match) => posix.join(posix.dirname(path), `${match[1] as string}.ts`) === module));

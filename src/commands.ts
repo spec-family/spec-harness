@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { describeMeasured } from './audit.js';
+import { describeMeasured, type ConfigChange } from './audit.js';
 import { findActive, type ActiveBrief } from './briefs.js';
 import { CONFIG_FILE } from './config.js';
 import { formatFindings } from './formats.js';
@@ -17,19 +17,22 @@ import { readJUnit, type JUnitRead } from './junit.js';
 import { classify, endOfOutput, readProbes, renderEvidence, renderUnexplained, verdictOf, type ProbeResult, type ProbeSpec } from './probe.js';
 import { createReader } from './reader.js';
 import {
+  auditRound,
   buildContext,
   checkRulings,
   closedRound,
   describeClosedRound,
   briefText,
   listEscalations,
+  movedSection,
   raiseEscalation,
   recordRuling,
   resolveBase,
-  runAudit,
+  type AuditResult,
+  type Base,
   type ClosedRound,
 } from './round.js';
-import { renderMemo, type EscalationOption } from './rulings.js';
+import { renderMemo, rulingLine, type EscalationOption } from './rulings.js';
 import { runCommand, withWorktree } from './sandbox.js';
 import type { BriefRow, Finding } from './types.js';
 import {
@@ -50,14 +53,15 @@ import {
 const reader = createReader();
 
 /**
- * What names the brief a command acts on, among the briefs spec-brief
- * lists: a positional id, else the active one. The command line refuses the
- * id beside `--brief` before it gets here (usage.ts).
+ * What names the brief a command acts on, the branch aside: a positional id,
+ * `--brief` or `SPEC_BRIEF`. The command line refuses the id beside
+ * `--brief` before it gets here (usage.ts).
  */
-async function namedBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ active: ActiveBrief; briefs: readonly BriefRow[] }> {
-  const briefs = await workspace.siblings.briefs();
-  return { active: findActive(briefs, { argument: positional, flag: options.brief, environment: io.env['SPEC_BRIEF'], branch: { templates: workspace.config.branches, name: workspace.branch } }), briefs };
-}
+const givenWords = (options: Options, io: CliIO, positional: string | undefined): { readonly argument: string | undefined; readonly flag: string | undefined; readonly environment: string | undefined } => ({
+  argument: positional,
+  flag: options.brief,
+  environment: io.env['SPEC_BRIEF'],
+});
 
 /** The brief named, where a command that needs one and has none is a usage error. */
 function briefNamed(active: ActiveBrief): BriefRow {
@@ -69,7 +73,8 @@ function briefNamed(active: ActiveBrief): BriefRow {
 
 /** The brief a command acts on: a positional id, else the active one. */
 export async function targetBrief(workspace: Workspace, options: Options, io: CliIO, positional: string | undefined): Promise<{ brief: BriefRow; briefs: readonly BriefRow[] }> {
-  const { active, briefs } = await namedBrief(workspace, options, io, positional);
+  const briefs = await workspace.siblings.briefs();
+  const active = findActive(briefs, { ...givenWords(options, io, positional), branch: { templates: workspace.config.branches, name: workspace.branch } });
   return { brief: briefNamed(active), briefs };
 }
 
@@ -120,10 +125,16 @@ export async function contextCommand(options: Options, io: CliIO): Promise<numbe
  */
 const NO_ROUND = 'no brief is named by --brief, SPEC_BRIEF or the branch, so there is no round to audit, and --if-round passes the run';
 
-/** What `audit --if-round` says on the branch that archived its brief, the last commit of its round, which waits to merge. */
+/** What `audit --if-round` says on the branch that archived its brief, the last commit of its round, which waits to merge. It promises no pass: what was found follows. */
 function archivedHere({ brief, ref, mergeBase }: Extract<ClosedRound, { readonly ref: string }>): string {
-  return `brief ${brief.id} was archived on this branch, which waits to merge: ${brief.file} is in HEAD and not at the merge base with ${ref}, ${mergeBase.slice(0, 12)}, and spec-brief archive checked the round as it archived it, so there is no round to audit, and --if-round passes the run`;
+  return `brief ${brief.id} was archived on this branch, which waits to merge: ${brief.file} is in HEAD and not at the merge base with ${ref}, ${mergeBase.slice(0, 12)}, so its assertions and its open tasks are not looked at again; what the round changed was measured as a live round's is`;
 }
+
+/** The base a run was measured from, for a script; `null` where none was. */
+const baseOf = (base: Base): { readonly ref: string; readonly mergeBase: string; readonly head: string } | null => (base.kind === 'resolved' ? { ref: base.ref, mergeBase: base.mergeBase, head: base.head } : null);
+
+/** How many of each were found, on a line of its own. */
+const countsLine = (counts: Readonly<Record<Finding['severity'], number>>): string => `${counts.error} error(s), ${counts.warning} warning(s), ${counts.note} note(s)\n`;
 
 /**
  * Why `audit --if-round` audited nothing, for a script: nothing names a
@@ -156,33 +167,62 @@ function noRound(options: Options, io: CliIO, line: string, skipped: Skipped): n
   return EXIT_OK;
 }
 
+/** Whether a run passes by what it found, and how it exits. */
+const passes = ({ error, warning }: Readonly<Record<Finding['severity'], number>>, options: Options): boolean => error === 0 && (!options.strict || warning === 0);
+
+/**
+ * The answer for a round that archived its brief: the line that says so, and
+ * what was found in what the round changed. `measured` counts what a live
+ * round's audit asks, so there is none; `brief` stays `null` for a script
+ * that reads it as no round, with `skipped` to say which.
+ */
+function closedAnswer(options: Options, io: CliIO, line: string, { base, brief, dependencies, installScripts, report: { counts, findings } }: AuditResult): number {
+  const ok = passes(counts, options);
+  if (options.format === 'pretty') {
+    io.stdout.write(`${line}\n\n`);
+    printFindings(io, findings);
+    io.stdout.write(`${findings.length === 0 ? '' : '\n'}${countsLine(counts)}`);
+  } else {
+    io.stderr.write(`spec-harness: ${line}\n`);
+    io.stdout.write(
+      options.format === 'json'
+        ? json('audit', { ok, brief: null, base: baseOf(base), counts, measured: null, findings, dependencies, installScripts, skipped: { reason: 'archived-on-this-branch', brief: brief.id } satisfies Skipped })
+        : formatFindings(options.format, findings, { file: brief.file, version: version(), summary: line }),
+    );
+  }
+  return ok ? EXIT_OK : EXIT_FAILED;
+}
+
 export async function auditCommand(options: Options, io: CliIO): Promise<number> {
-  const workspace = await openWorkspace(options, io);
+  const { openRound } = await import('./measure.js');
+  const round = await openRound(await openWorkspace(options, io), options.base, givenWords(options, io, options.positionals[0]));
+  const { workspace } = round;
   // Read as the hook reads it, before spec-brief is asked anything
   // (ADR-0004): a repository with no briefs, where spec-brief cannot list
   // any, has no round either. A name that names no brief spec-brief lists is
   // a name, and fails below as it did.
   if (options.ifRound && options.positionals.length === 0 && namedId(workspace, options, io.env) === null) return noRound(options, io, NO_ROUND, { reason: 'no-brief-named', brief: null });
-  const { active } = await namedBrief(workspace, options, io, options.positionals[0]);
+  const briefs = await workspace.siblings.briefs();
+  const active = findActive(briefs, round.named);
   // A round's last commit archives its brief on its own branch, which still
-  // names it, and spec-brief's archive checked the round as it did. Under
-  // --if-round that branch has no round left to audit, told by git as
-  // doctor tells it (ADR-0004). A brief archived before the branch, or one
-  // git cannot say of, fails as it did, with what git said.
+  // names it. Under --if-round that branch has no task and no assertion left
+  // to look at, told by git as doctor tells it (ADR-0004), and what it
+  // changed is measured as a live round's is. A brief archived before the
+  // branch, or one git cannot say of, fails as it did, with what git said.
   if (options.ifRound && active.kind === 'archived' && active.source === 'branch') {
-    const closed = await closedRound(workspace, await resolveBase(workspace, options.base), active.brief);
-    if (closed.state === 'waiting-to-merge') return noRound(options, io, archivedHere(closed), { reason: 'archived-on-this-branch', brief: closed.brief.id });
-    throw new UsageError(`${describeActive(active).problem}; ${describeClosedRound(closed)}`);
+    const closed = await closedRound(workspace, round.base, active.brief);
+    if (closed.state !== 'waiting-to-merge') throw new UsageError(`${describeActive(active).problem}; ${describeClosedRound(closed)}`);
+    return closedAnswer(options, io, archivedHere(closed), await auditRound(round, closed.brief, briefs, reader, options.requireMeasured));
   }
   const brief = briefNamed(active);
-  const result = await runAudit(workspace, brief, reader, options.base, options.requireMeasured);
+  const result = await auditRound(round, brief, briefs, reader, options.requireMeasured);
   const { counts, findings, measured } = result.report;
   if (options.format === 'json') {
     io.stdout.write(
       json('audit', {
-        ok: counts.error === 0 && (!options.strict || counts.warning === 0),
+        ok: passes(counts, options),
         brief: brief.id,
-        base: result.base.kind === 'resolved' ? { ref: result.base.ref, mergeBase: result.base.mergeBase, head: result.base.head } : null,
+        base: baseOf(result.base),
         counts,
         measured,
         findings,
@@ -194,11 +234,11 @@ export async function auditCommand(options: Options, io: CliIO): Promise<number>
     io.stdout.write(`audit of brief ${brief.id}${result.base.kind === 'resolved' ? ` from ${result.base.ref} (${result.base.mergeBase.slice(0, 12)})` : ''}\n\n`);
     printFindings(io, findings);
     // The counts stay the last line, where a script reads them.
-    io.stdout.write(`\n${describeMeasured(measured)}\n${counts.error} error(s), ${counts.warning} warning(s), ${counts.note} note(s)\n`);
+    io.stdout.write(`\n${describeMeasured(measured)}\n${countsLine(counts)}`);
   } else {
     io.stdout.write(formatFindings(options.format, findings, { file: brief.file, version: version(), summary: describeMeasured(measured) }));
   }
-  return counts.error > 0 || (options.strict && counts.warning > 0) ? EXIT_FAILED : EXIT_OK;
+  return passes(counts, options) ? EXIT_OK : EXIT_FAILED;
 }
 
 /* -------------------------------------------------------------- escalation */
@@ -246,6 +286,11 @@ export async function escalateCommand(options: Options, io: CliIO): Promise<numb
   return EXIT_FAILED;
 }
 
+/** Says that rulings are read from another section than the work tree's configuration names, where they are. */
+function sayMoved(moved: ConfigChange | null | undefined, io: CliIO): void {
+  if (moved) io.stdout.write(`rulings are read from the section "${moved.measured}", as ${moved.at} has it, and not from "${moved.workTree}", as the work tree's ${CONFIG_FILE} has it\n`);
+}
+
 export async function ruleCommand(options: Options, io: CliIO): Promise<number> {
   const id = options.positionals[0];
   if (id === undefined) throw new UsageError('rule needs the escalation id, such as E-012-1');
@@ -254,11 +299,15 @@ export async function ruleCommand(options: Options, io: CliIO): Promise<number> 
   if (options.bind && options.deny) throw new UsageError('rule --bind binds what --allow allows to the files as they stand; --deny allows nothing to bind');
   const workspace = await openWorkspace(options, io);
   const recorded = await recordRuling(workspace, id, options.allow ? 'allow' : 'deny', options.note, reader, options.bind);
-  const command = `git commit -S -m "ruling ${recorded.id}: ${options.allow ? 'allow' : 'deny'}" -- ${recorded.file}`;
+  const line = rulingLine(recorded.id, options.allow ? 'allow' : 'deny');
+  const command = `git commit -S -m "${line}" -- ${recorded.file}`;
   if (options.format === 'json') {
     io.stdout.write(json('rule', { ruling: recorded.id, file: recorded.file, row: recorded.row, content: recorded.content, commit: command }));
   } else {
-    io.stdout.write(`${recorded.file} now holds ruling ${recorded.id}:\n\n  ${recorded.row}\n\nIt counts once you commit it signed, with a key the base branch's allowed signers list:\n\n  ${command}\n`);
+    sayMoved(recorded.moved, io);
+    io.stdout.write(`${recorded.file} now holds ruling ${recorded.id}:\n\n  ${recorded.row}\n\nIt counts once you commit it signed, with a key the base branch's allowed signers list and the line "${line}" in the message:\n\n  ${command}\n`);
+    const { others } = recorded;
+    if (others.length > 0) io.stdout.write(`\nThat commit signs every other row HEAD does not hold as well: ${others.join(', ')}. Read them first, in git diff HEAD -- ${recorded.file}\nOne of them counts only where the message has its line too: for each that is to count, add -m "ruling <id>: allow" to the command\n`);
   }
   return EXIT_OK;
 }
@@ -271,6 +320,9 @@ export async function rulingsCommand(options: Options, io: CliIO): Promise<numbe
   if (options.format === 'json') {
     io.stdout.write(json('rulings', { brief: brief.id, rows: check.rows, verified: check.verified, unverified: check.unverified, problems: check.problems }));
   } else {
+    // Said first, since the rows below, or that there is none, are of a
+    // section the reader of the work tree's file does not expect.
+    sayMoved(movedSection(base), io);
     if (check.rows.length === 0) io.stdout.write(`brief ${brief.id} holds no ruling\n`);
     for (const row of check.rows) {
       const verified = check.verified.find((ruling) => ruling.id === row.id);

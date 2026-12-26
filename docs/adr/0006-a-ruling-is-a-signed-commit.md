@@ -243,6 +243,299 @@ work tree, and adds the column where a table has none.
 - `measured.rulings` gains `bound` and `changed`; `rulings` lists the ids.
   A new table `rule` writes without `--bind` keeps four columns.
 
+*Amended 2026-12-23.* **A ruling counts by the signed commit that holds it
+and names it, not by the commit git names for its line.** This replaces the
+third point of the decision. It credited a row to the commit `git blame`
+names for its line in the file on disk. That joins a line number, counted by
+the harness, to a commit, and nothing compared the ruling with what was
+signed. Measured on 0.30.0, a ruling that no signer wrote could count, since
+blame and a signature vouch for none of these:
+
+- that the line git answers for is the row the harness reads: the two do not
+  count lines alike;
+- what a row means: that is read from the text around it and from the
+  brief's name as well, and the row's own bytes stay as they were signed
+  where those change;
+- who wrote the words of a row: a signed commit that changed no more than
+  their form is the last to have changed the line;
+- that git answers from the history alone: an agent with a shell in the
+  checkout can write what git reads beside it, and whoever makes a key
+  writes the name that is printed for it.
+
+A ruling now counts where a commit carries a good SSH signature by an allowed
+signer, and the text that is signed says two things:
+
+- **Its tree holds the ruling.** The brief at the same path, read by the same
+  reader under the same section, has the row as it is written now, and all
+  that is read from it is the same: its id, paths, decision, note and
+  content.
+- **Its message names the ruling.** A line of it begins with
+  `ruling <id>: <decision>`, as the command that `rule` prints has it. Words
+  may follow the decision. A line that is indented or quoted names nothing:
+  `git merge --squash`, and a merge that lists what it brings, write the
+  lines of other commits so. git can also write another's words at the start
+  of a line: the message of an annotated tag that is merged, and those of the
+  commits that a rebase squashes. The signer has them in the editor, and
+  names what stays there.
+
+So a signature under `ruling <id>: <decision>` vouches for the row as that
+commit has it, whatever changed its letters: the signer, a formatter, a
+filter of git's, or an agent whose row the commit took in. No comparison of
+the row with the text before it is made, since none tells a person's words
+from an agent's. A signature made for another reason names no ruling, and
+vouches for none.
+
+Blame, asked at the commit at HEAD, only says which commit to look at first,
+and nothing counts by its answer. From there:
+
+- A signed commit that does not name the ruling is passed over for those of
+  its parents whose brief says the same in every part, the note included.
+  One that pads the table or changes its line endings so leads back to the
+  commit that named the ruling. The parents are the ones the signed text
+  has.
+- A commit that is not signed ends the search, and so does a signed one that
+  changed any part and does not name the ruling. **Any unsigned edit of a
+  row needs a new signature**, as before, one of the note alone among them,
+  and also where a signed merge took that edit over.
+- **An id that two rows have counts for neither**, at HEAD, in the work tree
+  and in the commit that was signed: the message names an id, and says of
+  neither row that it is the one that was read. A second row counts wherever
+  it stands in the brief, in a comment, in a code fence and under another
+  heading too: the reader has the tables of one section, and the person who
+  signs sees the whole text. So the id is counted over the text, before the
+  text is read as Markdown: a line stands for it that holds a `|` and has it
+  as the whole of a cell, and another table with such a cell is enough. A
+  cell ends at a `|` and at whatever ends a line for git, for the reader or
+  for an editor. Ids are compared as they are read, in capitals, from the
+  first letter or digit to the last, and one that has neither, or holds a
+  `|`, counts for nothing. A mention in a longer cell or in prose is no
+  second row. `rule` gives no id that stands so already.
+- **An id that names a brief counts in that brief alone.** The message says
+  an id and no brief, and a commit can hold two briefs. An id of the form
+  that `rule` gives, `R-<brief>-<number>`, so counts only where `<brief>` is
+  the id of the brief the row stands in, spelled as `rule` spells it:
+  `R-2-1` is no ruling of brief 002. That is asked of the brief on disk and
+  of no other version, since every version that is looked at must hold the
+  row with the id it has there. A brief whose own id cannot be read has no
+  ruling under such an id. A row that decides `deny` is read whatever its id:
+  it allows nothing.
+- **The `id` in the brief's front matter is a part of such a ruling**, as its
+  paths are, since it can say which brief the row stands in. It is compared
+  then with now, at HEAD, in the signed tree and in each parent, and not with
+  the brief's id: a repository whose briefs take theirs from the file name
+  may have an `id` line for another use, and loses nothing while that line
+  stays.
+- **A commit of another history counts for nothing.** One person signs for
+  several repositories with one key, and the paths and the ids of briefs are
+  alike in all of them, so a merge of another one's history brought rulings
+  that were signed there. A signed commit that names the ruling has to share
+  a commit with the base, which every one made on a branch of the base does.
+  `git merge-base` is asked once for each such commit. Where the clone is cut
+  short the reason says so, and where git cannot tell, it is in git's words.
+- Whatever git does not answer, a parent a shallow clone leaves out among
+  it, leaves the ruling unverified, with the reason. Each reason says how a
+  person has a genuine ruling count again.
+- The work tree is read for the rows and never given to git, so a row that
+  is not committed still has no commit. git runs with replacement objects
+  off and no graft file.
+
+**A hook that takes too long does not hold a write.** Claude Code cancels one
+after a minute and lets the write go ahead, and the limit on git's time does
+not stop the harness's own reading, which a brief could make last longer than
+that. A run of an agent's hook now ends by a limit that nothing it reads can
+delay, and holds the write there
+([ADR-0002](0002-siblings-through-their-command-lines.md), amended
+2026-12-24). A brief longer than 1,000,000 characters has none of its rulings
+looked for, and the time left is asked before each version is read, so that a
+run which is short of it says what was not read.
+
+**`rulings.section` is read from the configuration the round is measured
+by**, as the base and the allowed-signers file are, and a work tree that
+names another is `harness-config-changed`. A row signed under another
+heading was signed as an example, or as a ruling taken back. `rule` writes
+its row under the section that is read, and says so where the work tree names
+another: under the round's own heading a ruling would count for nothing,
+however it is signed. Whatever it has to ask git it asks before the row is
+written, so that a failure leaves the brief and the request as they were.
+
+**`rule --bind` widens the header the reader finds**, where it took the
+topmost of the lines with a pipe that led to the rows, and it reads the row
+back before it writes it: one that would not hold its binding is refused, and
+nothing is written.
+
+What this costs a genuine ruling is that a person signs it again, by a
+changed word of the note and the line in the message: where the message of
+its commit does not name it, where the brief was renamed since, where the
+header or the section it is read under says something else than when it was
+signed, where the `id` in the brief's front matter was added or changed
+since, where it was signed in a history that was merged in from elsewhere,
+and where a signed commit changed any part of it without naming it.
+Two rows of one id each need an id of their own, and so does a ruling whose
+id is a cell of another table, as a short one such as `1` soon is. One that a
+person wrote by hand as `R-AUTH-1`, in a brief whose id is not `AUTH`, needs
+an id of its brief, and so does every ruling of a brief that has another id
+since.
+
+What this does not prove:
+
+- **That the signer read the ruling.** A signed commit vouches for every
+  ruling it names that its brief holds, whoever wrote the message. A commit
+  or a tag of an agent's brings its own: a person who signs the commit again,
+  by a rebase, a cherry-pick or an amendment, or merges the tag, signs that
+  message unless they change it. `git show --text` says what a commit
+  changes, and `spec-harness rulings` after it says what counts.
+- **That nothing else in the brief speaks of the ruling.** A second text
+  about it that is no table row, or whose id is spelled with other
+  characters, is not seen: the person who signs reads the diff.
+- **That a ruling was not taken back.** A row that a signer removed or
+  narrowed counts again after an unsigned merge of an older commit, where the
+  branch is set back, and after any unsigned commit that undoes the change
+  where the row's line was left in the brief, under another heading or in a
+  comment for example. A signer takes a ruling back by deleting its row, and
+  `spec-harness rulings` on the round's final commit says whether it stayed
+  away. A search for the removal in the history since the signing was
+  designed and is not part of this: it did not hold in every history it was
+  tried on.
+- **What the rest of the brief says.** Of the text around the row, the
+  heading, the table's header, a second row of its id and the `id` in the
+  front matter are read: an unsigned commit can change every other line of a
+  brief that keeps its name.
+- **Which brief was meant, where the id names none.** A signature vouches
+  for a row of a short id, such as `1`, in every brief that its commit
+  changed, so the id that `rule` gives is the one to use. Counting an id
+  over all briefs would refuse two genuine rulings `1` of two briefs. Ids are
+  compared without marks and capitals, so two briefs whose ids differ only
+  so are one here.
+- **Which of two repositories was meant, where one was made from the
+  other.** They have commits in common, so a commit signed in one counts in
+  the other once it is merged there.
+- **Anything against an agent that owns the checkout or the environment**:
+  its object store, its local refs, the hooks git runs as a person commits,
+  the programs on PATH, or variables such as `GIT_DIR` and
+  `GIT_OBJECT_DIRECTORY`. A fresh checkout in CI holds against the first two,
+  and against the last two on a host where the agent has no shell. Against
+  the hooks, look at the commit after signing it.
+
+*Amended 2026-12-24.* **What chooses the measure is the base's.** The
+amendment of 2026-11-12 took the base, the allowed signers and the rulings'
+section from the anchored commit, the tip of the base where one is named and
+the merge base where none is. The round's own copy still chose the rest: a
+round that wrote another `branches` was no round to audit, one that named a
+program under `tools` had its own answer read as spec-brief's, and one that
+emptied `dependencies.manifests` or named another section for its premises
+was measured by less. spec-brief's own configuration was the round's too,
+and it says which files are briefs, what their ids are and what the archive
+refuses. A list of the keys to protect has to be extended by whoever adds
+one, so it is turned round:
+
+- Every key of `.spec-harness.json` is the anchored configuration's, and
+  `harness-config-changed` where the work tree says otherwise, but those that
+  the audit reads nothing of: `outOfScope`, `context`, `probes`,
+  `turnReport`, `protectHarness` and `writingTools`. A key added later is
+  the base's until it is named here.
+- The round's own `branches` are read where the base's read no brief in the
+  branch's name and the round's do: a round that adds the template its branch
+  needs is told so, and does not pass as no round.
+- `audit_round` opens a round by the same function as `audit`.
+- The whole of spec-brief's configuration is compared with the one at the
+  anchored commit, by what the JSON says, and a difference is
+  `brief-config-changed`, which also says which side changed. No key of it is
+  named, since a list would be wrong with spec-brief's next release. A
+  symbolic link is compared as what it leads to in the commit, and one that
+  leads to nothing there is the finding too. The round is still read by its
+  own copy, so a ruling on the file counts only where it is bound to what the
+  file holds: a ruling on the name alone would allow any configuration.
+- spec-brief is given `--no-config` where the top of the work tree has no
+  configuration of its. Without it, spec-brief reads the nearest one above,
+  which no commit of the repository holds and no comparison can see.
+- What git is asked of a round's changes names `--ignore-submodules=none`.
+  `.gitmodules` is the round's to edit too, and `ignore = all` there has git
+  leave a submodule's pointer that moved out of a diff.
+
+**Which brief measures the round is asked of the base.** The audit found the
+brief in the round's own list and read the base's copy of that file, and both
+the file's name and its id are the round's to write. A round that renamed its
+brief, gave it another number, added one its branch names instead or moved it
+to the archive by hand was measured by what it had written. The question is
+now put twice in the same words, to the round's list of briefs and to the
+list at the anchored commit, and nothing the round wrote is in the words: the
+argument, `--brief` or `SPEC_BRIEF` where one is given, else the branch's
+name, read by the base's `branches`.
+
+| The list at the anchored commit | The run |
+| --- | --- |
+| has this brief, the same id in the same file, or in a round that archived it the same id and file name | goes on; the base's copy decides |
+| names none | goes on, with the note `brief-not-on-base`; the round's own copy decides, since a round may bring its brief |
+| names another, or this one as archived while the round works under it | `brief-replaced`, an error; the base's copy decides |
+| names more than one, or one by a later template alone | exit 2, as where the round's own list does |
+| cannot be read | `brief-replaced`, an error; the round's own copy decides |
+
+- **The brief that decides does so for every file** changed between the merge
+  base and HEAD, both names of a renamed one, with the rulings that count, for
+  a live round and for one that archived its brief. A protected file that no
+  ruling allows is `archive/protected-file`, which `--allow-unmeasured`
+  does not lower, and one outside the scope is `archive/out-of-scope`. What
+  spec-brief's archive says already, by the round's copy, is not said twice.
+- **Two kinds of path are left out**: a file that spec-brief lists as a brief
+  in the round, and the two ends of the brief's own move to the archive. A
+  brief that the round deleted is in no list of the round's, and is decided as
+  any file is. So is a link in a protected file that `spec-brief archive`
+  rewrote: the file changed.
+- **The base's list is asked every time**, whether or not the brief's text
+  changed, since a second brief leaves the first as it was. spec-brief lists
+  it in a temporary worktree that holds the commit's directories of briefs and
+  its configuration, less its `plugins` and `rules`, which a list runs
+  nothing of ([ADR-0003](0003-state-outside-the-work-tree.md), amended
+  2026-12-24).
+- **Only the harness's rulings allow a file here.** One that a plugin of the
+  project's own waives in spec-brief's archive needs a signed ruling.
+- **The rulings of a round that archived its brief** count where they counted
+  in the live file before the commit that moved it, and the archived file
+  holds their rows with the same paths, decision and content. One that was
+  taken back before the move stays so.
+- A brief that names no affected and no protected file holds the round to
+  nothing, and the note `brief-names-no-file` says it.
+- **A base's name that is the name of two commits is refused**, exit 2, with
+  `--allow-unmeasured` too: where a tag and a branch, or a branch here and
+  the remote's, are called so and lead to different commits, and where git
+  reads a ref whose name differs in case. So is the name of a ref that leads
+  to no commit, as a tag of a file's content does: a branch of that name is
+  not read past it, and it is no base that was not fetched. git reads a tag
+  first, and anyone who may push can push one. After that the run asks by the
+  commit and never by the name again. A local branch that a configuration
+  names may be behind the remote's, as before.
+
+What this does not prove:
+
+- **What a round brings itself.** Where the tip of the base names no brief,
+  the round's own decides, by its own words. That is so too where the merge
+  base still holds a brief that the base has deleted or given another number
+  since: the tip decides. The note says it, and a person reads the brief as a
+  part of the round.
+- **Which round a branch is.** Its name says so
+  ([ADR-0004](0004-the-active-brief-is-named-not-guessed.md)). A name that
+  names another brief is measured by that one, a new one is the point above,
+  and one that names none is no round under `--if-round`.
+- **A base that could not be read**: a `base` of the round's own, whatever it
+  names, where no `--base` is given and git records no default branch of the
+  remote; or a branch that CI did not fetch. The run is `unmeasured` or
+  `harness-config-unanchored`, an error, as long as the branch names a
+  brief, and the round's own `branches` say whether it does. The job names
+  `--base`, and fetches it.
+- **What the base's configuration runs**: the text of a plugin or a script it
+  names is the round's to change. Put such files under the brief's protected
+  files.
+- **What CI runs**: the workflow, `package.json` and the lock file, and with
+  them `--brief`, `--base` and `SPEC_BRIEF`.
+- **A brief that another brief protects.** The audit does not refuse a change
+  of it, and warns of it at most. A later round is measured by what the base
+  holds, so a person reads each change of a brief in the diff.
+- **The open tasks and the assertions** of a round that archived its brief by
+  hand.
+- **Directories of briefs spelled in another case than git holds them.** On a
+  file system that ignores case the base's list is then empty, and the round
+  is measured by the brief it brings, with the note.
+
 ## Consequences
 
 No new format, service or network: git, OpenSSH 8.1 or later (2019), and an

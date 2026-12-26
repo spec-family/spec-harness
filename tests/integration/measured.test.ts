@@ -46,6 +46,22 @@ describe('the anchor the base is read from', () => {
     expect(base.kind === 'resolved' && base.changes).toEqual([{ key: 'rulings.allowedSigners', workTree: '.github/allowed_signers', measured: 'keys/signers', at: 'main' }]);
   });
 
+  it('names the section the rulings are read from, whichever ref it is, and a work tree that names another changes it', async () => {
+    const repo = withRemote({}, { base: 'main', rulings: { section: 'Decisions' } });
+    expect(await baseOf(repo)).toMatchObject({ anchor: 'remote', section: 'Decisions', changes: [] });
+    configure(repo, { base: 'main' });
+    const changed = (at: string) => [{ key: 'rulings.section', workTree: 'Rulings', measured: 'Decisions', at }];
+    expect(await baseOf(repo)).toMatchObject({ anchor: 'remote', section: 'Decisions', changes: changed('origin/main') });
+    expect(await baseOf(repo, 'main')).toMatchObject({ anchor: 'flag', section: 'Decisions', changes: changed('main') });
+    repo.git('update-ref', '-d', 'refs/remotes/origin/main');
+    repo.git('symbolic-ref', '-d', 'refs/remotes/origin/HEAD');
+    expect(await baseOf(repo)).toMatchObject({
+      anchor: 'merge-base',
+      section: 'Decisions',
+      changes: changed(`the merge base with main, ${repo.git('rev-parse', 'main').slice(0, 12)}`),
+    });
+  });
+
   it('is the remote\'s default branch, which is the base where its configuration names none, and a base of the work tree that names its commit is no change', async () => {
     const repo = withRemote({}, { base: null });
     configure(repo, { base: 'main' });
@@ -93,13 +109,15 @@ describe('the anchor the base is read from', () => {
     expect(await baseOf(repo)).toMatchObject({ kind: 'resolved', ref: 'remotes/origin/trunk', sha: start, source: 'config', anchor: 'merge-base' });
   });
 
-  it('keeps the work tree\'s base where the merge base configures none, as before the harness was set up there', async () => {
+  it('keeps the work tree\'s base where the merge base configures none, as before the harness was set up there, and says what else the round sets', async () => {
     const repo = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }), 'src/a.ts': 'a\n' }, null);
     repo.git('checkout', '-q', '-b', 'brief/001-x');
     configure(repo, { base: 'main' });
     repo.write('src/a.ts', 'b\n');
     repo.commit('the round, which sets the harness up');
-    expect(await baseOf(repo)).toMatchObject({ kind: 'resolved', ref: 'main', anchor: 'merge-base', changes: [] });
+    const base = await baseOf(repo);
+    expect(base).toMatchObject({ kind: 'resolved', ref: 'main', anchor: 'merge-base' });
+    expect(base.changes?.map((change) => change.key)).toEqual(['tools']);
   });
 });
 
@@ -142,12 +160,14 @@ describe('a base that cannot be read', () => {
 
   it('says the base a configuration it is measured by names, where it names no commit here or on the remote', async () => {
     const remote = withRemote({}, { base: 'nowhere' });
-    expect(await baseOf(remote)).toEqual({ kind: 'unresolved', reason: '"nowhere" names no commit, and neither does remotes/origin/nowhere' });
+    // The configuration itself was read, and measures what it can: which brief the branch names.
+    const unnamed = { kind: 'unresolved', reason: '"nowhere" names no commit, and neither does remotes/origin/nowhere', config: expect.objectContaining({ base: 'nowhere' }) };
+    expect(await baseOf(remote)).toEqual(unnamed);
     const local = repository({ [BRIEF_FILE]: brief({ affected: ['src/**'] }) }, { base: 'nowhere' });
     local.git('checkout', '-q', '-b', 'brief/001-x');
     configure(local, { base: 'main' });
     local.commit('the round');
-    expect(await baseOf(local)).toEqual({ kind: 'unresolved', reason: '"nowhere" names no commit, and neither does remotes/origin/nowhere' });
+    expect(await baseOf(local)).toEqual(unnamed);
   });
 });
 

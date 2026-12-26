@@ -13,7 +13,7 @@
 import { isAbsolute, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-import { CALLABLE_TOOLS, HOOK_BUDGET_MS } from './hooks.js';
+import { CALLABLE_TOOLS, heldResponse, HOOK_ANSWERED_MS, type Agent } from './hooks.js';
 import { literal } from './literal.js';
 import { AGENT_FILES, CODEX, describeMiss, existing, isRecord, kept, MCP, NONEMPTY, PATTERNS, PLUGINS, SETTINGS, SPEC_BRIEF, SPEC_GRAPH, type Miss, type Shape } from './shape.js';
 import type { AllowedSigner } from './signers.js';
@@ -718,6 +718,81 @@ export function mergeMcp(current: Json): Json | null {
  */
 const PROJECT_SCRIPT = 'node_modules/@spec-family/spec-harness/bin/spec-harness.js';
 
+/**
+ * What the line of an agent that names no project's directory has node do:
+ * run the nearest install, in the session's directory or above it, as if the
+ * line had named its script, and refuse the write where there is none or
+ * where the script ends in a failure. Each of these agents runs the tool
+ * where its hook fails, so a line that only finds no script guards nothing.
+ * It asks git nothing: where git names no work tree the guard itself holds
+ * the write and says why, which it can do once it runs (ADR-0005, amended
+ * 2026-12-24; ADR-0012, amended 2026-12-24).
+ *
+ * The refusal is the one the hook prints, in the agent's own form, with exit
+ * 0: Windows PowerShell and PowerShell 7 end with 1 where the program of a
+ * `-Command` ended with 2, and these agents read 1 as a hook that failed.
+ * Nothing that can fail stands before the listener that prints it, the
+ * session's directory among it, which may have been deleted.
+ * `-e` and its text leave `process.execArgv` because the hook starts the
+ * process that decides with it (limit.ts), which would run the text again.
+ * The text holds no quote of either kind, so a shell's own hold it whole.
+ */
+function walk(agent: Agent): string {
+  const refusal = heldResponse(agent, 'cannot check this write: @', 'a person has to install the packages of the project')
+    .stdout.trim()
+    .replace(/"(\w+)":/g, '$1:')
+    .replaceAll('"', '`')
+    .replaceAll('@', '${w}');
+  return [
+    `const f=require(\`fs\`),p=require(\`path\`),n=\`${PROJECT_SCRIPT}\`;let w=\`spec-harness ended without an answer\`,s;`,
+    `process.on(\`exit\`,(c)=>{if(c){f.writeSync(1,JSON.stringify(${refusal}));process.exitCode=0}});`,
+    'for(let d=process.cwd(),u;!f.existsSync(s=p.join(d,n));d=u)if((u=p.dirname(d))===d){w=`spec-harness is not installed in this directory or above it`;process.exit(2)}',
+    'process.execArgv.splice(0);process.argv.splice(1,0,s);import(require(`url`).pathToFileURL(s))',
+  ].join('');
+}
+
+/** The line for bash, zsh and PowerShell, which read nothing inside single quotes. */
+function agentLine(agent: Agent): string {
+  return `node -e '${walk(agent)}' hook ${agent}`;
+}
+
+/** The line for cmd.exe, which knows double quotes alone. */
+function agentLineForCmd(agent: Agent): string {
+  return `node -e "${walk(agent)}" hook ${agent}`;
+}
+
+/**
+ * Each key of an entry, what an init before 0.30.1 wrote there, and what
+ * stands there now. It wrote a line that asked git where the project is, and
+ * for cmd.exe one that found the script from the top of the project alone.
+ */
+function replacedLines(agent: Agent): readonly (readonly [string, string, string])[] {
+  return [
+    ['command', `node "$(git rev-parse --show-toplevel)/${PROJECT_SCRIPT}" hook ${agent}`, agentLine(agent)],
+    ['commandWindows', `node ${PROJECT_SCRIPT} hook ${agent}`, agentLineForCmd(agent)],
+  ];
+}
+
+/** An entry, or a group of them, with each line an earlier init wrote replaced; everything else as the person has it. */
+function withLinesReplaced(entry: unknown, agent: Agent): unknown {
+  if (!isRecord(entry)) return entry;
+  const next: Json = { ...entry };
+  for (const [key, before, now] of replacedLines(agent)) if (entry[key] === before) next[key] = now;
+  if (Array.isArray(entry['hooks'])) next['hooks'] = entry['hooks'].map((hook) => withLinesReplaced(hook, agent));
+  return next;
+}
+
+/**
+ * The list of an agent's event with the guard in it: `item` added at its end,
+ * or, where an entry runs the guard already, the lines an earlier init wrote
+ * replaced; `null` where that leaves the list as it is.
+ */
+function listWithGuard(before: readonly unknown[], runs: boolean, item: Readonly<Json>, agent: Agent): readonly unknown[] | null {
+  if (!runs) return [...before, item];
+  const next = before.map((entry) => withLinesReplaced(entry, agent));
+  return JSON.stringify(next) === JSON.stringify(before) ? null : next;
+}
+
 /** The tools Codex's group is started before (CODEX_GROUP). */
 const CODEX_MATCHER = 'apply_patch|Bash|Edit|Write';
 
@@ -725,10 +800,9 @@ const CODEX_MATCHER = 'apply_patch|Bash|Edit|Write';
  * Codex's PreToolUse group, as its hooks reference has an entry
  * (learn.chatgpt.com/docs/hooks, read 2026-11-12): `command` is one string,
  * which Codex runs through `$SHELL -lc` from the session's directory, and
- * `commandWindows` through `cmd.exe /C`. The shell asks git for the
- * project's top, so a session started below it runs the script all the
- * same; cmd.exe has no such substitution, so there the session is to start
- * at the top. The matcher is names alone, read by Codex as an exact match
+ * `commandWindows` through `cmd.exe /C`. Both look for the install from there
+ * up ({@link walk}), so a session started below the project's top runs the
+ * guard all the same. The matcher is names alone, read by Codex as an exact match
  * of one: `apply_patch`, which `Edit` and `Write` select too, and `Bash`,
  * since Codex applies a patch a shell command hands `apply_patch` in a
  * heredoc. Sixty seconds, as init gives Claude Code's entry: Codex runs
@@ -739,8 +813,8 @@ export const CODEX_GROUP: Readonly<Json> = Object.freeze({
   hooks: [
     {
       type: 'command',
-      command: `node "$(git rev-parse --show-toplevel)/${PROJECT_SCRIPT}" hook codex`,
-      commandWindows: `node ${PROJECT_SCRIPT} hook codex`,
+      command: agentLine('codex'),
+      commandWindows: agentLineForCmd('codex'),
       timeout: 60,
     },
   ],
@@ -764,7 +838,8 @@ function runsCodexHook(entry: unknown): boolean {
 
 /**
  * A project's `.codex/hooks.json` with the guard's group added under
- * PreToolUse, or `null` where a group there runs `hook codex` already.
+ * PreToolUse; where a group there runs `hook codex` already, with the line
+ * of an earlier init replaced, or `null` where it holds none.
  * The group's matcher names `tools`, those `writingTools` names, as
  * well. It throws an UnreadShape where `hooks` or its `PreToolUse` is in
  * a shape Codex's reference does not give, `null` among them, which init
@@ -778,8 +853,8 @@ export function mergeCodexHooks(current: Json, tools: readonly string[] = []): J
     const entries = field(group, 'hooks');
     return Array.isArray(entries) && entries.some(runsCodexHook);
   });
-  if (runs) return null;
-  return kept(CODEX, current, { ...current, hooks: { ...hooks, PreToolUse: [...before, codexGroup(tools)] } });
+  const next = listWithGuard(before, runs, codexGroup(tools), 'codex');
+  return next === null ? null : kept(CODEX, current, { ...current, hooks: { ...hooks, PreToolUse: next } });
 }
 
 /**
@@ -806,22 +881,11 @@ export const COPILOT_HOOKS: Readonly<Json> = Object.freeze({
   },
 });
 
-/**
- * The line each of Cursor, Gemini CLI and Devin runs: one string, which
- * bash and PowerShell both read, since Cursor runs its hooks through
- * PowerShell on Windows and Gemini CLI through `bash -c` or PowerShell, and
- * neither documents a list of arguments. git names the top of the
- * repository, so a session started below it runs the script all the same.
- */
-function agentLine(agent: string): string {
-  return `node "$(git rev-parse --show-toplevel)/${PROJECT_SCRIPT}" hook ${agent}`;
-}
-
-/** Whether an entry, or a group's entry, runs `hook <agent>`, by the words on its command. */
-function runsAgentHook(agent: string): (entry: unknown) => boolean {
+/** Whether an entry, or a group's entry, runs `hook <agent>`, by the words on its command, and by one `which` takes. */
+function runsAgentHook(agent: string, which: (command: string) => boolean = () => true): (entry: unknown) => boolean {
   const runs = (hook: unknown): boolean => {
     const command = field(hook, 'command');
-    return typeof command === 'string' && command.includes('spec-harness') && command.includes(`hook ${agent}`);
+    return typeof command === 'string' && command.includes('spec-harness') && command.includes(`hook ${agent}`) && which(command);
   };
   return (entry) => {
     const hooks = field(entry, 'hooks');
@@ -829,24 +893,35 @@ function runsAgentHook(agent: string): (entry: unknown) => boolean {
   };
 }
 
-/**
- * The file of another agent's hooks init writes into, where the agent's
- * directory is, and what it adds: the event's list, under `hooks` or at the
- * top of the file, and the item the guard is in it (ADR-0012, amended
- * 2026-12-05). Sixty seconds each, as Claude Code's entry: every one of the
- * three runs the tool when the hook runs past its timeout.
- */
-export interface AgentHooks {
-  readonly agent: 'cursor' | 'gemini' | 'devin';
+/** A hooks file whose guard is one line for a shell, and where its list stands. */
+export interface HooksFile {
+  readonly agent: Agent;
   /** The agent, as its documentation names it. */
   readonly name: string;
-  /** The directory that says the repository keeps the agent's configuration. */
-  readonly directory: string;
   /** The file, from the repository's top. */
   readonly file: string;
   /** Where the event's list stands: under `hooks`, or at the top of the file. */
   readonly under: 'hooks' | null;
   readonly event: string;
+}
+
+/** Codex's, which has a merge of its own ({@link mergeCodexHooks}). */
+export const CODEX_HOOKS: HooksFile = { agent: 'codex', name: 'Codex', file: '.codex/hooks.json', under: 'hooks', event: 'PreToolUse' };
+
+/**
+ * The file of another agent's hooks init writes into, where the agent's
+ * directory is, and what it adds: the event's list, under `hooks` or at the
+ * top of the file, and the item the guard is in it (ADR-0012, amended
+ * 2026-12-05). Sixty seconds each, as Claude Code's entry: every one of the
+ * three runs the tool when the hook runs past its timeout. Its line is one
+ * string, which bash and PowerShell both read, since Cursor runs its hooks
+ * through PowerShell on Windows and Gemini CLI through `bash -c` or
+ * PowerShell, and neither documents a list of arguments.
+ */
+export interface AgentHooks extends HooksFile {
+  readonly agent: 'cursor' | 'gemini' | 'devin';
+  /** The directory that says the repository keeps the agent's configuration. */
+  readonly directory: string;
   readonly item: Readonly<Json>;
   /** What else a file init makes holds, beside the event's list. */
   readonly fresh: Readonly<Json>;
@@ -893,8 +968,9 @@ export const AGENT_HOOKS: readonly AgentHooks[] = [
 ];
 
 /**
- * An agent's hooks file with the guard's item added to the event's list,
- * or `null` where an item there runs `hook <agent>` already. It throws an
+ * An agent's hooks file with the guard's item added to the event's list;
+ * where an item there runs `hook <agent>` already, with the line of an
+ * earlier init replaced, or `null` where it holds none. It throws an
  * UnreadShape where the container, or the list, is in a shape the agent's
  * reference does not give, `null` among them, which init leaves to the
  * person.
@@ -903,17 +979,32 @@ export function mergeAgentHooks(current: Json, hooks: AgentHooks): Json | null {
   const container = hooks.under === null ? current : record(current[hooks.under]);
   const events = container[hooks.event];
   const before: unknown[] = Array.isArray(events) ? events : [];
-  if (before.some(runsAgentHook(hooks.agent))) return null;
-  const listed = { ...container, [hooks.event]: [...before, hooks.item] };
+  const next = listWithGuard(before, before.some(runsAgentHook(hooks.agent)), hooks.item, hooks.agent);
+  if (next === null) return null;
+  const listed = { ...container, [hooks.event]: next };
   const base = Object.keys(current).length === 0 ? { ...hooks.fresh } : current;
   return kept(AGENT_FILES[hooks.agent], current, hooks.under === null ? { ...base, ...listed } : { ...base, [hooks.under]: listed });
 }
 
+/** Whether an entry of a hooks file's event runs `hook <agent>`, by a command `which` takes. */
+function runsGuard(current: unknown, hooks: HooksFile, which?: (command: string) => boolean): boolean {
+  const listed = field(hooks.under === null ? current : field(current, hooks.under), hooks.event);
+  return Array.isArray(listed) && listed.some(runsAgentHook(hooks.agent, which));
+}
+
 /** Whether an agent's hooks file runs `hook <agent>` under its event: what doctor says of a directory the agent keeps. */
-export function agentGuarded(current: unknown, hooks: AgentHooks): boolean {
-  const container = hooks.under === null ? current : field(current, hooks.under);
-  const listed = field(container, hooks.event);
-  return Array.isArray(listed) && listed.some(runsAgentHook(hooks.agent));
+export function agentGuarded(current: unknown, hooks: HooksFile): boolean {
+  return runsGuard(current, hooks);
+}
+
+/**
+ * What doctor says of a hooks file whose guard asks git where the project
+ * is, by the line of an init before 0.30.1 or one changed by hand; `null`
+ * where none does.
+ */
+export function describeLineThroughGit(current: unknown, hooks: HooksFile): string | null {
+  if (!runsGuard(current, hooks, (command) => command.includes('git rev-parse'))) return null;
+  return `the line of ${hooks.file} asks git where the project is, and where git names no work tree it runs no guard, which ${hooks.name} reads as leave to write: spec-harness init --write replaces the line init wrote; where it was changed by hand, take its entry out first`;
 }
 
 /** What doctor says of a directory an agent keeps whose hooks file runs no hook of the guard's, or `null`. */
@@ -1244,7 +1335,7 @@ export interface HookReport {
   readonly cover: string | null;
   /** What `onFailure` changes, where the entry sets it to `"block"`. */
   readonly note: string | null;
-  /** What is said of an entry whose `timeout` is below what a run of the hook is given, or `null`. */
+  /** What is said of an entry whose `timeout` is below what a run of the hook can take, or `null`. */
   readonly timeout: string | null;
   /**
    * Whether such an entry is under PreToolUse, where Claude Code's cancel
@@ -1289,10 +1380,10 @@ function describeOnFailure(where: string, blocks: boolean): string | null {
 
 /**
  * What is said of a line whose entries give the hook less time than a run
- * of it is given ({@link HOOK_BUDGET_MS}), or `null`. Claude Code's hooks
+ * of it can take ({@link HOOK_ANSWERED_MS}), or `null`. Claude Code's hooks
  * reference (Timeouts, read 2026-10-24) has a command hook cancelled at its
  * entry's `timeout`, and a PreToolUse hook it cancels blocks no tool call:
- * a run that needs its budget, which holds the write at the end of it, is
+ * a run that reaches its limit, which holds the write at the end of it, is
  * cut short there, and the write goes ahead. Under PreToolUse that is a
  * write the guard would have refused, and doctor fails for it
  * (`cutShort`); under any other event a run cut short loses a message,
@@ -1301,13 +1392,13 @@ function describeOnFailure(where: string, blocks: boolean): string | null {
 function describeTimeout(where: string, entries: readonly HarnessEntry[]): { readonly timeout: string | null; readonly cutShort: boolean } {
   const short = entries.flatMap((entry) => {
     const seconds = entry.hook['timeout'];
-    return typeof seconds === 'number' && seconds * 1000 < HOOK_BUDGET_MS ? [{ seconds, event: entry.event }] : [];
+    return typeof seconds === 'number' && seconds * 1000 < HOOK_ANSWERED_MS ? [{ seconds, event: entry.event }] : [];
   });
   if (short.length === 0) return { timeout: null, cutShort: false };
   // One second is said as a sentence says it, and every other count as seconds.
   const said = short.map(({ seconds, event }) => `${seconds} ${seconds === 1 ? 'second' : 'seconds'} under ${event}`);
   return {
-    timeout: `${where} gives the hook ${named(said)}, less than the ${HOOK_BUDGET_MS / 1000} a run of it is given, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout`,
+    timeout: `${where} gives the hook ${named(said)}, less than the ${HOOK_ANSWERED_MS / 1000} a run of it can take, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout`,
     cutShort: short.some(({ event }) => event === 'PreToolUse'),
   };
 }
@@ -1594,7 +1685,7 @@ export function reportHooks(
       }
       if (!waited) return [unstarted];
       if (handed.state === 'held') {
-        const detail = `${where}: ${handed.wrong}, so the hook holds every write until the line is mended: name a brief spec-brief lists, or take --brief off the line`;
+        const detail = `${where}: ${handed.wrong}, so the hook holds every write until ${handed.mend === undefined ? 'the line is mended: name a brief spec-brief lists, or take --brief off the line' : `that is mended: ${handed.mend}`}`;
         // It holds them only where its script is there for it to start.
         return [{ ...written, state: 'held', detail: untold === null ? detail : `${detail}; ${untold}`, note }];
       }

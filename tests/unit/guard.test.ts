@@ -135,14 +135,18 @@ describe('the guard', () => {
   });
 
   it('knows the files it runs on or takes its trust from, and the allowed-signers file the configuration names', () => {
-    expect(HARNESS_FILES).toEqual(['.git/**', '.spec-harness.json', '.spec-brief.json', 'spec-brief.json', '.claude/settings.json', '.claude/settings.local.json', 'node_modules/@spec-family/**']);
+    expect(HARNESS_FILES).toEqual(['.git/**', '.spec-harness.json', '.spec-brief.json', 'spec-brief.json', '.claude/settings.json', '.claude/settings.local.json', '**/node_modules/@spec-family/**']);
     expect(harnessFile('.git/hooks/pre-commit')).toBe('.git/**');
     expect(harnessFile('.git/spec-harness/answers/x.json')).toBe('.git/**');
-    expect(harnessFile('node_modules/@spec-family/spec-harness/dist/guard.js')).toBe('node_modules/@spec-family/**');
+    for (const under of ['', 'packages/a/']) expect(harnessFile(`${under}node_modules/@spec-family/spec-harness/dist/guard.js`), under).toBe('**/node_modules/@spec-family/**');
     expect(harnessFile('.claude/settings.local.json')).toBe('.claude/settings.local.json');
     expect(harnessFile('.github/allowed_signers')).toBe('.github/allowed_signers');
     expect(harnessFile('.github/allowed_signers', 'keys/signers')).toBeNull();
     expect(harnessFile('keys/signers', 'keys/signers')).toBe('keys/signers');
+    // In another letter case each is the same file where the file system says so.
+    expect(harnessFile('packages/a/Node_Modules/@Spec-Family/spec-harness/bin/spec-harness.js')).toBe('**/node_modules/@spec-family/**');
+    expect(harnessFile('.Claude/Settings.json')).toBe('.claude/settings.json');
+    expect(harnessFile('Keys/signers', 'keys/Signers')).toBe('keys/Signers');
     for (const path of ['.github/workflows/ci.yml', '.claude/commands/x.md', 'node_modules/left-pad/index.js', 'src/.git-like.ts', '.gitignore']) expect(harnessFile(path), path).toBeNull();
   });
 

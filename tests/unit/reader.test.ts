@@ -79,6 +79,13 @@ describe('sections', () => {
     expect(sameSection('Rulings ::', 'Rulings')).toBe(true);
   });
 
+  it('takes any number of colons off the end, and none that a word follows', () => {
+    const colons = ':'.repeat(400_000);
+    expect(sameSection(`${colons}x`, 'Rulings')).toBe(false);
+    expect(sameSection(`Rulings ${colons}`, 'Rulings')).toBe(true);
+    expect(sameSection(colons, '')).toBe(true);
+  }, 30_000);
+
   it('takes a number off the front only, and only a number', () => {
     expect(sameSection('Rulings 2 ', 'Rulings')).toBe(false);
     expect(sameSection('x3 Rulings', 'Rulings')).toBe(false);
@@ -89,6 +96,8 @@ describe('sections', () => {
     expect(sameSection('Rulings', 'Ruling')).toBe(false);
     expect(sameSection('3.Rulings', 'Rulings')).toBe(false);
     expect(sameSection('Rul ings', 'Rulings')).toBe(false);
+    // Two words that capitals alone write alike.
+    expect(sameSection('Maße', 'Masse')).toBe(false);
   });
 });
 
@@ -128,6 +137,7 @@ describe('a section\'s tables', () => {
         { headers: ['Ruling', 'Paths', 'Decision'], rows: [{ cells: ['R-012-0', '`c`', 'allow'], line: 14 }] },
       ],
       headingLine: 3,
+      tableLine: 12,
       tableEndLine: 14,
     });
   });
@@ -140,11 +150,13 @@ describe('a section\'s tables', () => {
     // tableEndLine is the 1-based last row: the 0-based index of the line after it.
     expect(lines[(where.tableEndLine as number) - 1]).toBe('| R-012-0 | `c` | allow |');
     expect(lines[where.tableEndLine as number]).toBe('');
+    // tableLine is the 1-based header of that same table, not of the section's first.
+    expect(lines[(where.tableLine as number) - 1]).toBe('| Ruling | Paths | Decision |');
   });
 
   it('reports a section with no table, and a document with no such section', () => {
-    expect(reader.sectionTables('# B\n\n## Rulings\n\nNone yet.\n\n## Next\n\n| a | b |\n| - | - |\n', 'Rulings')).toEqual({ tables: [], headingLine: 3, tableEndLine: null });
-    expect(reader.sectionTables(text, 'Decisions')).toEqual({ tables: [], headingLine: null, tableEndLine: null });
+    expect(reader.sectionTables('# B\n\n## Rulings\n\nNone yet.\n\n## Next\n\n| a | b |\n| - | - |\n', 'Rulings')).toEqual({ tables: [], headingLine: 3, tableLine: null, tableEndLine: null });
+    expect(reader.sectionTables(text, 'Decisions')).toEqual({ tables: [], headingLine: null, tableLine: null, tableEndLine: null });
   });
 
   it('ends a section at the next heading of its level or above, and reads a section that runs to the end', () => {
@@ -159,7 +171,7 @@ describe('a section\'s tables', () => {
 
   it('never reads a table from before the section', () => {
     const before = '# B\n\n## Intent\n\n| Ruling | Paths | Decision |\n| --- | --- | --- |\n| R-0 | `x` | allow |\n\n## Rulings\n\nNone.\n';
-    expect(reader.sectionTables(before, 'Rulings')).toEqual({ tables: [], headingLine: 9, tableEndLine: null });
+    expect(reader.sectionTables(before, 'Rulings')).toEqual({ tables: [], headingLine: 9, tableLine: null, tableEndLine: null });
   });
 
   it('never reads a table shown in code', () => {

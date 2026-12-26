@@ -81,7 +81,8 @@ jobs:
   minimum:
     name: test (minimum siblings)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The suite again, so the limit of the matrix's legs.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,7 +115,9 @@ jobs:
   coverage:
     name: coverage
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The suite once more, and slower for being measured, so the same limit: on
+    # 2026-12-26 it had not ended after ten minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

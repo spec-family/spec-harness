@@ -19,6 +19,8 @@ export interface SectionTables {
   readonly tables: readonly TableView[];
   /** 1-based line of the section's heading, or `null` when there is no such section. */
   readonly headingLine: number | null;
+  /** 1-based line of the header of the section's last table, whose delimiter is the next, or `null` when it has none. */
+  readonly tableLine: number | null;
   /** 0-based index of the line after the section's last table row, or `null` when it has no table. */
   readonly tableEndLine: number | null;
 }

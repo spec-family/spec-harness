@@ -16,7 +16,8 @@
  * is not in the mutation suite.
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -24,6 +25,7 @@ import { minimatch } from 'minimatch';
 import { describe, expect, it } from 'vitest';
 
 import { configProblems, directiveProblems, instrument, mutatedFiles, mutatesWith, readBaseline } from '../scripts/vendor/spec-core/mutation/lib.mjs';
+import { PREFIX } from './temporary.js';
 import { under, written } from './workflows.js';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -55,6 +57,28 @@ async function unread(patterns: readonly string[], files: readonly string[]): Pr
     if (made > 0) found.push(`${file}: ${made} mutant(s) that no run makes`);
   }
   return found;
+}
+
+/**
+ * The mutants that are a regular expression node does not compile, each with
+ * its place and why. Stryker writes every mutant of a file into one copy of
+ * it, and a literal is compiled as the file is read, so one such mutant fails
+ * the dry run, and the gate ends before its first mutant. A pattern handed to
+ * `RegExp` as a text fails in its own mutant alone, and is not asked about;
+ * nor is a mutant that a comment leaves out, which Stryker does not write.
+ */
+async function uncompiled(root: string, files: readonly string[]): Promise<string[]> {
+  const mutants = await instrument(root, {}, new Map(files.map((file) => [file, true])));
+  return mutants.flatMap(({ file, sl, mutator, status, replacement }) => {
+    const [, pattern, flags] = (mutator === 'Regex' && status !== 'Ignored' && /^\/(.*)\/([a-z]*)$/s.exec(replacement ?? '')) || [];
+    if (pattern === undefined) return [];
+    try {
+      new RegExp(pattern, flags);
+      return [];
+    } catch (error) {
+      return [`${file}:${sl}: ${(error as Error).message}`];
+    }
+  });
 }
 
 /** spec-core's workflow, pinned by the commit the vendored scripts were copied from. */
@@ -110,6 +134,22 @@ describe('what the gate mutates', () => {
     expect(files).toEqual(expect.arrayContaining(['src/cli.ts', 'src/workspace.ts']));
     expect(files.filter((file) => file.startsWith('src/vendor/'))).toEqual([]);
     expect(await directiveProblems(ROOT, files)).toEqual([]);
+  }, 60_000);
+
+  it('has no mutant that is a regular expression node refuses, which would end every run before its first mutant', async () => {
+    expect(await uncompiled(ROOT, await mutatedFiles(ROOT, stryker.mutate))).toEqual([]);
+
+    // Found where there is one, at its line, and not where the mutant compiles without `u` or stands in a text.
+    const root = mkdtempSync(join(tmpdir(), PREFIX));
+    try {
+      writeFileSync(join(root, 'a.ts'), String.raw`export const A = /\v/;
+export const B = /\v/u;
+export const C = new RegExp('\\v', 'u');
+`);
+      expect(await uncompiled(root, ['a.ts'])).toEqual([expect.stringMatching(/^a\.ts:2: Invalid regular expression: .*\\V/)]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }, 60_000);
 
   it('keeps this file out of the mutation suite, where it would read the sources as Stryker wrote them', () => {

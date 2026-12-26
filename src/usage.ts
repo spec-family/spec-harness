@@ -322,18 +322,26 @@ export interface GuardOff {
 
 export interface WritesHeld {
   readonly state: 'held';
-  /** What is said of the name, by what named the brief (workspace.ts). */
+  /** What is said of the name, by what named the brief, or of the root, by what git said of it (workspace.ts). */
   readonly wrong: string;
+  /** What mends it, where that is not another name for the brief. */
+  readonly mend?: string;
 }
 
 /**
  * A line under which the round has no brief to be checked against, since
  * what names one names a brief spec-brief does not know, or one it has
- * archived: the hook holds the write, exit 2, and every write after it until
- * the name is mended (ADR-0004). `wrong` is what is said of the name.
+ * archived, or since git does not name the work tree its root is in: the
+ * hook holds the write, exit 2, and every write after it until that is
+ * mended (ADR-0004, ADR-0005). `wrong` is what is said of the name.
  */
 export function heldHookLine(wrong: string): WritesHeld {
   return { state: 'held', wrong };
+}
+
+/** A line whose root git does not name the work tree of, where the harness is set up: held, and mended by no name. */
+export function unnamedHookLine(root: string, said: string): WritesHeld {
+  return { state: 'held', wrong: `--root is "${root}": ${said}`, mend: 'mend that repository, or leave --root out for the project Claude Code names' };
 }
 
 /**
@@ -401,12 +409,12 @@ export function answeringHookLine(asked: 'help' | 'version'): GuardOff {
 }
 
 /**
- * A line whose root is a directory outside any git work tree. The hook
- * reads that as a session outside one, where it has nothing to guard: it
- * checks no write and says nothing, exit 0 (ADR-0005), and that stays. Only
- * git can tell such a root, so the caller asks it. A line that carries one
- * is a guard someone set up that checks nothing, and `doctor` says it as
- * off.
+ * A line whose root is a directory outside any git work tree, where nothing
+ * says the harness is set up. The hook reads that as a session outside one,
+ * where it has nothing to guard: it checks no write and says nothing, exit 0
+ * (ADR-0005), and that stays. Only git can tell such a root, so the caller
+ * asks it. A line that carries one is a guard someone set up that checks
+ * nothing, and `doctor` says it as off.
  */
 export function outsideHookLine(root: string): GuardOff {
   return {

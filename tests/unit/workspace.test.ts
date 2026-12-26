@@ -237,8 +237,10 @@ function workspace(branch: string | null, branches = DEFAULT_CONFIG.branches): W
     root: '/repo',
     locate: () => ({ kind: 'absent', reason: 'not in a unit test' }),
     briefs: async () => [],
+    briefsIn: async () => [],
     ask: async () => ({ absent: 'not in a unit test' }),
     keeping: () => siblings,
+    configured: () => siblings,
   };
   return {
     root: '/repo',

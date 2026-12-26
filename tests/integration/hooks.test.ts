@@ -570,9 +570,9 @@ describe('a tool writingTools names (ADR-0005, amended 2026-12-06)', () => {
     const elsewhere = temp();
     const env = { GIT_DIR: join(tools.root, '.git'), GIT_WORK_TREE: tools.root };
     await withEnvironment(env, async () => {
-      for (const cwd of [repo.root, elsewhere]) {
-        expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, cwd), { cwd, env })).stdout), cwd).toBe('deny');
-      }
+      expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, elsewhere), { cwd: elsewhere, env })).stdout)).toBe('deny');
+      // From a project of its own the two answers differ, and no brief can be told from them.
+      expect(await claude(ask(WRITE, { path: SCHEMA() }, repo.root), { cwd: repo.root, env })).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('cannot check this write: git names ') });
     });
   });
 

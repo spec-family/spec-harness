@@ -1028,6 +1028,66 @@ A version is read once a reading and a fixture of its printed text are
 added for it. A release that refuses a document it read is a minor one
 (spec-core's ADR-0009).
 
+*Amended 2026-12-24.* **A run of an agent's hook has a limit in all, and a
+process of its own that decides.** The budget of 2026-10-24 covers the
+processes a run starts, and that amendment left what the hook does between
+them uncut: "a process is what can wait without end". So can a reading. A
+text can take the hook longer to read than the 60 seconds its entry has, and
+while it reads, no clock of its own process runs. Every agent `init` writes a
+hook for lets the write go ahead where it cancels one.
+
+- **`hook claude` and the hook of every other agent answer within 50
+  seconds of their start**, whatever the brief, the work tree or the
+  repository holds. The process an agent starts holds a clock
+  (`HOOK_LIMIT_MS`, `src/hooks.ts`: 49 seconds, counted from its own start)
+  and starts a second one, `bin/decide.js`, which reads the question and
+  decides as before. The first reads nothing but what the second prints.
+- **At the limit a write is held**, in the form its agent reads: `cannot
+  check this write: the check ran out of time: it did not answer within 49
+  seconds, and was stopped`, exit 2 for Claude Code. After a write, as a
+  session starts and as a turn ends, the same is said as an error is said
+  there. A question that was not read yet is answered as one before a write.
+- **So it is where the process that decides ends without an answer**: out of
+  memory, by an error nothing awaited, or stopped by another program. It says
+  that it answered, and with which exit code, on a pipe of its own; without
+  that, what it printed is not handed on. Where it did not say what ended it,
+  the reason has the last line it wrote on standard error.
+- **And so it is where that process cannot be started, or what it prints
+  cannot be read.** The first process awaits the second in one place, which
+  ends it and then answers, whatever was thrown.
+- **Every other answer is the one it was**, byte for byte: standard output,
+  standard error, exit code, and what is kept for the run after the write.
+- **No variable, option or configuration file sets the limit**: whoever
+  could set it could turn the guard off by it.
+- **A process, and not a thread of the first one.** A worker thread starts
+  in less time, and both were tried with the ways a run can end. Two of them
+  took the first process with the thread: memory the engine cannot find
+  inside one call of its own ends the whole process, with no answer, and a
+  read of the thread's that never returns kept the process from ending at its
+  limit. A process that decides ends alone.
+- The budget stays at 45 seconds: under the limit, so that a slow process is
+  still answered by its name. `hook git` has no limit, as it has no budget.
+- **`doctor` measures an entry's `timeout` by the 50 seconds**
+  (`HOOK_ANSWERED_MS`, `src/hooks.ts`), and by the budget no longer. A run
+  could end at its budget before; now one can hold the write at its limit,
+  and an entry of 45 to 49 seconds, which `doctor` passed, has Claude Code
+  cancel that run before it answers. It fails before a write, as one below
+  45 did, and is a note under any other event.
+
+What it costs is one more start of node for each run, on the Windows
+workstation (Node 24.22.1), thirty runs of each build in turns, sixty of the
+last line:
+
+| The run | without | with |
+| --- | ---: | ---: |
+| before a write in the scope | 932 ms | 1,150 ms |
+| after it | 1,064 ms | 1,213 ms |
+| before a write of a protected file that a ruling allows | 2,705 ms | 2,928 ms |
+| a question that starts no process | 141 ms | 261 ms |
+
+at the median, on a machine that did other work beside it: 120 to 220 ms for
+each run, where the thread took about 40.
+
 ## Consequences
 
 Each tool is released, pinned and dropped on its own, and the harness adds no

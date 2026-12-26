@@ -447,6 +447,22 @@ gives an id is read, in [the record of 2026-12-13](../records/2026-12-13-a-branc
 (Consequences); the record stays as written. With only brief 1 listed,
 `brief-1+y/brief-5` is still brief 1, where 0.27.0 read 5.
 
+*Amended 2026-12-24.* **The branch that archived its brief is measured by it
+all the same.** Under `--if-round` it passed with nothing looked at, since
+`spec-brief archive` had checked the round as it archived it. Nothing said
+that the archive had run: a brief moved to the archive by hand leaves the
+same two commits, and what the round had changed was read by nobody. The
+branch is still no round to audit in full. Its open tasks and its assertions
+are not looked at, and the line says so. But **it passes only where the brief
+on the base allows every file it changed, a brief the base does not hold being
+read from the round** ([ADR-0006](0006-a-ruling-is-a-signed-commit.md),
+amended 2026-12-24). So the run prints its findings and their counts, reads
+the round's rulings and dependencies, and exits as a live round's does,
+under `--strict` too. In JSON it keeps `skipped`, with `brief` and
+`measured` `null`, and `ok`, `base`, `counts`, `findings`,
+`dependencies` and `installScripts` say what was found. A branch that names
+no brief is no round, as before: which round a branch is, is its name.
+
 ## Consequences
 
 No file records the active brief, so no file can record it wrongly, and two

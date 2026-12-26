@@ -21,7 +21,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { addWorktree, ANSWER_MS, removeWorktree, WORK_MS } from './git.js';
+import { addWorktree, ANSWER_MS, removeWorktree, sandboxEnvironment, WORK_MS } from './git.js';
 import { probeEnvironment } from './probe.js';
 
 const live = new Map<string, string>();
@@ -266,8 +266,8 @@ function install(): void {
 }
 
 /**
- * Runs `work` in a detached worktree of `repository` at `revision`, and
- * removes the worktree after.
+ * Runs `work` in a detached worktree of `repository` at `revision`, with its
+ * files or empty, and removes the worktree after.
  *
  * Git removes it first, while it is as the job left it: git then forgets the
  * worktree whether or not all of its directory can be deleted. What git left
@@ -283,12 +283,13 @@ function install(): void {
  * first, so that the worktree is removed with as little running in it as the
  * sandbox can reach.
  */
-export async function withWorktree<T>(repository: string, revision: string, work: (directory: string) => Promise<T>): Promise<T> {
+// mutation-equivalent next-line StringLiteral `'files'` -> `""`: it is compared with 'empty' alone
+export async function withWorktree<T>(repository: string, revision: string, work: (directory: string) => Promise<T>, files: 'files' | 'empty' = 'files'): Promise<T> {
   install();
   const directory = mkdtempSync(join(tmpdir(), 'spec-harness-'));
   live.set(directory, repository);
   try {
-    await addWorktree(directory, revision, repository);
+    await addWorktree(directory, revision, repository, files);
     return await work(directory);
   } finally {
     clear(directory);
@@ -343,7 +344,8 @@ export interface CommandRun {
  * the brief, exactly as CI runs the repository's own scripts. Nothing from
  * outside the repository reaches it.
  *
- * The line is run as it is written. Its environment is the person's own as
+ * The line is run as it is written. Its environment is the person's own, less
+ * the names of another work tree (`sandboxEnvironment`), as
  * `probeEnvironment` hands it on: `CI` set, and npm told to fetch nothing for
  * a command where neither that environment nor the line says what it may
  * fetch (ADR-0007).
@@ -366,7 +368,7 @@ export function runCommand(line: string, cwd: string, timeoutSeconds: number): P
       shell: true,
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: probeEnvironment(process.env),
+      env: probeEnvironment(sandboxEnvironment(process.env)),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     running.add(child);

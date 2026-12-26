@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { chmodSync, closeSync, constants, openSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import { CALL_LIFE_MS, gitDirectories, holdsGit, isFile, isTop, keepCall, loadCo
 import {
   addWorktree,
   ANSWER_MS,
-  blameLine,
+  blameLines,
   changes,
   commonDirectory,
   currentBranch,
@@ -38,7 +38,7 @@ import { pluginFile } from '../../src/round.js';
 import { runCommand, withWorktree } from '../../src/sandbox.js';
 import { createSiblings, declaredVersion, locate, runSibling, SiblingError } from '../../src/siblings.js';
 import { MAIN_INSTALL } from '../../src/workspace.js';
-import { brief, BRIEF_FILE, cleanup, cli, git, ignoresCase, install, installFake, parsed, repository, ROOT, temp } from './helpers.js';
+import { brief, BRIEF_FILE, cleanup, cli, commitSigned, git, hasGpg, hasSshKeygen, ignoresCase, install, installFake, parsed, repository, ROOT, signingKey, temp, withEnvironment } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -426,8 +426,6 @@ describe('git', () => {
     expect(await revision('no-such-ref', repo.root)).toBeNull();
     expect(await show('HEAD', 'missing.txt', repo.root)).toBeNull();
     expect(await show('HEAD', 'a.txt', repo.root)).toBe('a\n');
-    expect(await blameLine('HEAD', 'a.txt', 9, repo.root)).toBeNull();
-    expect(await blameLine('HEAD', 'a.txt', 1, repo.root)).toBe(repo.git('rev-parse', 'HEAD'));
     expect(await mergeBase('HEAD', 'no-such-ref', repo.root)).toBeNull();
     await expect(changes('no-such-ref', 'HEAD', repo.root)).rejects.toBeInstanceOf(GitError);
     await expect(stagedChanges(outside)).rejects.toBeInstanceOf(GitError);
@@ -472,6 +470,21 @@ describe('git', () => {
     for (const error of [diff, staged, added]) expect(error.message.endsWith('\n')).toBe(false);
   });
 
+  it('adds a worktree once the record that another git is making or removing is whole or gone, and gives up on one that stays broken', async () => {
+    const repo = repository({ 'a.txt': 'a\n' });
+    // git makes a record file by file, and dies on one whose `commondir` is empty yet.
+    const record = join(repo.root, '.git', 'worktrees', 'other');
+    mkdirSync(record, { recursive: true });
+    writeFileSync(join(record, 'gitdir'), `${join(temp(), 'other', '.git')}\n`);
+    writeFileSync(join(record, 'HEAD'), `${repo.git('rev-parse', 'HEAD')}\n`);
+    writeFileSync(join(record, 'commondir'), '');
+    await expect(addWorktree(join(temp(), 'wt'), 'HEAD', repo.root)).rejects.toThrow(/^git worktree add failed: [^]*\/commondir/);
+    const gone = setTimeout(() => rmSync(record, { recursive: true, maxRetries: 10, retryDelay: 300 }), 500);
+    const added = join(temp(), 'wt');
+    await addWorktree(added, 'HEAD', repo.root).finally(() => clearTimeout(gone));
+    expect(readFileSync(join(added, 'a.txt'), 'utf8')).toBe('a\n');
+  });
+
   it('keeps the harness\'s state where every worktree of the repository shares it (ADR-0003)', async () => {
     const repo = repository({ [BRIEF_FILE]: brief({ protected: ['src/db/**'] }) });
     const linked = join(temp(), 'linked');
@@ -481,14 +494,42 @@ describe('git', () => {
     expect(listed.waiting.map((request) => request.id)).toEqual(['E-001-1']);
   });
 
-  it('blames the working tree, where a line nobody committed belongs to no commit', async () => {
-    const repo = repository({ 'a.txt': 'one\ntwo\n' });
-    const committed = repo.git('rev-parse', 'HEAD');
-    repo.write('a.txt', 'zero\none\ntwo\n');
-    expect(await blameLine(null, 'a.txt', 1, repo.root)).toMatch(/^0+$/);
-    expect(await blameLine(null, 'a.txt', 2, repo.root)).toBe(committed);
-    // At HEAD the same number is another line.
-    expect(await blameLine('HEAD', 'a.txt', 1, repo.root)).toBe(committed);
+  it('runs with replacement objects off, and with a graft file no one can make, whatever the harness was started with', async () => {
+    const repo = repository({});
+    const told = await withEnvironment({ GIT_NO_REPLACE_OBJECTS: undefined, GIT_GRAFT_FILE: join(repo.root, 'grafts') }, () =>
+      runGit(['-c', 'alias.told=!printf "%s %s" "$GIT_NO_REPLACE_OBJECTS" "$GIT_GRAFT_FILE"', 'told'], repo.root),
+    );
+    expect(told.stdout).toMatch(/^1 \S/);
+    // Under a file there is no directory to make one in.
+    expect(isFile(dirname(told.stdout.slice(2)))).toBe(true);
+  });
+
+  it('is given its input, an empty one among them, and its end', async () => {
+    const repo = repository({ 'a.txt': 'æ\n', 'empty.txt': '' });
+    const blob = async (input: string): Promise<string> => (await runGit(['hash-object', '--stdin'], repo.root, ANSWER_MS, input)).stdout.trim();
+    expect(await blob('æ\n')).toBe(repo.git('rev-parse', 'HEAD:a.txt'));
+    expect(await blob('')).toBe(repo.git('rev-parse', 'HEAD:empty.txt'));
+  });
+
+  it('is a failure, and no error of the harness, where it ends before it has read its input', async () => {
+    // More than a pipe holds, so the harness is still writing when git, in no
+    // repository, stops. What is thrown past the call is read here: the
+    // runner says such an error of the run and not of the test.
+    const input = 'HEAD:a.txt\n'.repeat(500_000);
+    const thrown: unknown[] = [];
+    const keep = (error: unknown): void => void thrown.push(error);
+    const others = process.listeners('uncaughtException');
+    process.removeAllListeners('uncaughtException');
+    process.on('uncaughtException', keep);
+    try {
+      const run = await runGit(['cat-file', '--batch'], temp(), ANSWER_MS, input);
+      expect(run).toMatchObject({ code: -1, stdout: '', stderr: expect.stringContaining('not a git repository') });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      process.removeListener('uncaughtException', keep);
+      for (const other of others) process.on('uncaughtException', other);
+    }
+    expect(thrown).toEqual([]);
   });
 });
 
@@ -510,8 +551,7 @@ describe('what a ruling is verified by, whatever the checkout configures (ADR-00
     repo.git('config', 'blame.ignoreRevsFile', '.git-blame-ignore-revs');
     // git as the checkout has it passes the row to the commit before.
     expect(repo.git('blame', '--porcelain', '-L', '2,2', '--', 'brief.md').slice(0, signed.length)).toBe(signed);
-    expect(await blameLine(null, 'brief.md', 2, repo.root)).toBe(widening);
-    expect(await blameLine('HEAD', 'brief.md', 2, repo.root)).toBe(widening);
+    expect(await blameLines('HEAD', 'brief.md', [2], repo.root)).toEqual(new Map([[2, widening]]));
   });
 
   it('credits a widened row to the commit that widened it, where a textconv filter reads it as the row before', async () => {
@@ -522,7 +562,7 @@ describe('what a ruling is verified by, whatever the checkout configures (ADR-00
     const forward = (path: string): string => path.replaceAll('\\', '/');
     repo.git('config', 'diff.launder.textconv', `"${forward(process.execPath)}" "${forward(filter)}"`);
     expect(repo.git('blame', '--porcelain', '-L', '2,2', '--', 'brief.md').slice(0, signed.length)).toBe(signed);
-    expect(await blameLine(null, 'brief.md', 2, repo.root)).toBe(widening);
+    expect(await blameLines('HEAD', 'brief.md', [2], repo.root)).toEqual(new Map([[2, widening]]));
   });
 
   it('checks every kind of signature with the program git names for it, never one the checkout configures', async () => {
@@ -563,6 +603,67 @@ describe('what a ruling is verified by, whatever the checkout configures (ADR-00
       expect([believed.code, believed.stderr], armor).toEqual([0, expect.stringContaining('Good "git" signature for agent@example.com')]);
       expect(await verifyCommit(commit, signers, repo.root), armor).toMatchObject({ good: false, principal: null });
     }
+  });
+
+  it.skipIf(!hasGpg())("counts no OpenPGP signature, though the user id of its key reads as ssh-keygen's words (needs gpg)", async () => {
+    // A key made once for this test, whose secret half was thrown away, and
+    // its signature over the commit below.
+    const key = [
+      '-----BEGIN PGP PUBLIC KEY BLOCK-----',
+      '',
+      'mDMEZVPxABYJKwYBBAHaRw8BAQdABtPA4gt0QrsQrd5cK9sohnLZjAhj/kP6dbf7',
+      'oW1RSwS0O0dvb2QgImdpdCIgc2lnbmF0dXJlIGZvciBhZ2VudEBleGFtcGxlLmNv',
+      'bSB3aXRoIEVEMjU1MTkga2V5iJAEExYKADgWIQTR3GJ3UYsMBJ+kbBYKVX3fkLGM',
+      '9wUCZVPxAAIbAwULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAKCRAKVX3fkLGM93dY',
+      'AQCR0OtpgDXybWQsa5gpG6LjpJO+d2c7xb1DwNJU5eKz+QD/YKtQScScJUmH/NfQ',
+      'bWfJDySuPn52TMdJKUgOoWSS2wE=',
+      '=0hhE',
+      '-----END PGP PUBLIC KEY BLOCK-----',
+    ];
+    const signature = [
+      '-----BEGIN PGP SIGNATURE-----',
+      '',
+      'iHUEABYKAB0WIQTR3GJ3UYsMBJ+kbBYKVX3fkLGM9wUCZVPxAAAKCRAKVX3fkLGM',
+      '9xgyAQDX8010NeEL+bZdq25FHh0yirYQWu2TXL+Rvi4l3ZnobgEAjA6ZUoB8jyKu',
+      'N48UlMu8Nntw0wnR46zJU98a1+MeZwA=',
+      '=we1A',
+      '-----END PGP SIGNATURE-----',
+    ];
+    const written = ['tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904', 'author agent <agent@example.com> 1700000000 +0000', 'committer agent <agent@example.com> 1700000000 +0000'];
+    const repo = repository({ 'key.asc': `${key.join('\n')}\n` });
+    repo.write('commit.txt', [...written, `gpgsig ${signature.join('\n ')}`, '', 'the round', ''].join('\n'));
+    const commit = repo.git('hash-object', '-t', 'commit', '-w', 'commit.txt');
+    // Relative, for a gpg that reads no drive letter; and git starts it, so
+    // that the key goes to the gpg git verifies with. The key ring is written
+    // as a file, since an import asks for an agent, whose socket has no room
+    // for the path of a temporary directory on macOS.
+    mkdirSync(join(repo.root, 'keys'), { mode: 0o700 });
+    await withEnvironment({ GNUPGHOME: 'keys' }, async () => {
+      repo.git('-c', 'alias.gpg=!gpg --batch --quiet', 'gpg', '--output', 'keys/pubring.gpg', '--dearmor', 'key.asc');
+      const believed = await runGit(['verify-commit', '--raw', commit], repo.root);
+      expect([believed.code, believed.stderr]).toEqual([0, expect.stringContaining('Good "git" signature for agent@example.com with ED25519 key')]);
+      expect(await verifyCommit(commit, 'key.asc', repo.root)).toEqual({
+        good: false,
+        principal: null,
+        detail: 'it is signed with OpenPGP or X.509, where only an SSH signature counts',
+      });
+    });
+  });
+
+  it.skipIf(!hasSshKeygen())('reads the tree and the parents a signature covers, where a header no signature covers has git read no parent (needs ssh-keygen on PATH)', async () => {
+    const { key, signers } = signingKey(temp());
+    const repo = repository({ 'a.txt': 'a\n', 'allowed_signers': signers });
+    const parent = repo.git('rev-parse', 'HEAD');
+    repo.write('a.txt', 'b\n');
+    const signed = commitSigned(repo, key, 'signed');
+    const covered = { good: true, principal: 't@example.com', detail: '', tree: repo.git('rev-parse', `${signed}^{tree}`), parents: [parent], message: 'signed\n' };
+    expect(await verifyCommit(signed, 'allowed_signers', repo.root)).toEqual(covered);
+    // git leaves every header that begins with gpgsig out of the text it
+    // verifies, so the signature stays good.
+    repo.write('commit.txt', `${repo.git('cat-file', 'commit', signed).replace('\nparent ', '\ngpgsig-x hidden\nparent ')}\n`);
+    const changed = repo.git('hash-object', '-t', 'commit', '-w', '--literally', 'commit.txt');
+    expect(repo.git('log', '-1', '--format=%P', changed)).toBe('');
+    expect(await verifyCommit(changed, 'allowed_signers', repo.root)).toEqual(covered);
   });
 });
 
@@ -939,7 +1040,7 @@ describe('finding the siblings', () => {
   });
 
   it("says a list spec-brief printed with no JSON, or one the gate refuses, as a SiblingError in the gate's words", async () => {
-    const printing = (script: string) => createSiblings(temp(), { ...DEFAULT_CONFIG, tools: { ...DEFAULT_CONFIG.tools, 'spec-brief': ['node', '-e', script] } });
+    const printing = (script: string) => createSiblings(temp(), { ...DEFAULT_CONFIG, tools: { ...DEFAULT_CONFIG.tools, 'spec-brief': ['node', '-e', script, '--'] } });
     const unread = printing("process.stdout.write('Usage: x\\n')");
     const listed = unread.briefs();
     await expect(listed).rejects.toBeInstanceOf(SiblingError);

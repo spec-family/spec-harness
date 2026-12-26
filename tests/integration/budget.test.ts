@@ -79,25 +79,25 @@ describe("a run of Claude Code's hook, which has one budget", () => {
     expect(await hook(repo, question(repo, 'Stop'))).toEqual({ code: 0, stdout: `${JSON.stringify({ systemMessage: `spec-harness: ${SPENT}, so what the work tree holds is not reported` })}\n`, stderr: '' });
   });
 
-  it("is said by doctor of an entry whose timeout is below it, which fails under PreToolUse alone, and of none that gives it as much", async () => {
+  it('is not what doctor measures an entry by, but how long a run can take: one below that fails under PreToolUse alone, and none that gives as much', async () => {
     const repo = project(0);
     // The script the line runs, so that the line guards and nothing else fails doctor.
     installHarness(repo.root);
     const entry = (timeout: number) => ({ matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/node_modules/@spec-family/spec-harness/bin/spec-harness.js', 'hook', 'claude'], timeout }] });
     const settings = (before: number, after: number) => repo.write('.claude/settings.json', `${JSON.stringify({ hooks: { PreToolUse: [entry(before)], PostToolUse: [entry(after)] } }, null, 2)}\n`);
-    settings(2, 60);
+    settings(49, 60);
     const noted = await cli(['doctor'], repo.root);
-    expect(noted.stdout).toContain('\n        "hook claude" in .claude/settings.json gives the hook 2 seconds under PreToolUse, less than the 3 a run of it is given, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout\n');
-    settings(3, 60);
+    expect(noted.stdout).toContain('\n        "hook claude" in .claude/settings.json gives the hook 49 seconds under PreToolUse, less than the 50 a run of it can take, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout\n');
+    settings(50, 60);
     const plain = await cli(['doctor'], repo.root);
-    expect(plain.stdout).not.toContain('a run of it is given');
+    expect(plain.stdout).not.toContain('a run of it can take');
     expect(plain.code).toBe(0);
     // Under PreToolUse, a write the guard would refuse goes ahead: doctor fails.
     expect(noted.code).toBe(1);
     // After a write, a message is lost: a note, which fails nothing.
-    settings(3, 2);
+    settings(50, 49);
     const after = await cli(['doctor'], repo.root);
-    expect(after.stdout).toContain('gives the hook 2 seconds under PostToolUse, less than the 3');
+    expect(after.stdout).toContain('gives the hook 49 seconds under PostToolUse, less than the 50');
     expect(after.code).toBe(0);
   });
 

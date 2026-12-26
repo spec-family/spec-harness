@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { HELP, run } from '../../src/cli.js';
 import { COPILOT_HOOKS, GUARD_HOOK, mergeClaudeSettings, mergeMcp, reportHooks } from '../../src/configure.js';
-import { BIN, brief, BRIEF_FILE, claudeOf, cleanup, cli, git, installFake, installHarness, installPlugin, parsed, repository, repository as aRepository, ROOT, siblings, SPEC_BRIEF, spawnBin, temp, write, type Repository } from './helpers.js';
+import { BIN, brief, BRIEF_FILE, claudeOf, cleanup, cli, git, installFake, installHarness, installPlugin, notInside, parsed, repository, repository as aRepository, ROOT, siblings, SPEC_BRIEF, spawnBin, temp, write, type Repository } from './helpers.js';
 
 const PROTECTION_NOTE = "protectHarness is not set, so since 0.27.0 the guard refuses a round's write to a file it runs on or takes its trust from, such as .claude/settings.json and .spec-harness.json, unless a signed ruling allows it: set \"protectHarness\": \"ask\" in .spec-harness.json to be asked instead";
 
@@ -45,7 +45,7 @@ describe('the command line', () => {
   it('refuses to run outside a git work tree', async () => {
     const outside = temp();
     const result = await cli(['guard', 'a.ts'], outside);
-    expect(result).toEqual({ code: 2, stdout: '', stderr: `spec-harness: ${outside} is not inside a git work tree; spec-harness measures rounds by their commits\n` });
+    expect(result).toEqual({ code: 2, stdout: '', stderr: expect.stringMatching(notInside(outside)) });
     expect((await cli(['doctor', '--root', outside], ROOT)).code).toBe(2);
   });
 });
@@ -85,7 +85,7 @@ describe('an input that is set and names nothing', () => {
     }
     // A directory that is in no work tree is one, and is refused for what it is.
     const outside = temp();
-    expect((await cli(['doctor', '--root', outside], repo.root)).stderr).toBe(`spec-harness: ${outside} is not inside a git work tree; spec-harness measures rounds by their commits\n`);
+    expect((await cli(['doctor', '--root', outside], repo.root)).stderr).toMatch(notInside(outside));
     const there = await cli(['guard', join(repo.root, 'a.ts'), '--root', repo.root], temp());
     expect(there).toMatchObject({ code: 0, stderr: '' });
     expect(there.stdout).toMatch(/^ok {7}no brief governs /);
@@ -315,7 +315,7 @@ describe('an error the harness did not expect', () => {
     const outside = temp();
     expect(await refusing(['guard', 'a.ts'], outside)).toEqual({
       code: 2,
-      stderr: `spec-harness: ${outside} is not inside a git work tree; spec-harness measures rounds by their commits\n`,
+      stderr: expect.stringMatching(notInside(outside)),
     });
   });
 });
@@ -770,7 +770,7 @@ describe('the siblings', () => {
     const repo = repository({ [BRIEF_FILE]: brief() }, { tools: { 'spec-brief': [...tool, 'a b;c', '$(exit 7)', '%PATH%'] } });
     const result = await cli(['context', '1'], repo.root);
     expect(result.code).toBe(0);
-    expect(result.stdout.split('\n')[0]).toBe('# Round 001: ["a b;c","$(exit 7)","%PATH%","list","--archived","--format","json","--no-color"]');
+    expect(result.stdout.split('\n')[0]).toBe('# Round 001: ["a b;c","$(exit 7)","%PATH%","list","--archived","--format","json","--no-color","--no-config"]');
   });
 });
 
@@ -1606,6 +1606,21 @@ describe("doctor on the line of Claude Code's hook in its settings (ADR-0005)", 
       const mended = await wiring(repo, {});
       expect(mended.code).toBe(1);
       expect(mended.lines.map((line) => line.state)).toEqual(['guards']);
+    });
+
+    it('fails for a root on the line that is set up and in no work tree git names, under which the hook holds every write', async () => {
+      const outside = temp();
+      write(outside, '.spec-harness.json', '{}\n');
+      const repo = repository({ '.claude/settings.json': JSON.stringify(under(hook(['--root', outside]), hook(['--root', outside, '--brief', '404']))) });
+      const said = await wiring(repo, {});
+      expect(said.code).toBe(1);
+      expect(said.lines.map((line) => line.state)).toEqual(['held', 'held']);
+      for (const { detail } of said.lines) {
+        expect(detail).toContain(`: --root is "${outside}": git names no work tree for ${outside} (fatal: not a git repository`);
+        expect(detail).toMatch(/so the hook holds every write until that is mended: mend that repository, or leave --root out for the project Claude Code names$/);
+      }
+      const question = JSON.stringify({ hook_event_name: 'PreToolUse', cwd: repo.root, tool_name: 'Write', tool_input: { file_path: join(repo.root, 'a.ts'), content: '' } });
+      expect(await cli(['hook', 'claude', '--root', outside], repo.root, { stdin: question, env: { CLAUDE_PROJECT_DIR: repo.root } })).toMatchObject({ code: 2, stderr: expect.stringContaining(`git names no work tree for ${outside}`) });
     });
 
     it('fails for a root on the line in a work tree that does not hold the project, where the hook checks no write to a file of it, and says whose briefs check one where the work tree holds it', async () => {
