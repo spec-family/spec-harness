@@ -12,7 +12,7 @@ entry ends with an `Upgrading:` line that says what can now fail. The
 family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
 
-## Unreleased
+## 0.30.1
 
 A security fix. A ruling that no allowed signer had written or approved could
 count, and the guard then let the round write the protected files it names.
