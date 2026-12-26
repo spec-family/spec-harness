@@ -1,7 +1,7 @@
 /**
  * The release's CI: main's run of `ci.yml` for the commit a tag publishes,
  * read and not run again (ADR-0011, amended 2026-12-06), and the
- * concurrency that leaves every commit on main a run to read.
+ * concurrency that leaves every commit on main a run to read, of every leg.
  *
  * This file reads the workflows and runs the job's step in bash, so it is
  * not in the unit suite. It reaches nothing under src/.
@@ -19,6 +19,47 @@ import { stepsOf, under, written } from './workflows.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+
+describe("the matrix's legs", () => {
+  const ci = written(read('.github/workflows/ci.yml'));
+  const matrix = under(under(under(under(ci, 'jobs'), 'test'), 'strategy'), 'matrix');
+
+  /** A one-line list of the matrix's, such as `os: [a, b]`. */
+  const axis = (name: string): string[] => {
+    const list = matrix.map((line) => new RegExp(`^${name}: \\[(.*)\\]$`).exec(line)?.[1]).find((found) => found !== undefined);
+    expect(list, `the matrix's ${name}`).toBeDefined();
+    return list!.split(',').map((value) => value.trim().replace(/^'|'$/g, ''));
+  };
+
+  /**
+   * The legs the matrix runs for an event. The `exclude` expression is read
+   * as the one form it has, `event == '<name>' && '<list>' || '[]'`; a change
+   * to that form fails here first, so whoever makes it says what each event
+   * runs.
+   */
+  const legs = (event: string): string[] => {
+    const form = matrix.map((line) => /^exclude: \$\{\{ fromJSON\(github\.event_name == '(\w+)' && '(\[.*\])' \|\| '(\[.*\])'\) \}\}$/.exec(line)).find((found) => found !== null);
+    expect(form, 'the exclude expression').toBeDefined();
+    const [, only, narrowed, otherwise] = form!;
+    const excluded: Array<Record<string, string>> = JSON.parse(event === only ? narrowed! : otherwise!);
+    return axis('os')
+      .flatMap((os) => axis('node').map((node) => ({ os, node })))
+      .filter((leg: Record<string, string>) => !excluded.some((rule) => Object.entries(rule).every(([key, value]) => leg[key] === value)))
+      .map(({ os, node }) => `${os}, node ${node}`);
+  };
+
+  it("are four for a pull request: the floor and the current release on the gates' image, and the floor on Windows and on macOS", () => {
+    // No other key: an `include` would add legs this reading does not count.
+    expect(matrix.map((line) => line.split(':')[0])).toEqual(['os', 'node', 'exclude']);
+    expect(legs('pull_request')).toEqual(['ubuntu-24.04, node 22', 'ubuntu-24.04, node 26', 'windows-2025, node 22', 'macos-26, node 22']);
+  });
+
+  // The release reads main's run of the push, so every commit it can publish
+  // has run every leg.
+  it('are all twelve for a push to main and for a run by hand', () => {
+    for (const event of ['push', 'workflow_dispatch']) expect(legs(event), event).toHaveLength(12);
+  });
+});
 
 describe("the release's CI", () => {
   const release = under(written(read('.github/workflows/release.yml')), 'jobs');
@@ -86,7 +127,5 @@ describe("the release's CI", () => {
   it('has a run of every commit on main to read: no push there ends the run of the one before, and nothing calls CI', () => {
     expect(under(ci, 'on')).toEqual(['push:', '  branches: [main]', 'pull_request:', 'workflow_dispatch:']);
     expect(under(ci, 'concurrency')).toEqual(['group: ci-${{ github.event.pull_request.number || github.sha }}', "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"]);
-    // A pull request still runs four of the twelve legs, and a push to main all twelve.
-    expect(under(under(ci, 'jobs'), 'test').join('\n')).toContain("exclude: ${{ fromJSON(github.event_name == 'pull_request' && ");
   });
 });

@@ -46,9 +46,10 @@ jobs:
   # says to re-run it; nothing runs CI again in its place.
   ci:
     runs-on: ubuntu-24.04
-    # The matrix's slowest leg took under three minutes, and macOS's hosted
-    # runners are not always there at once (spec-core's ADR-0008, amended
-    # 2026-11-12): headroom for a queue, not a budget.
+    # The matrix's slowest legs, Windows, took 9 to 12 minutes on 2026-12-24 and
+    # are stopped at 30, and macOS's hosted runners are not always there at once
+    # (spec-core's ADR-0008, amended 2026-11-12): headroom for a queue, not a
+    # budget.
     timeout-minutes: 90
     # It checks nothing out: reading the runs of ci.yml is all it does.
     permissions:
