@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { addWorktree, blameLines, currentBranch, directoriesAt, fillWorktree, GitError, objects, refsNamed, whyNoTree } from '../../src/git.js';
+import { openWorkspace } from '../../src/workspace.js';
 import { whileGitSays, type Said } from './git-stand-in.js';
 import { cleanup, repository, temp, type Repository } from './helpers.js';
 
@@ -46,6 +47,19 @@ describe('a git that fails', () => {
 
   it('names no ref', async () => {
     expect(await where({ code: 128 }, () => refsNamed(['refs/heads/main'], '.'))).toEqual([]);
+  });
+
+  it('has the .git at the top of a work tree read as the common directory, where it names the branch there and not that', async () => {
+    const COMMON = 'rev-parse --path-format=absolute --git-common-dir';
+    const repo = repository({ 'src/a.ts': 'a\n' });
+    const silent = { write: () => true };
+    // Opened from below its top, a work tree is asked the two again from there.
+    const { result, asked } = await whileGitSays(
+      (line) => (line === COMMON ? { code: 128, stderr: 'fatal: Out of memory, malloc failed\n' } : undefined),
+      () => openWorkspace({ root: join(repo.root, 'src') }, { stdout: silent, stderr: silent, cwd: repo.root, env: {} }),
+    );
+    expect(asked).toContain(COMMON);
+    expect(result).toMatchObject({ branch: 'main', commonDir: `${repo.root.split('\\').join('/')}/.git` });
   });
 });
 

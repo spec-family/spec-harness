@@ -412,13 +412,14 @@ export async function openFound(found: FoundTree, io: CliIO, installs: Installs 
   // 2.43 and 2.55: started in a work tree that `core.worktree` names, away
   // from its repository, git finds no repository, so asked of that root it
   // names no branch, where from the repository it names one. So elsewhere
-  // the two are asked for from the root, as they were, at once. Only the
-  // configuration can fail, so what is thrown is what it threw.
+  // the two are asked for from the root, as they were, at once. Where more
+  // than one fails, what is thrown is what the first to fail threw.
   const here = tree !== 'unread' && isTop(cwd, root) ? tree : null;
   const [common, { config }, checkedOut] = await Promise.all([here === null ? commonDirectory(root) : here.commonDir, loadConfig(root), here === null || early === undefined ? currentBranch(root) : early]);
   // Asked from the top of its own work tree, git names the common
   // directory. From a root that holds no repository, the work tree that
-  // `core.worktree` names away from its own, it names none, and the
+  // `core.worktree` names away from its own, it names none, and no branch
+  // either, which is thrown above. Where it names the branch alone, the
   // directory a repository would have there stands in, as it always has.
   const commonDir = common ?? `${root}/.git`;
   // A branch checked out is the branch; only a head on none, as CI checks

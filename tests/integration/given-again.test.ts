@@ -228,6 +228,7 @@ describe("spec-brief's answer, kept for a session", () => {
     const changes: [string, (repo: Repository) => void][] = [
       ['the index', (repo) => (repo.write('src/auth/b.ts', 'b;\n'), repo.git('add', 'src/auth/b.ts'))],
       ['an ignore file listed', (repo) => repo.write('.gitignore', 'node_modules/\ndist/\n')],
+      ['an ignore file listed, removed', (repo) => rmSync(join(repo.root, '.gitignore'))],
       ['an ignore file outside the work tree, listed as not there, made', (repo) => repo.write('.git/info/exclude', 'tmp/\n')],
     ];
     for (const [what, change] of changes) {

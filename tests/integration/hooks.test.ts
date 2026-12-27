@@ -513,7 +513,7 @@ describe('a tool writingTools names (ADR-0005, amended 2026-12-06)', () => {
   let tools: Repository;
 
   beforeAll(() => {
-    tools = repository({ [BRIEF_FILE]: brief({ affected: ['src/auth/**'], protected: ['src/db/**'] }), 'src/db/schema.ts': 'table;\n', 'src/auth/a.ts': 'a;\n' }, { writingTools: WRITING_TOOLS });
+    tools = repository({ [BRIEF_FILE]: brief({ affected: ['src/auth/**'], protected: ['src/db/**'] }), 'src/db/schema.ts': 'table;\n', 'src/auth/a.ts': 'a;\n', 'packages/a/.spec-harness.json': '{}\n' }, { writingTools: WRITING_TOOLS });
     tools.git('checkout', '-q', '-b', 'brief/001-rotate');
   });
 
@@ -560,6 +560,8 @@ describe('a tool writingTools names (ADR-0005, amended 2026-12-06)', () => {
     expect(decision((await claude(asked, { cwd: elsewhere, root: tools.root, env: { CLAUDE_PROJECT_DIR: repo.root } })).stdout)).toBe('deny');
     expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, repo.root), { cwd: elsewhere, env: { CLAUDE_PROJECT_DIR: tools.root } })).stdout)).toBe('deny');
     expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, join(tools.root, 'src')), { cwd: elsewhere })).stdout)).toBe('deny');
+    // In a package with a configuration of its own, which names no such tool, the one at the top is read as well.
+    expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, join(tools.root, 'packages', 'a')), { cwd: elsewhere })).stdout)).toBe('deny');
     // The directory the hook is started in, where the question names none.
     expect(decision((await claude(ask(WRITE, { path: SCHEMA() }, null), { cwd: tools.root })).stdout)).toBe('deny');
     expect(await claude(ask(WRITE, { path: SCHEMA() }, repo.root), { cwd: tools.root })).toEqual({ code: 0, stdout: unknown(WRITE), stderr: '' });
