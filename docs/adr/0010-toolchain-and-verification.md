@@ -388,7 +388,7 @@ runner asks for the tests of a mutant by names joined with a space
 ([stryker-js #6210](https://github.com/stryker-mutator/stryker-js/issues/6210),
 open). The evidence is spec-guard's, which met this on 2026-09-07 and pinned
 vitest then
-([its ADR-0003](https://github.com/spec-family/spec-guard/blob/main/docs/adr/0003-mutation-testing.md)).
+([its ADR-0003](https://github.com/spec-family/spec-guard/blob/636338afd3ee167ab53be04b481e769a0d35fe4b/docs/adr/0003-mutation-testing.md)).
 On 2026-10-06 Dependabot proposed vitest 5.0.0 (pull request 45), and the
 core sweep measured it:
 
