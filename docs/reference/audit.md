@@ -94,7 +94,7 @@ The third is weaker: where a round begins the branch its work tree names as the 
 
 ## What it measured
 
-What was measured is said beside what was found, so an audit that found nothing can be told from one that checked nothing ([spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/main/docs/adr/0005-the-family-contract.md)). It is the line above the counts, which stay the last line:
+What was measured is said beside what was found, so an audit that found nothing can be told from one that checked nothing ([spec-core's nothing-measured-is-said](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-runs.md#nothing-measured-is-said)). It is the line above the counts, which stay the last line:
 
 ```text
 measured: goals: 2 held, 0 failed · premises: 1 retired, 0 holding · archive: asked · rulings: none · dependencies: 3 changed, 0 unread

@@ -35,7 +35,7 @@ verified by hash. It is never edited here.
 Every pull request runs the mutants of the lines it adds or changes, on its
 merge into main, from the merge base, against the whole suite: the
 `mutation` job in `ci.yml`, which `all green` requires (spec-core's
-[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[rules for the mutation gate](https://github.com/spec-family/spec-core/blob/main/docs/rules/mutation-gate.md);
 [ADR-0010](docs/adr/0010-toolchain-and-verification.md), amended
 2026-12-06). It runs in CI and not on a workstation, and it costs in
 proportion to the change: a plan, one start of Stryker after a build, and

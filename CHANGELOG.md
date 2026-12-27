@@ -3,14 +3,15 @@
 spec-harness is before 1.0, and its version says what an upgrade can do to a
 run: a minor release (0.6.x to 0.7.0) may turn a passing run red or change
 what a script reads - a finding on by default that was not, a changed exit
-code, a flag, key or field renamed or removed, each deprecated with a warning
-for a minor release first - and brings new features, while a patch release
-only fixes, reports less or documents, so `^0.7.0` takes only releases that
-cannot turn a run red. A security fix is the exception: it goes out as a
-patch of the latest minor even where a run that passed then fails, and its
-entry ends with an `Upgrading:` line that says what can now fail. The
-family's policy is
-[spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
+code, a flag, key or field renamed or removed, each announced a minor release
+before, a flag or a key with a warning - and brings new features, while a
+patch release only fixes, reports less or documents, so `^0.7.0` takes only
+releases that cannot turn a run red. A security fix is the exception: it goes
+out as a patch of the latest minor even where a run that passed then fails,
+and its entry ends with an `Upgrading:` line that says what can now fail. The
+family's policy is spec-core's
+[version-says-what-changes](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-releases.md#version-says-what-changes)
+and [deprecated-before-removed](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-releases.md#deprecated-before-removed).
 
 ## 0.30.1
 

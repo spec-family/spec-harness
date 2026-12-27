@@ -206,7 +206,7 @@ same as far as a dry run goes.
 published from the repository `spec-family/spec-harness`: that day the family
 moved to a GitHub organization and an npm scope of its own, and its versions
 go on under the new names
-([spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/main/docs/adr/0005-the-family-contract.md#names),
+([spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/ad26cd8d38673a1e048352ea93a474b0866b6d7a/docs/adr/0005-the-family-contract.md#names),
 amended 2026-10-26). 0.1.0 to 0.21.0 were published as
 `@descent-vtt/spec-harness` from `DescentVTT/spec-harness`, and keep that
 name on the registry. The new name has its own placeholder, `0.0.0`, and its
@@ -337,7 +337,7 @@ and that is the maintainer's decision.
 every mutant of the tagged commit, through `mutation.yml` and spec-core's
 workflow, and passes when no undetected mutant is missing from
 `mutation-baseline.json` (spec-core's
-[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[ADR-0010](https://github.com/spec-family/spec-core/blob/ad26cd8d38673a1e048352ea93a474b0866b6d7a/docs/adr/0010-the-family-mutation-gate.md);
 [ADR-0010](0010-toolchain-and-verification.md), amended 2026-12-06).
 `pack` needs it beside `ci`. A new one is killed, explained beside its line
 or recorded, in a pull request before the tag. The core sweep the release
