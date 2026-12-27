@@ -9,19 +9,22 @@ import type { TableView } from './rulings.js';
 import { findEntry, readFrontMatter, scanMarkdown, type FrontMatter, type MarkdownScan } from './vendor/spec-core/markdown/index.js';
 import { splitLines } from './vendor/spec-core/text/index.js';
 
+/**
+ * A text without the colons and the spaces at its end, which are looked for
+ * from there.
+ */
+function trimColons(text: string): string {
+  let end = text.length;
+  // mutation-equivalent next-line ConditionalExpression `end > 0` -> `true`: the character before the first is the empty text, which is neither a colon nor a space
+  // mutation-equivalent next-line EqualityOperator `end > 0` -> `end >= 0`: the character before the first is the empty text, which is neither a colon nor a space
+  while (end > 0 && /[:\s]/.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 /** Section names compare without case, emphasis, a leading number or a trailing colon. */
 export function sameSection(heading: string, name: string): boolean {
-  // Both names are folded the same way and then compared, so the mutant that
-  // folds them to upper case is equivalent. So is the one that takes a
-  // single space after a leading number: what is left of the run is trimmed
-  // two lines on.
-  const normal = (text: string): string =>
-    text
-      .replace(/[*_`]/g, '')
-      .replace(/^\s*\d+[.)]?\s+/, '')
-      .replace(/[:\s]+$/, '')
-      .trim()
-      .toLowerCase();
+  // mutation-equivalent next-line Regex `/^\s*\d+[.)]?\s+/` -> `/^\s*\d+[.)]?\s/`: what is left of the spaces after the number is trimmed in the same line
+  const normal = (text: string): string => trimColons(text.replace(/[*_`]/g, '').replace(/^\s*\d+[.)]?\s+/, '')).trim().toLowerCase();
   return normal(heading) === normal(name);
 }
 
@@ -142,7 +145,7 @@ export function createReader(): DocumentReader {
       const scanned = scan(text);
       const headings = scanned.headings;
       const index = headings.findIndex((heading) => heading.level >= 2 && sameSection(heading.text, section));
-      if (index < 0) return { tables: [], headingLine: null, tableEndLine: null };
+      if (index < 0) return { tables: [], headingLine: null, tableLine: null, tableEndLine: null };
       const heading = headings[index] as (typeof headings)[number];
       const next = headings.slice(index + 1).find((candidate) => candidate.level <= heading.level);
       const endLine = next === undefined ? scanned.index.lineCount + 1 : next.line;
@@ -152,7 +155,7 @@ export function createReader(): DocumentReader {
         rows: table.rows.map((row) => ({ cells: row.cells.map((cell) => cell.text), line: row.line })),
       }));
       const lastTable = tables[tables.length - 1];
-      return { tables: views, headingLine: heading.endLine, tableEndLine: lastTable === undefined ? null : lastTable.endLine };
+      return { tables: views, headingLine: heading.endLine, tableLine: lastTable?.line ?? null, tableEndLine: lastTable?.endLine ?? null };
     },
 
     citations(text: string): Citation[] {

@@ -185,7 +185,7 @@ describe.skipIf(!hasSshKeygen())('the spec-brief plugin', () => {
     const { root, key } = signedRepository();
     const text = ruling(BRIEF);
     write(root, 'briefs/001_remove.md', text);
-    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1');
+    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1: allow');
     const waivers = await waive({
       root,
       brief: { id: '001', file: 'briefs/001_remove.md', text },
@@ -200,11 +200,23 @@ describe.skipIf(!hasSshKeygen())('the spec-brief plugin', () => {
     expect(waivers).toEqual([{ rule: 'protected-file', path: 'src/db/schema.ts', reason: 'ruling R-001-1, signed by t@example.com, allows it' }]);
   });
 
+  it('waives nothing by a ruling whose id names another brief, nor by one whose id names any where spec-brief can read no id of this one', async () => {
+    const { root, key } = signedRepository();
+    const text = `${ruling(BRIEF)}| R-7 | \`src/db/other.ts\` | allow | An id that names no brief. |\n`;
+    write(root, 'briefs/001_remove.md', text);
+    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-a', '-m', 'ruling R-001-1: allow', '-m', 'ruling R-7: allow');
+    const waived = async (id: string | null) =>
+      (await waive({ root, brief: { id, file: 'briefs/001_remove.md', text }, findings: [{ rule: 'protected-file', paths: ['src/db/schema.ts', 'src/db/other.ts'] }], base: 'main', commit: null })).map((waiver) => waiver.path);
+    expect(await waived('001')).toEqual(['src/db/schema.ts', 'src/db/other.ts']);
+    expect(await waived('002')).toEqual(['src/db/other.ts']);
+    expect(await waived(null)).toEqual(['src/db/other.ts']);
+  });
+
   it('waives a path a finding lists among others, and nothing a finding of another rule names', async () => {
     const { root, key } = signedRepository();
     const text = ruling(BRIEF);
     write(root, 'briefs/001_remove.md', text);
-    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1');
+    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1: allow');
     const asked = (findings: { rule: string; path?: string; paths?: string[] }[]) =>
       waive({ root, brief: { id: '001', file: 'briefs/001_remove.md', text }, findings, base: 'main', commit: null });
     expect(await asked([{ rule: 'protected-file', paths: ['src/db/other.ts', 'src/db/schema.ts'] }])).toEqual([
@@ -217,7 +229,7 @@ describe.skipIf(!hasSshKeygen())('the spec-brief plugin', () => {
     const { root, key } = signedRepository();
     const text = ruling(BRIEF);
     write(root, 'briefs/001_remove.md', text);
-    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1');
+    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'ruling R-001-1: allow');
     const expected = [{ rule: 'protected-file', path: 'src/db/schema.ts', reason: 'ruling R-001-1, signed by t@example.com, allows it' }];
     const configured = JSON.parse(readFileSync(join(root, '.spec-harness.json'), 'utf8')) as Record<string, unknown>;
     write(root, '.spec-harness.json', `${JSON.stringify({ ...configured, base: 'no-such-branch' })}\n`);
@@ -237,7 +249,7 @@ describe.skipIf(!hasSshKeygen())('the spec-brief plugin', () => {
     const { root, key } = signedRepository();
     const text = `${BRIEF}\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n| R-001-1 | \`src/db/schema.ts\` | allow | One column. |\n| R-001-2 | \`src/db/**\` | allow | The store moves. |\n`;
     write(root, 'briefs/001_remove.md', text);
-    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-am', 'rulings R-001-1 and R-001-2');
+    git(root, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-a', '-m', 'ruling R-001-1: allow', '-m', 'ruling R-001-2: allow');
     const asked = (warnings: { rule: string; path?: string; paths?: string[] }[], findings: { rule: string; path?: string; paths?: string[] }[] = []) =>
       waive({ root, brief: { id: '001', file: 'briefs/001_remove.md', text }, findings, warnings, base: 'main', commit: null });
     // The pattern itself a ruling names.

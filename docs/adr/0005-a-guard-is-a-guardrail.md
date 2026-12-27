@@ -167,7 +167,8 @@ What the hook already answered its own way is as it was: a question that is
 not JSON or names no event is exit 1, refusing nothing it cannot see, and
 so is one that could not be read from its input at all, which has no event
 to hold a write by; a
-session outside a git work tree is exit 0; and a check before a write that
+session outside a git work tree is exit 0, where the harness is not set up
+there (amended 2026-12-24); and a check before a write that
 fails says `cannot check this write`, with exit 2. The server answers a
 request that fails with an error for that request and serves the next. A
 caller of `run` or `main` from the package gets 2 where it got a rejection.
@@ -326,7 +327,8 @@ It is now exit 1 and one line on stderr:
   when it is handed no directory, and the hook has guarded there for one in
   every release (measured: the write is refused). It still does, and the
   hook now names that directory itself. A root that is a directory outside
-  any work tree is a session outside one, exit 0 and no word, as before.
+  any work tree is a session outside one, exit 0 and no word, as before,
+  where the harness is not set up there (amended 2026-12-24).
 - **No line a release wrote meets it.** Read from the tags v0.1.0 to
   v0.12.0, the hook's line is `hook claude` and nothing after it in every
   release, in `.claude/settings.json` and in the plugin. `--root` stands
@@ -350,7 +352,9 @@ What was measured for this and left as it was:
   every hook it runs, and with it a `cwd` that is not there changes
   nothing: the write is checked against the project, for an absolute path
   and for a relative one. Without the variable, a `cwd` that is not there is
-  exit 0 and no word, and so is a `CLAUDE_PROJECT_DIR` that is not there.
+  exit 0 and no word, and so is a `CLAUDE_PROJECT_DIR` that is not there;
+  either holds the write since 2026-12-24, where the harness is set up in a
+  directory above it.
   Neither is written on a line. The first arrives with every question, and
   a project that is gone takes the hook's script with it, so node has
   nothing to start and Claude Code reports that.
@@ -754,7 +758,7 @@ as it was:
   unread.
 - **A root on the line that is a directory outside any work tree.** The
   hook checks no write there and says nothing, exit 0 (the amendment of
-  2026-10-11), and `doctor` says of the line that it guards, by its root.
+  2026-10-11; held since 2026-12-24 where the harness is set up there), and `doctor` says of the line that it guards, by its root.
   A brief on such a line is asked of no one.
 - **Two lines in two files.** A line in a person's own
   `.claude/settings.local.json`, or in their user settings, and `init`'s in
@@ -1182,7 +1186,8 @@ So the claim holds, and more widely than the case it was made for. The hook
 opens the work tree its root is in and reads every path from that work
 tree's top: a file under it is checked by its briefs, read from its own
 branch and configuration, and a file outside it is to the hook a file
-outside the repository, which it lets pass with no word.
+outside the repository, which it lets pass with no word. Under the last row,
+the project's own `.git` holds the write since 2026-12-24.
 
 - **Whether the root's work tree holds the project decides what is said.**
   `doctor` asks git for the top of the root's work tree, as it did for a
@@ -2008,7 +2013,9 @@ the project, and passed it.
   brief, and its briefs, configuration and rulings decide it, read from its
   top, with its siblings looked for in its install and then the project's,
   as `cwd`'s were. One of another repository's, a submodule's or a clone's,
-  is passed by for the next above it. So a path is decided by the work tree
+  is passed by for the next above it; one this repository keeps a record of
+  and git does not name holds the write (amended 2026-12-24). So a path is
+  decided by the work tree
   that holds it whichever `cwd` is in, and the one `cwd` is in decides the
   paths it holds as it did; a question with no `cwd` is read the same way.
   A session at its project's root writing the project's own files starts no
@@ -2926,6 +2933,86 @@ note, never a failure, since the tool's writes still reach the audit and
 the archive. Cursor's, Gemini CLI's and Devin's entries are left as they
 are: each names the agent's own tools, and no reference of theirs says
 how an MCP tool is named there.
+
+*Amended 2026-12-24.* **git's answer is held against the files on disk.** The
+hook asks git which work tree a write is in, and read every failure as "in
+none": exit 0 and no word, as for a directory that has nothing to do with the
+harness. So a `.git` that git cannot read, a repository of another user's, a
+`GIT_DIR` that names another repository, or no git on the `PATH` let a write
+to a protected file go ahead, for every agent and in every release. Fourteen
+ways to damage a repository were measured with three agents, and all
+forty-two writes passed with no word.
+
+Where a sign of spec-harness is found, a write is decided only where git names
+the work tree the files show; any other answer holds it. Where no sign of
+spec-harness is found, a git without an answer still means silence. The signs
+are files, and a shell can move them. The audit is the check.
+
+- **Where the work tree begins, by the files**, is the nearest directory at or
+  above the hook's that has an entry `.git`, of any kind, or a
+  `.spec-harness.json`, which is read at the top of a work tree alone.
+- **Whether spec-harness is set up, by the files**: a `.spec-harness.json`, an
+  install of spec-harness or spec-brief, or a `node_modules` that holds the
+  script now running, there or in a directory above. A `.git` file is followed
+  to its main work tree, where the same is asked. The way up ends below the
+  home directory, unless that is a repository itself. The directory the hook
+  is asked from is always read. spec-guard or spec-graph alone is no sign:
+  each is used without the harness.
+
+| git's answer | what the files say | the write |
+| --- | --- | --- |
+| names the work tree the files show, with the git directory they name | the same | the brief decides |
+| names a work tree | none begins here or above, as under `GIT_DIR` and `GIT_WORK_TREE` | the brief decides |
+| names another work tree, or another repository for this one | spec-harness is set up | held |
+| the same | it is not | as before |
+| none, or a failure | spec-harness is set up | held |
+| the same | it is not | no word, as before |
+
+- **What a held write says.** `cannot check this write`, in each agent's own
+  form, with what git said and, where git refuses a repository another user
+  owns, the command git gives for one its owner trusts. It says that a person
+  has to mend the repository, and never how the hook is taken out: before a
+  write the agent reads it. As a session starts a person reads the line, and
+  there it may say so.
+- **After a write the hook says nothing** for it: nothing is left to hold.
+- **A path in another work tree of the repository.** The repository's own
+  records, `worktrees/*/gitdir` in its git directory, say which directories
+  are its work trees. One that git does not name holds the write, where the
+  walk went on to the work tree around it. A record that cannot be read may be
+  a directory's own only where the `.git` there is a file or gone: a clone
+  inside the project has a directory there, and is passed by as before.
+- **The branch.** `git symbolic-ref --quiet HEAD` says a detached head with
+  exit 1 and no word. Any other failure was read as a work tree on no branch,
+  where no brief is named and nothing is held. It is a failure now, for every
+  command.
+- **git's reason is said by every command** that ends because it is in no work
+  tree.
+
+- **A package's own `.spec-harness.json`.** Where the nearest mark is that
+  file with no `.git` beside it, and git names a work tree further up, git is
+  asked whether that tree tracks the file. One it tracks is a package's own,
+  which nothing reads there, and the question goes on to the next mark above,
+  so that git's word alone never lets a write go ahead. One it does not track
+  may be what is left of a project whose `.git` is gone, and holds the write,
+  with the file's path and what a person does about it. A `.git` that stands
+  there, of any kind, is never passed over.
+
+What it holds that passed: a project that was never made a repository, one that
+belongs to another user as in a container, a linked worktree whose main work
+tree is not there, a scratch folder below an install, a `.spec-harness.json`
+below the top that git does not track, and every other directory in which git
+gives no answer and the harness is set up. While git gives none, a write to a
+file outside the project is held as well: which files are outside is git's to
+say.
+
+**The installed tools are held at any depth, and in any case.** The line of
+four agents runs the nearest install above the session's directory
+([ADR-0012](0012-one-way-into-claude-code.md), amended 2026-12-24), so
+`node_modules/@spec-family/**` is one of the files the guard runs on
+wherever it stands. The patterns of those files are compared without regard to
+letter case: a directory that is not there yet has no spelling on the disk to
+be corrected to, and `.GIT/hooks` is `.git/hooks` where the file system
+ignores case.
 
 ## Consequences
 

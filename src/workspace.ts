@@ -4,15 +4,18 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
 import { findActive, type ActiveBrief, type ActiveSource } from './briefs.js';
 import { briefIdFromBranch, ciBranch } from './branch.js';
-import type { HarnessConfig } from './config.js';
-import { holdsGit, isTop, loadConfig, mainWorkTree, reachedBy, realSpelling, repositoryPath } from './fs.js';
-import { commonDirectory, currentBranch, workTree, workTreeRoot, type WorkTree } from './git.js';
+import { CONFIG_FILE, type HarnessConfig } from './config.js';
+import { gitDirectories, holdsGit, isDirectory, isTop, loadConfig, mainWorkTree, reachedBy, realSpelling, repositoryPath } from './fs.js';
+import { commonDirectory, currentBranch, tracks, whyNoTree, workTree, workTreeRoot, type WorkTree } from './git.js';
 import type { FindingFormat } from './formats.js';
+import { isRecorded, marksFrom, recordedTrees, sameDirectory, setUpAt, type Mark } from './marks.js';
 import { createSiblings, type Siblings } from './siblings.js';
 import type { BriefRow } from './types.js';
 
@@ -56,6 +59,12 @@ export interface CliIO {
    * test reads a path as Windows does on any platform by naming it.
    */
   readonly platform?: NodeJS.Platform | undefined;
+  /**
+   * Told the event Claude Code's hook is asked about, as soon as the question
+   * is read: what answers in its place, where it gives no answer, answers by
+   * the event (limit.ts).
+   */
+  readonly asked?: (event: string) => void;
 }
 
 export function version(): string {
@@ -256,9 +265,12 @@ export async function findTree(cwd: string): Promise<FoundTree | null> {
   // in the directory, as it does at the top of a work tree, the branch is
   // asked for beside them and not after. Anywhere else the branch waits, as
   // it did: below a top it would be asked twice, and in no work tree for
-  // nothing.
-  const [tree, early] = await Promise.all([workTree(cwd), holdsGit(cwd) ? currentBranch(cwd) : undefined]);
+  // nothing. A git that names no work tree for a damaged repository can say
+  // no branch of it either: what it said of the tree is then the answer.
+  const [asked, branch] = await Promise.allSettled([workTree(cwd), holdsGit(cwd) ? currentBranch(cwd) : undefined]);
+  const tree = answerOf(asked);
   if (tree === null) return null;
+  const early = answerOf(branch);
   const root = tree === 'unread' ? await workTreeRoot(cwd) : tree.root;
   return root === null ? null : { cwd, root, tree, early };
 }
@@ -278,8 +290,101 @@ export async function foundCommonDir(found: FoundTree): Promise<string | null> {
 export async function openWorkspace(options: Pick<Options, 'root'>, io: CliIO, installs: Installs = MAIN_INSTALL): Promise<Workspace> {
   const cwd = options.root ?? io.cwd;
   const found = await findTree(cwd);
-  if (found === null) throw new UsageError(`${cwd} is not inside a git work tree; spec-harness measures rounds by their commits`);
+  if (found === null) throw new UsageError(`${cwd} is not inside a git work tree (${await gitSaid(cwd)}); spec-harness measures rounds by their commits`);
   return openFound(found, io, installs);
+}
+
+/** What git said where it named no work tree for a directory, or that there is no directory to ask it from. */
+async function gitSaid(directory: string): Promise<string> {
+  return isDirectory(directory) ? whyNoTree(directory) : 'no directory is there';
+}
+
+/**
+ * The harness is set up here, and git does not name the work tree that the
+ * files on disk do: whose branch and brief decide a write cannot be read, so
+ * the write is held (ADR-0005).
+ */
+export class UnnamedTree extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnnamedTree';
+  }
+}
+
+/**
+ * The nearest directory where the files on disk say a work tree begins,
+ * with a package's own configuration left out: one with no `.git` beside
+ * it, in a tree that git names from further up and that tracks it, which
+ * nothing reads there. git's word takes that one mark away and no more: the
+ * next above is held against its answer in turn, so no write goes ahead by
+ * it alone. A file that no tree tracks may be what is left of a project
+ * whose `.git` is gone, and marks it still (ADR-0005, amended 2026-12-24).
+ */
+async function nearestMark(cwd: string, found: FoundTree | null): Promise<Mark | null> {
+  for (const mark of marksFrom(cwd)) {
+    if (found === null || !mark.byFileAlone || sameDirectory(found.root, mark.top) || !(await tracks(mark.top, CONFIG_FILE))) return mark;
+  }
+  return null;
+}
+
+/**
+ * Whether git names, as the top of a work tree, the directory where the
+ * files on disk say one begins, and the repository they name there. Where
+ * the disk marks none, `GIT_DIR` and `GIT_WORK_TREE` have sent git here, and
+ * nothing on disk says otherwise.
+ */
+async function namesAlike(found: FoundTree, mark: Mark | null): Promise<boolean> {
+  if (mark === null) return true;
+  const { top } = mark;
+  if (!sameDirectory(found.root, top)) return false;
+  const disk = gitDirectories(top, {});
+  const common = await foundCommonDir(found);
+  return disk !== null && disk.top === top && common !== null && sameDirectory(disk.common, common);
+}
+
+const MEND = 'a person has to mend the repository, and git status there names the trouble';
+
+/** What git said of `cwd` that the files on disk do not, and what a person does about it; `mark` is where they say the work tree begins. */
+async function unlike(cwd: string, found: FoundTree | null, mark: Mark | null): Promise<{ readonly said: string; readonly mend: string }> {
+  if (found === null) return { said: `git names no work tree for ${cwd} (${await gitSaid(cwd)})`, mend: MEND };
+  // mutation-equivalent next-line ConditionalExpression `mark !== null` -> `true`: a work tree that git finds where the disk marks none is alike, so it is not asked about here; the test is there for the type
+  if (mark !== null && !sameDirectory(found.root, mark.top)) {
+    return {
+      said: `git names ${found.root} as the work tree of ${cwd}, and the files on disk say that one begins at ${mark.top}`,
+      // git status has nothing to say of a file that stands there alone.
+      mend: mark.byFileAlone ? `a person has to look: delete ${join(mark.top, CONFIG_FILE)}, which is read at the top of a work tree alone, or bring back the .git that stood beside it` : MEND,
+    };
+  }
+  return { said: `git reads another repository for ${found.root} than the files there name, as GIT_DIR has it do`, mend: MEND };
+}
+
+/** The script that runs, which stands in the install a project was set up with. */
+const SCRIPT = fileURLToPath(import.meta.url);
+
+/**
+ * The work tree an agent's hook guards from a directory, or `null` where
+ * there is none to guard: a directory in no work tree, with nothing that
+ * says the harness is set up. One question finds it: does git name the work
+ * tree that the files on disk do? git answers wrongly, or not at all, for a
+ * repository that is damaged, moved, another user's, or read through
+ * variables; each read as "nothing to guard", and every write went ahead
+ * with no word. So where the harness is set up, any other answer throws
+ * (ADR-0005).
+ */
+export async function guardedTree(cwd: string): Promise<FoundTree | null> {
+  const found = await findTree(cwd);
+  const mark = await nearestMark(cwd, found);
+  if (found !== null && (await namesAlike(found, mark))) return found;
+  const at = setUpAt(cwd, SCRIPT, homedir());
+  if (at === null) return found;
+  const { said, mend } = await unlike(cwd, found, mark);
+  throw new UnnamedTree(`${said}, and spec-harness is set up at ${at}, so no brief can be read; ${mend}`);
+}
+
+/** The workspace of the work tree an agent's hook guards, or `null` where there is none to guard ({@link guardedTree}). */
+export async function openGuarded(options: Pick<Options, 'root'>, io: CliIO): Promise<Workspace | null> {
+  const found = await guardedTree(options.root ?? io.cwd);
+  return found === null ? null : openFound(found, io);
 }
 
 /** The installs a work tree's siblings are looked for in after its own, given its top and its common directory (siblings.ts). */
@@ -307,13 +412,14 @@ export async function openFound(found: FoundTree, io: CliIO, installs: Installs 
   // 2.43 and 2.55: started in a work tree that `core.worktree` names, away
   // from its repository, git finds no repository, so asked of that root it
   // names no branch, where from the repository it names one. So elsewhere
-  // the two are asked for from the root, as they were, at once. Only the
-  // configuration can fail, so what is thrown is what it threw.
+  // the two are asked for from the root, as they were, at once. Where more
+  // than one fails, what is thrown is what the first to fail threw.
   const here = tree !== 'unread' && isTop(cwd, root) ? tree : null;
   const [common, { config }, checkedOut] = await Promise.all([here === null ? commonDirectory(root) : here.commonDir, loadConfig(root), here === null || early === undefined ? currentBranch(root) : early]);
   // Asked from the top of its own work tree, git names the common
   // directory. From a root that holds no repository, the work tree that
-  // `core.worktree` names away from its own, it names none, and the
+  // `core.worktree` names away from its own, it names none, and no branch
+  // either, which is thrown above. Where it names the branch alone, the
   // directory a repository would have there stands in, as it always has.
   const commonDir = common ?? `${root}/.git`;
   // A branch checked out is the branch; only a head on none, as CI checks
@@ -478,14 +584,15 @@ export async function otherTree(named: Workspace, cwd: string): Promise<FoundTre
 
 /**
  * The top of the nearest work tree, of any repository, above a directory or
- * a file: the nearest directory above it that holds a `.git`, found with no
+ * a file: the nearest directory above it that holds a `.git`, or that is
+ * among the `recorded` ones, whose `.git` may be gone, found with no
  * process; `null` where none does. A path not yet written has the
  * directories it would be written in looked through, those not made yet
  * among them.
  */
-function topAbove(path: string): string | null {
+function topAbove(path: string, recorded: readonly string[]): string | null {
   for (let directory = dirname(path); ; directory = dirname(directory)) {
-    if (holdsGit(directory)) return directory;
+    if (holdsGit(directory) || recorded.includes(directory)) return directory;
     // Only the top of the filesystem is its own parent.
     if (dirname(directory) === directory) return null;
   }
@@ -502,12 +609,16 @@ function topAbove(path: string): string | null {
  * clone's inside the tree, or a `.git` that stands in no work tree's top, is
  * passed by for the next above it. `null` where the first of this repository
  * met is `named`, or none is: the path is decided by `named`, as before, a
- * path in no work tree of the repository among them.
+ * path in no work tree of the repository among them. A directory the
+ * repository's own records call a work tree of it, and git does not, is
+ * thrown: passed by, its writes were decided by the work tree around it, or
+ * by none.
  */
-async function treeHolding(named: Workspace, spelled: string): Promise<FoundTree | null> {
-  const own = realSpelling(named.root);
-  for (let top = topAbove(spelled); top !== null; top = topAbove(top)) {
-    if (top === own) return null;
+export async function treeHolding(named: Workspace, spelled: string): Promise<FoundTree | null> {
+  const recorded = recordedTrees(named.commonDir);
+  for (let top = topAbove(spelled, recorded.tops); top !== null; top = topAbove(top, recorded.tops)) {
+    // By the directory and not its name: a drive's share spells it otherwise.
+    if (sameDirectory(top, named.root)) return null;
     const tree = await otherTree(named, top);
     // git names a work tree whose top is not this directory where it reads
     // the `.git` here as no repository's, an empty directory say, and names
@@ -517,6 +628,11 @@ async function treeHolding(named: Workspace, spelled: string): Promise<FoundTree
     // the check keeps a `core.worktree` set by hand to name another
     // directory from deciding a path that directory does not hold.
     if (tree !== null && realSpelling(tree.root) === top) return tree;
+    if (isRecorded(top, named.commonDir, recorded)) {
+      throw new UnnamedTree(
+        `${top} is a work tree of this repository, and git does not name it as one (${await gitSaid(top)}), so its brief cannot be read; mend it, as git worktree repair does, or take it out of the repository's list with git worktree prune`,
+      );
+    }
   }
   return null;
 }

@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { Foreign } from './answers.js';
 import type { AssertionOutcome, AuditInput, AuditReport, BoundContent, ConfigChange, NotRunAssertion, UnreadableAssertion, UnrecordedAssertions } from './audit.js';
-import { SiblingOutputError } from './briefs.js';
-import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, type HarnessConfig } from './config.js';
+import { findActive, SiblingOutputError } from './briefs.js';
+import { CONFIG_FILE, configFromText, DEFAULT_CONFIG, measuringConfig, type HarnessConfig } from './config.js';
 import { sameId } from './branch.js';
 import {
   arrayMatcher,
@@ -63,13 +63,20 @@ import {
 import { readRules, renderContext, type CitedDocument, type ContextPacket, type Rules } from './context.js';
 import type { DocumentReader } from './document.js';
 import { isDirectory, isFile, localSpelling, reachedBy, readJsonObject, readText, repositoryPath, stateDirectory, writeAtomic } from './fs.js';
-import { blameLine, blobAt, changes, commonDirectory, holdsPath, isShallow, isUncommitted, mergeBase, remoteDefault, revision, show, storedBlob, verifyCommit, workTreeRoot } from './git.js';
+import { blobAt, changes, commonDirectory, holdsPath, isShallow, mergeBase, refsNamed, remoteDefault, revision, show, storedBlob } from './git.js';
 import { decide, decideWritten, heldForShare, type Decision, type VerifiedRuling } from './guard.js';
+import type { OpenRound } from './measure.js';
 import { diffManifest, ecosystemOf, readManifestNames, type DependencyChange, type InstallScriptChange } from './manifests.js';
 import {
   addRulingRow,
+  cell,
+  idsOf,
+  idsOn,
   isPattern,
   nextId,
+  LONGEST,
+  readId,
+  mayAllow,
   readRulings,
   signersAtBoth,
   renderMemo,
@@ -82,9 +89,9 @@ import type { BriefRow, Finding } from './types.js';
 import { compileGlob, type LiteralReading } from './vendor/spec-core/pattern/index.js';
 import { dirname, isRelativeReference, resolveInside, splitReference } from './vendor/spec-core/path/index.js';
 import { SiblingError } from './siblings.js';
-import { claudeHookLine, elsewhereHookLine, emptyValue, heldHookLine, holderHookLine, isBlank, outsideHookLine, type HookLine } from './usage.js';
+import { claudeHookLine, elsewhereHookLine, emptyValue, heldHookLine, holderHookLine, isBlank, outsideHookLine, unnamedHookLine, type HookLine } from './usage.js';
 import { checkClaudeCode, type ClaudeCodeCheck } from './versions.js';
-import { activeBrief, describeActive, namedId, openWorkspace, parseOptions, UsageError, type CliIO, type Options, type Workspace } from './workspace.js';
+import { activeBrief, describeActive, guardedTree, namedId, openWorkspace, parseOptions, UnnamedTree, UsageError, type CliIO, type Options, type Workspace } from './workspace.js';
 
 /* -------------------------------------------------------------------- base */
 
@@ -99,6 +106,9 @@ import { activeBrief, describeActive, namedId, openWorkspace, parseOptions, Usag
  */
 export type Anchor = 'flag' | 'remote' | 'merge-base';
 
+/** A base whose commit was read, and what it holds that measures the round. */
+export type ResolvedBase = Extract<Base, { readonly kind: 'resolved' }>;
+
 export type Base =
   | {
       readonly kind: 'resolved';
@@ -110,17 +120,64 @@ export type Base =
       readonly anchor: Anchor;
       /** The allowed-signers file, as the configuration the round is measured by names it. */
       readonly signers: string;
+      /** The brief's section that holds the rulings, as that configuration names it. */
+      readonly section: string;
       /** What the work tree's configuration says other than that one. */
       readonly changes: readonly ConfigChange[];
+      /** The configuration the round is measured by (config.ts, measuringConfig). */
+      readonly config: HarnessConfig;
     }
-  // A base that is not resolved has no anchor and no changes, said in the
-  // type so that they are read without a test of the kind first: such a
-  // test reads the same either way, and its mutants with it.
-  | { readonly kind: 'unresolved'; readonly reason: string; readonly anchor?: never; readonly changes?: never };
+  // A base that is not resolved has no anchor, no section and no changes,
+  // said in the type so that they are read without a test of the kind
+  // first: such a test reads the same either way, and its mutants with it.
+  // It has the configuration where the commit that holds it was read and the
+  // round's changes could not be, as in a history of its own.
+  // `twice` says that the base's name is that of more than one commit, or of
+  // a ref that leads to none, which ends an audit whatever it may leave
+  // unmeasured: it is no base that CI did not fetch, and a round can push a
+  // tag.
+  | { readonly kind: 'unresolved'; readonly reason: string; readonly twice?: true | undefined; readonly config?: HarnessConfig; readonly anchor?: never; readonly section?: never; readonly changes?: never };
+
+/** What the work tree's configuration says of the section the rulings stand in, where the base's says another. */
+export const movedSection = (base: Base): ConfigChange | undefined => base.changes?.find((change) => change.key === 'rulings.section');
+
+/** Why a base names no commit to measure from; `twice` where that is a name git reads as another ref than one it is the name of, or a ref's that leads to no commit. */
+interface Unread {
+  readonly reason: string;
+  readonly twice?: true;
+}
+
+/**
+ * Why a name does not say which commit is meant, or `null`: a ref of that
+ * very name leads to another commit than the one git read it as. git reads a
+ * tag before a branch, and a branch before a remote's (gitrevisions(7)), and
+ * whoever may push a tag chooses what it is called; on a file system that
+ * ignores case it also reads a ref whose name differs in case. A tag can lead
+ * to a file's content or a directory, and then git reads no commit (`sha`
+ * is `null`), though a branch has the name too. Where no ref has it, the
+ * base was not fetched, which is for the caller to say.
+ */
+async function readAsAnother(ref: string, sha: string | null, configured: boolean, root: string): Promise<Unread | null> {
+  const [tag, theirs] = [`refs/tags/${ref}`, `refs/remotes/origin/${ref}`];
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: no ref has a space in its name
+  const refs = await refsNamed([ref, `refs/${ref}`, tag, `refs/heads/${ref}`, `refs/remotes/${ref}`, `refs/remotes/${ref}/HEAD`, ...(configured ? [theirs] : [])], root);
+  // A name in full is read before every other.
+  const whole = refs.filter(({ full }) => full === ref || full === `refs/${ref}`);
+  // A branch here can be behind the remote's of its name, and is the one that
+  // a configuration names; a tag beside the remote's is not.
+  const tagged = refs.some(({ full }) => full === tag);
+  const named = whole.length > 0 ? whole : refs.filter(({ full }) => full !== theirs || tagged);
+  if (named.every((each) => each.sha === sha)) return null;
+  const others = named.map(({ full, sha: at }) => `${full}, ${at.slice(0, 12)}`).join(', and of ');
+  if (sha === null) return { reason: `git reads "${ref}" as no commit, and it is the name of ${others}: write in full a ref that leads to a commit`, twice: true };
+  return { reason: `git reads "${ref}" as ${sha.slice(0, 12)}, and it is the name of ${others}: write in full the ref that is meant`, twice: true };
+}
 
 /** A commit a ref names, as typed; or a branch a configuration names, as the remote's where it names no commit here. */
-async function commitOf(ref: string, configured: boolean, root: string): Promise<{ readonly ref: string; readonly sha: string } | { readonly reason: string }> {
+async function commitOf(ref: string, configured: boolean, root: string): Promise<{ readonly ref: string; readonly sha: string } | Unread> {
   const named = await revision(ref, root);
+  const another = await readAsAnother(ref, named, configured, root);
+  if (another !== null) return another;
   if (named !== null) return { ref, sha: named };
   // A configured base is a branch's name, and a CI checkout fetches the
   // branch as the remote's alone, origin/main with no main: where the name
@@ -149,18 +206,23 @@ async function configAt(sha: string, root: string): Promise<HarnessConfig | { re
   }
 }
 
+/** The keys of an object the type names whole. */
+const keysOf = <T extends object>(value: T): (keyof T)[] => Object.keys(value) as (keyof T)[];
+
 /**
  * What the round is measured from, and the configuration it is measured
  * by. The work tree's `.spec-harness.json` is the round's to edit, so it
- * does not choose the base or the allowed signers that vouch for the
- * round (ADR-0006): those are read from the configuration on the commit
- * `--base` names, on the remote's default branch, or at the merge base of
- * HEAD with the base the work tree names; and where the work tree says
- * otherwise, that is a change the audit reports.
+ * does not choose the base, the allowed signers that vouch for the round
+ * or the section its rulings stand in (ADR-0006): those are read from the
+ * configuration on the commit `--base` names, on the remote's default
+ * branch, or at the merge base of HEAD with the base the work tree names,
+ * and so is every other key a verdict of the audit reads (config.ts,
+ * measuringConfig); and where the work tree says otherwise, that is a
+ * change the audit reports.
  */
 export async function resolveBase(workspace: Workspace, flag: string | undefined): Promise<Base> {
   const { root } = workspace;
-  const unresolved = (reason: string): Base => ({ kind: 'unresolved', reason });
+  const unresolved = (reason: string, twice?: true): Base => ({ kind: 'unresolved', reason, twice });
   const named = flag ?? workspace.config.base;
   // None of the three waits on another, so git is asked for them at once,
   // and what fails is said in the order it was before: a base that names
@@ -173,7 +235,7 @@ export async function resolveBase(workspace: Workspace, flag: string | undefined
   const noHead = 'HEAD names no commit: nothing is committed on this branch yet';
   let anchor: Anchor;
   let at: string;
-  let found: { readonly ref: string; readonly sha: string } | { readonly reason: string };
+  let found: { readonly ref: string; readonly sha: string } | Unread;
   let source: BaseSource;
   let measured: HarnessConfig | { readonly reason: string };
   /** The merge base found on the way, where it is the base's. */
@@ -183,7 +245,7 @@ export async function resolveBase(workspace: Workspace, flag: string | undefined
   if (flag !== undefined || remote !== null) {
     anchor = flag === undefined ? 'remote' : 'flag';
     const anchored = flag === undefined ? await commitOf(remote!, false, root) : first!;
-    if ('reason' in anchored) return unresolved(anchored.reason);
+    if ('reason' in anchored) return unresolved(anchored.reason, anchored.twice);
     if (head === null) return unresolved(noHead);
     at = flag ?? remote!;
     measured = await configAt(anchored.sha, root);
@@ -198,7 +260,7 @@ export async function resolveBase(workspace: Workspace, flag: string | undefined
     own = workspace.config.base === null ? anchored.sha : 'sha' in first! ? first!.sha : null;
   } else {
     if (first === null) return unresolved('no base is named and the remote has no default branch; pass --base <ref> or set "base"');
-    if ('reason' in first) return unresolved(first.reason);
+    if ('reason' in first) return unresolved(first.reason, first.twice);
     if (head === null) return unresolved(noHead);
     anchor = 'merge-base';
     source = 'config';
@@ -214,9 +276,10 @@ export async function resolveBase(workspace: Workspace, flag: string | undefined
     if (stands) common = before;
     own = first.sha;
   }
-  if ('reason' in found) return unresolved(found.reason);
+  const config = measuringConfig(workspace.config, measured);
+  if ('reason' in found) return { ...unresolved(found.reason, found.twice), config };
   common ??= await mergeBase(found.sha, head, root);
-  if (common === null) return unresolved(`"${found.ref}" and HEAD share no history`);
+  if (common === null) return { ...unresolved(`"${found.ref}" and HEAD share no history`), config };
   const changes: ConfigChange[] = [];
   // The work tree's base is a change where it names another commit than the
   // base, or none: "main" beside a remote whose default branch is
@@ -227,7 +290,18 @@ export async function resolveBase(workspace: Workspace, flag: string | undefined
   }
   const signers = measured.rulings.allowedSigners;
   if (workspace.config.rulings.allowedSigners !== signers) changes.push({ key: 'rulings.allowedSigners', workTree: workspace.config.rulings.allowedSigners, measured: signers, at });
-  return { kind: 'resolved', ref: found.ref, source, sha: found.sha, mergeBase: common, head, anchor, signers, changes };
+  // The section is part of what a person signed: a row signed under another
+  // heading, as an example or a ruling taken back, was signed as no ruling.
+  const section = measured.rulings.section;
+  if (workspace.config.rulings.section !== section) changes.push({ key: 'rulings.section', workTree: workspace.config.rulings.section, measured: section, at });
+  // Every other key is compared whole, the work tree's own among them, which
+  // measuringConfig leaves as they are.
+  for (const key of keysOf(config)) {
+    if (key === 'base' || key === 'rulings') continue;
+    const [workTree, theirs] = [JSON.stringify(workspace.config[key]), JSON.stringify(config[key])];
+    if (workTree !== theirs) changes.push({ key, workTree, measured: theirs, at });
+  }
+  return { kind: 'resolved', ref: found.ref, source, sha: found.sha, mergeBase: common, head, anchor, signers, section, changes, config };
 }
 
 /* ----------------------------------------------------------------- rulings */
@@ -237,15 +311,50 @@ export interface RulingCheck {
   readonly verified: readonly VerifiedRuling[];
   readonly unverified: readonly { readonly id: string; readonly reason: string }[];
   readonly problems: readonly Finding[];
+  /** Of the unverified, those whose id names another brief, which no signature makes count, with the line of each. */
+  readonly foreign: Allowing['foreign'];
+}
+
+/** A brief whose rulings are read: its file, and its id, `null` where spec-brief can read none. */
+export type RuledBrief = Pick<BriefRow, 'file'> & { readonly id: string | null };
+
+/** The rows that allow something, apart by what their id says before git is asked of any. */
+interface Allowing {
+  /** Those whose id may be this brief's, which a signed commit can verify. */
+  readonly own: readonly RulingRow[];
+  /** Those whose id names another brief: no signature makes one count. */
+  readonly foreign: readonly { readonly id: string; readonly line: number; readonly reason: string }[];
 }
 
 /**
- * The brief's rulings, each checked against its signature: the commit that
- * last changed its row must be signed by a principal the base branch's
- * allowed-signers file lists (ADR-0006).
+ * Asked of the brief on disk alone: a row counts only where HEAD and the
+ * signed commit hold it with the id it has here.
  */
-export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, 'file'>, text: string, reader: DocumentReader, base: Base): Promise<RulingCheck> {
-  const { rulings: rows, problems } = readRulings(reader.sectionTables(text, workspace.config.rulings.section).tables);
+function allowing(rows: readonly RulingRow[], brief: RuledBrief, text: string): Allowing {
+  const allows = rows.filter((row) => row.decision === 'allow');
+  const isOwn = idsOf(brief.id);
+  const own = allows.filter((row) => isOwn(row.id));
+  if (own.length === allows.length) return { own, foreign: [] };
+  // One free id is named for all of them: a person gives it to the first,
+  // and the reason of the next names another.
+  const reason =
+    brief.id === null
+      ? 'its id names a brief, and this one has no id to compare it with; give the brief one'
+      : `its id names another brief than this one, ${brief.id}; to have it count, a person gives it an id of this brief that no other row has, such as ${nextId('R', brief.id, [...idsOn(text)].map(([id]) => id))}, and commits it signed, with a line "ruling <id>: allow" in the message`;
+  return { own, foreign: allows.filter((row) => !isOwn(row.id)).map(({ id, line }) => ({ id, line, reason })) };
+}
+
+/**
+ * The brief's rulings, and which of them count: those that a commit signed
+ * by a principal the base branch's allowed-signers file lists holds and
+ * names in its message, under an id that names no other brief (ADR-0006).
+ */
+export async function checkRulings(workspace: Workspace, brief: RuledBrief, text: string, reader: DocumentReader, base: Base): Promise<RulingCheck> {
+  // With no base there is no other name for the section than the work
+  // tree's, and no row that allows something counts.
+  const section = base.section ?? workspace.config.rulings.section;
+  const { tables } = reader.sectionTables(text, section);
+  const { rulings: rows, problems } = readRulings(tables, text);
   const findings: Finding[] = problems.map((problem) => ({
     rule: 'ruling-unreadable',
     severity: 'warning',
@@ -254,13 +363,14 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
     file: brief.file,
     line: problem.line,
   }));
-  const allows = rows.filter((row) => row.decision === 'allow');
+  const { own, foreign } = allowing(rows, brief, text);
+  const refused = foreign.map(({ id, reason }) => ({ id, reason }));
+  const none = (reason: string): RulingCheck => ({ rows, verified: [], unverified: [...refused, ...own.map(({ id }) => ({ id, reason }))], problems: findings, foreign });
   // Nothing below verifies a row that allows nothing: where none allows,
   // git is asked nothing of the base and no copy of the signers is kept.
-  if (allows.length === 0) return { rows, verified: [], unverified: [], problems: findings };
-  if (base.kind === 'unresolved') {
-    return { rows, verified: [], unverified: allows.map((row) => ({ id: row.id, reason: `no base to read the allowed signers from: ${base.reason}` })), problems: findings };
-  }
+  if (own.length === 0) return { rows, verified: [], unverified: refused, problems: findings, foreign };
+  if (base.kind === 'unresolved') return none(`no base to read the allowed signers from: ${base.reason}`);
+  if (text.length > LONGEST) return none(`${brief.file} is longer than ${LONGEST} characters, and no ruling of so long a brief is looked for; shorten it`);
   // A signer counts where it is on the base and was there as the round
   // began: one the base's tip has and the merge base had not was added
   // while the round ran, and where the round chose its base, the tip is
@@ -270,8 +380,7 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
   const [atTip, atStart] = await Promise.all([tip, base.mergeBase === base.sha ? tip : show(base.mergeBase, base.signers, workspace.root)]);
   if (atTip === null || atStart === null) {
     const missing = atTip === null ? base.ref : `the merge base with ${base.ref}, ${base.mergeBase.slice(0, 12)},`;
-    const reason = `${missing} has no ${base.signers}, so no signature can count`;
-    return { rows, verified: [], unverified: allows.map((row) => ({ id: row.id, reason })), problems: findings };
+    return none(`${missing} has no ${base.signers}, so no signature can count`);
   }
   const signers = signersAtBoth(atTip, atStart);
   // Only verify-commit below reads this copy, kept under git's directory
@@ -286,22 +395,17 @@ export async function checkRulings(workspace: Workspace, brief: Pick<BriefRow, '
   const { createHash } = await import('node:crypto');
   const file = join(directory, createHash('sha256').update(signers).digest().toString('hex'));
   await writeAtomic(file, signers);
+  const [{ versionOf }, { originsOf }] = await Promise.all([import('./held.js'), import('./origin.js')]);
+  const wanted = new Set(own.map((row) => row.id));
+  const origins = await originsOf(versionOf(text, tables, (row) => wanted.has(row.id)), base.head, { file: brief.file, section, reader, signersFile: file, base: base.sha, cwd: workspace.root });
   const verified: VerifiedRuling[] = [];
-  const unverified: { id: string; reason: string }[] = [];
-  for (const row of allows) {
-    // The row's line is a line of the text on disk, so it is blamed there: at
-    // HEAD the same number can be another line, one a signed commit wrote,
-    // and an uncommitted row would borrow that commit's signature.
-    const commit = await blameLine(null, brief.file, row.line, workspace.root);
-    if (commit === null || isUncommitted(commit)) {
-      unverified.push({ id: row.id, reason: 'its row is not committed' });
-      continue;
-    }
-    const signature = await verifyCommit(commit, file, workspace.root);
-    if (signature.good) verified.push({ id: row.id, paths: row.paths, signer: signature.principal });
-    else unverified.push({ id: row.id, reason: `commit ${commit.slice(0, 12)} last changed its row, and ${signature.detail || 'it is not signed'}` });
+  const unverified = [...refused];
+  for (const { id, paths } of own) {
+    const origin = origins.get(id)!;
+    if ('signer' in origin) verified.push({ id, paths, signer: origin.signer });
+    else unverified.push({ id, reason: origin.reason });
   }
-  return { rows, verified, unverified, problems: findings };
+  return { rows, verified, unverified, problems: findings, foreign };
 }
 
 /* ------------------------------------------------------------------- guard */
@@ -344,23 +448,35 @@ export async function checkPaths(
       return decideWritten(decide(input), { ...input, path: read.written });
     });
   const first = decideAll([]);
-  // Rulings cost the reader of a brief, and a blame and a signature check
-  // each, so they are read only when a write reaches a protected file. Read
-  // anyway, they decide the same, since a ruling allows only a protected
-  // path: what reading them changes is that the brief and the reader are
-  // read for a write no brief protects. With no brief nothing is protected,
-  // so the null check is there for the type.
+  // Rulings cost the reader of a brief, and the processes of git that find
+  // who signed them, so they are read only when a write reaches a protected
+  // file. Read anyway, they decide the same, since a ruling allows only a
+  // protected path: what reading them changes is that the brief and the
+  // reader are read for a write no brief protects. With no brief nothing is
+  // protected, so the null check is there for the type.
   if (brief === null || !first.some((decision) => decision.reason === 'protected')) return first;
   const text = await briefText(workspace, brief);
+  // No ruling of such a brief counts (`LONGEST`, rulings.ts), so none is
+  // looked for.
+  if (text.length > LONGEST) return first;
   const documents = typeof reader === 'function' ? await reader() : reader;
   // The base is where the allowed signers are read, and only a row that
   // allows something is checked against them: where none does, git is asked
   // nothing of the base, three processes of a refusal, and what was decided
-  // without a ruling stands.
+  // without a ruling stands. The base names the section as well, so before
+  // it is read a row outside the section the work tree names is one that may
+  // allow: a ruling that `rule` wrote under the base's counts here too.
   const { rulings } = readRulings(documents.sectionTables(text, workspace.config.rulings.section).tables);
-  if (!rulings.some((row) => row.decision === 'allow')) return first;
-  const base = await resolveBase(workspace, baseFlag);
-  return decideAll((await checkRulings(workspace, brief, text, documents, base)).verified);
+  const read = allowing(rulings, brief, text);
+  const asked = read.own.length > 0 || mayAllow(text, new Set(rulings.map((row) => row.line)));
+  const { verified, foreign } = asked ? await checkRulings(workspace, brief, text, documents, await resolveBase(workspace, baseFlag)) : { verified: [], foreign: read.foreign };
+  const decided = decideAll(verified);
+  const [other] = foreign;
+  if (other === undefined) return decided;
+  // A person who ruled finds the write held all the same, and reads why
+  // here first. The row is named by its line, and whether its paths take in
+  // this one is not asked.
+  return decided.map((decision) => (decision.reason === 'protected' ? { ...decision, message: `${decision.message}; the ruling on line ${other.line} of ${brief.file} allows nothing: ${other.reason}` } : decision));
 }
 
 /* ----------------------------------------------------------------- context */
@@ -761,13 +877,21 @@ export async function claudeCodeWiring(
   return under(asked ? checkClaudeCode(await (await import('./host.js')).claudeVersion(io.env)) : null);
 }
 
+/** What was thrown where git names no such work tree, as an answer; any other fault is thrown on. */
+function unnamed(error: unknown): UnnamedTree {
+  if (error instanceof UnnamedTree) return error;
+  throw error;
+}
+
 /**
  * What the hook does with the words a session started at `root` hands it:
  * its own reading of the line (usage.ts), and what follows from where its
  * root is, where the line guards. The hook opens the work tree its root is
- * in. Where the root is a directory in none, it reads a session outside a
- * work tree, checks no write and says nothing (ADR-0005): git is asked here
- * as the hook asks it, and the line is one under which the guard is off.
+ * in. Where the root is a directory in none, and nothing says the harness is
+ * set up there, it reads a session outside a work tree, checks no write and
+ * says nothing: the line is one under which the guard is off. Where the
+ * harness is set up there, it holds every write (ADR-0005). git is asked
+ * here as the hook asks it.
  * Where the root is in another work tree than the project's, the hook
  * decides by that work tree's briefs, and a file outside it is none of its
  * repository's: so a work tree that does not hold the project leaves every
@@ -787,8 +911,10 @@ async function hookLineHere(words: readonly string[], root: string, io: CliIO): 
   // With no root on its line the hook opens the project, which is the work
   // tree this runs in: git is asked only about a root the line gives.
   if (line.root !== undefined) {
-    const top = await workTreeRoot(resolve(root, line.root));
-    if (top === null) return outsideHookLine(line.root);
+    const guarded = await guardedTree(resolve(root, line.root)).catch(unnamed);
+    if (guarded instanceof UnnamedTree) return unnamedHookLine(line.root, guarded.message);
+    if (guarded === null) return outsideHookLine(line.root);
+    const top = guarded.root;
     // The project's top as the root's work tree names it: nothing where the
     // two are one work tree, which is every root in the project, and
     // `null` where the project is not in it.
@@ -932,7 +1058,9 @@ function couldNotSay(id: string | null, why: string): string {
 
 async function archiveReasons(workspace: Workspace, brief: BriefRow, base: Base): Promise<Foreign['brief archive'] | { unavailable: string }> {
   const args = ['archive', brief.id, '--dry-run', '--format', 'json', '--no-color'];
-  if (base.kind === 'resolved') args.push('--base', base.ref);
+  // By its commit, as every later question is: what the name reads as was
+  // settled when the base was resolved.
+  if (base.kind === 'resolved') args.push('--base', base.sha);
   const answer = await workspace.siblings.ask('brief archive', args);
   // The audit listed the briefs through spec-brief before it asks this, so
   // an absent one stopped it there; the check is for the type.
@@ -1009,20 +1137,51 @@ async function boundContent(rulings: RulingCheck, root: string): Promise<BoundCo
   return Promise.all(pairs.map(async (pair) => ({ ...pair, now: await blobAt('HEAD', pair.path, root) })));
 }
 
+/**
+ * The audit of a brief in a work tree as it was opened, for a caller of the
+ * library: the round is opened as the command line opens one. The brief on
+ * the base is the one the branch names there, where the branch names the
+ * brief given; and otherwise the one with that brief's id.
+ */
 export async function runAudit(workspace: Workspace, brief: BriefRow, reader: DocumentReader, baseFlag: string | undefined, requireMeasured: boolean): Promise<AuditResult> {
+  const { openRound } = await import('./measure.js');
+  const round = await openRound(workspace, baseFlag, {});
+  const briefs = await round.workspace.siblings.briefs();
+  const active = findActive(briefs, round.named);
+  const named = 'brief' in active && active.brief.file === brief.file ? round.named : { argument: brief.id };
+  return auditRound({ ...round, named }, brief, briefs, reader, requireMeasured);
+}
+
+/** What spec-brief's archive and spec-guard say of a brief the round archived itself: nothing, since neither has anything left to ask of one. */
+const CLOSED = {
+  archive: { blocking: [], warnings: [] },
+  assertions: { outcomes: [], unreadable: [], notRun: [], unrecorded: undefined },
+} satisfies { readonly archive: Foreign['brief archive']; readonly assertions: BriefAssertions };
+
+/**
+ * Measures a round, live or archived on its own branch. What the round
+ * changed is decided in either by the brief on the base: that a round's
+ * archive was asked is said nowhere the round cannot write.
+ */
+export async function auditRound(round: OpenRound, brief: BriefRow, briefs: readonly BriefRow[], reader: DocumentReader, requireMeasured: boolean): Promise<AuditResult> {
+  const { workspace, base } = round;
   const { audit, tally } = await import('./audit.js');
-  const base = await resolveBase(workspace, baseFlag);
+  const { briefConfigChange, contractOf, rulingsOf } = await import('./measure.js');
   const text = await briefText(workspace, brief);
-  const [dependencies, archive, assertions, rulings, plugin, shallow] = await Promise.all([
-    dependencyChanges(workspace, base),
-    archiveReasons(workspace, brief, base),
-    briefAssertions(workspace, brief, text, reader),
-    checkRulings(workspace, brief, text, reader, base),
-    specBriefPlugin(workspace.root),
-    isShallow(workspace.root),
-  ]);
+  const live = brief.phase === 'live';
   const unmeasured =
     base.kind === 'unresolved' ? base.reason : base.mergeBase === base.head ? `${base.ref} and HEAD are the same commit: there is nothing to measure` : null;
+  const [dependencies, archive, assertions, rulings, plugin, shallow, briefConfig, contract] = await Promise.all([
+    dependencyChanges(workspace, base),
+    live ? archiveReasons(workspace, brief, base) : CLOSED.archive,
+    live ? briefAssertions(workspace, brief, text, reader) : CLOSED.assertions,
+    rulingsOf(workspace, brief, text, reader, base),
+    specBriefPlugin(workspace.root),
+    isShallow(workspace.root),
+    base.kind === 'resolved' ? briefConfigChange(workspace.root, base) : null,
+    // mutation-equivalent next-line ConditionalExpression `base.kind === 'resolved'` -> `true`: a base that is not resolved gives `unmeasured` its reason, so the other test answers for it
+    base.kind === 'resolved' && unmeasured === null ? contractOf(workspace, base, round.named, brief, briefs) : null,
+  ]);
   // The outcomes and the assertions spec-guard could not read, did not run
   // or recorded nothing for, under one test: a run it could not make has
   // none of them. Two tests of the same thing left the second, whose list
@@ -1033,6 +1192,8 @@ export async function runAudit(workspace: Workspace, brief: BriefRow, reader: Do
     brief,
     unmeasured,
     configChanges: base.changes,
+    briefConfig,
+    contract,
     requireMeasured: requireMeasured ? { unanchored: base.anchor === 'merge-base' ? UNANCHORED : null } : undefined,
     dependencies,
     archive,
@@ -1124,7 +1285,27 @@ async function contentOf(paths: readonly string[], root: string): Promise<string
   );
 }
 
-/** Writes a person's ruling into the brief and retires the request. Never commits: the signature is the person's. */
+/** What `rule` wrote, and what a person has to know of it before signing. */
+export interface RecordedRuling {
+  readonly id: string;
+  readonly file: string;
+  readonly row: string;
+  readonly content: readonly string[] | null;
+  /** The section the row stands in, as the base names it, where the work tree's configuration names another; `null` otherwise. */
+  readonly moved: ConfigChange | null;
+  /** The other rulings of the brief that HEAD does not hold, which the commit that signs this one signs as well. */
+  readonly others: readonly string[];
+}
+
+/**
+ * Writes a person's ruling into the brief and retires the request. Never
+ * commits: the signature is the person's.
+ *
+ * The row goes under the section that counting reads, the base's, since one
+ * under the heading a round has given the section would count for nothing
+ * however it is signed. Git is asked for all of it before the row is
+ * written, so a ruling that is written is a ruling that is told.
+ */
 export async function recordRuling(
   workspace: Workspace,
   escalationId: string,
@@ -1132,21 +1313,51 @@ export async function recordRuling(
   note: string,
   reader: DocumentReader,
   bind: boolean,
-): Promise<{ id: string; file: string; row: string; content: readonly string[] | null }> {
+): Promise<RecordedRuling> {
   const request = (await listEscalations(workspace)).find((candidate) => candidate.id === escalationId.toUpperCase() || candidate.id === escalationId);
   if (request === undefined) throw new UsageError(`no escalation "${escalationId}" is waiting; spec-harness escalate --list shows those that are`);
   const path = join(workspace.root, request.briefFile);
   const text = await readText(path);
   if (text === null) throw new UsageError(`${request.briefFile} cannot be read`);
-  const where = reader.sectionTables(text, workspace.config.rulings.section);
-  const taken = readRulings(where.tables).rulings.map((row) => row.id);
-  const id = nextId('R', request.brief, taken);
+  const own = workspace.config.rulings.section;
+  const [base, before] = await Promise.all([resolveBase(workspace, undefined), show('HEAD', request.briefFile, workspace.root)]);
+  const { section = own } = base;
+  const where = reader.sectionTables(text, section);
+  const id = nextId('R', request.brief, [...readRulings(where.tables).ids, ...[...idsOn(text)].map(([found]) => found)]);
   const content = bind ? await contentOf(request.paths, workspace.root) : null;
   const row = renderRow(id, request.paths, decision, note, content);
-  await writeAtomic(path, addRulingRow(text, workspace.config.rulings.section, row, where, bind));
+  const ruled = addRulingRow(text, section, row, where, bind);
+  // A binding that is written and not read is a ruling for any content, so
+  // the row is read back before it is written.
+  if (content !== null) {
+    const read = readRulings(reader.sectionTables(ruled, section).tables).rulings.find((ruling) => ruling.id === readId(id));
+    if (JSON.stringify([read?.paths, read?.decision, read?.content]) !== JSON.stringify([request.paths.map(cell), decision, content])) {
+      throw new UsageError(`rule --bind cannot bind ruling ${id}: the last table under "${section}" in ${request.briefFile} would not hold it with its content; give that table the header | Ruling | Paths | Decision | Note | Content | and rule again`);
+    }
+  }
+  await writeAtomic(path, ruled);
   // Forced: the request is found by the id it holds, and a file of that
   // name may not be there, as where it was kept under another name or
   // another process retired it in between.
   await rm(join(await escalationDirectory(workspace), `${request.id}.json`), { force: true });
-  return { id, file: request.briefFile, row, content };
+  return { id, file: request.briefFile, row, content, moved: movedSection(base) ?? null, others: notAtHead(text, before, [own, section], reader) };
+}
+
+/**
+ * The rulings a brief holds and its version at HEAD does not: git commits a
+ * file whole, so the commit that signs the one `rule` adds signs them as
+ * well. A row HEAD holds with the same parts is no new ruling, whatever its
+ * spaces. Both sections are read, the one `rule` writes to and the one the
+ * work tree's configuration names, where a round that renames the first has
+ * its rows.
+ */
+function notAtHead(now: string, before: string | null, sections: readonly string[], reader: DocumentReader): string[] {
+  const read = (text: string | null, name: string): { readonly id: string; readonly said: string }[] =>
+    // mutation-equivalent next-line StringLiteral `''` -> `"Stryker was here!"`: a text of prose alone holds no rulings either
+    readRulings(reader.sectionTables(text ?? '', name).tables).rulings.map(({ id, paths, decision, note, content }) => ({ id, said: JSON.stringify([id, paths, decision, note, content]) }));
+  const added = sections.flatMap((name) => {
+    const held = new Set(read(before, name).map((row) => row.said));
+    return read(now, name).filter((row) => !held.has(row.said));
+  });
+  return [...new Set(added.map((row) => row.id))];
 }

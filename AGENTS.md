@@ -139,12 +139,16 @@ has the labels and the steps that move an image.
 | --- | --- |
 | `branch.ts`, `briefs.ts`, `answers.ts`, `config.ts` | Which brief, what spec-brief and spec-guard answer, read and checked, what the repository configured. |
 | `guard.ts`, `hooks.ts` | May this path be written, and the answer in each hook's language. |
+| `limit.ts` | The limit on a run of an agent's hook, and the process that decides under it. |
 | `context.ts`, `audit.ts`, `manifests.ts` | The context packet; the audit's judgement; dependency diffs. |
 | `formats.ts` | Findings for a forge: GitLab Code Quality, SARIF and GitHub annotations. |
 | `rulings.ts`, `signers.ts`, `probe.ts`, `junit.ts` | Escalations and rulings; the allowed-signers file; probes and their verdicts; JUnit reports. |
+| `held.ts`, `origin.ts` | The rulings one version of a brief holds; the signed commit that names each. |
 | `reader.ts` | Documents through spec-core's Markdown scanner. |
 | `round.ts` | The operations the CLI and the server share: facts gathered, decisions delegated. |
+| `measure.ts` | What measures a round, asked of the base and never of the round's copy: the configuration and the brief. |
 | `versions.ts` | The oldest release of each sibling this one runs, and of Claude Code; an installed version against it. |
+| `marks.ts` | Where a work tree begins and whether the harness is set up, as the files on disk say it. |
 | `git.ts`, `fs.ts`, `siblings.ts`, `host.ts`, `sandbox.ts` | The edges; `host.ts` asks Claude Code its release. |
 | `configure.ts` | What `init` writes into each tool's configuration. |
 | `usage.ts` | What a command line has to be before it runs: the options each command reads, the arguments it takes, and the refusal of what names nothing. |

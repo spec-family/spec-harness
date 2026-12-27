@@ -24,12 +24,13 @@ import type { ClaudeCodeWiring } from './configure.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { dotsOutside, gitDirectories, isDirectory, isFile, keepCall, loadConfig, localSpelling, mainWorkTree, outsideEvery, reachedBy, readJsonObject, readText, StateError, takeCall, writesOnly } from './fs.js';
+import { dotsOutside, gitDirectories, isDirectory, isFile, keepCall, loadConfig, localSpelling, mainWorkTree, outsideEvery, reachedBy, readJsonObject, readText, realSpelling, StateError, takeCall, writesOnly } from './fs.js';
 import { changedPaths, GitError, show, signingConfig, stagedChanges, withBudget } from './git.js';
 import type { DocumentReader } from './document.js';
 import type { Decision } from './guard.js';
 import { afterResponse, AGENT_QUESTIONS, AGENT_RESPONSES, callFile, callRecord, claudeResponse, gitResponse, heldResponse, HOOK_BUDGET_MS, keptCall, mendResponse, NONE, isAgent, otherAgent, otherAgentLine, parseClaudeHook, SESSION_START, sessionOf, sessionResponse, stagedArchive, TURN_END, turnResponse, warningResponse, warningsKept, warningsOf, writtenBy, type Agent, type CallRecord, type HookRequest, type HookResponse } from './hooks.js';
 import type { Base } from './round.js';
+import { markedTop } from './marks.js';
 import type { BriefRow } from './types.js';
 import { declaredVersion, SiblingError } from './siblings.js';
 import { answerBeside, emptyValue, heldHookLine, isBlank, isClaudeHook, readHookLine, refusal, twoValues, unreadHookLine, type Command, type LineFault } from './usage.js';
@@ -46,12 +47,15 @@ import {
   MAIN_INSTALL,
   mayBeElsewhere,
   openFound,
+  openGuarded,
   openWorkspace,
-  otherTree,
   parseOptions,
+  treeHolding,
+  UnnamedTree,
   UsageError,
   version,
   type CliIO,
+  type FoundTree,
   type Options,
   type UnreadableLine,
   type Workspace,
@@ -123,7 +127,8 @@ Options:
                       gitlab, sarif or github. For every command but hook and mcp.
   --strict            Warnings fail the run. For guard, audit, premises and doctor.
   --if-round          Where nothing names a brief, say there is no round and exit 0,
-                      not 2. For audit.
+                      not 2; on the branch that archived its brief, audit what the
+                      round changed. For audit.
   --allow-unmeasured  Pass where the round could not be measured, or was measured by what
                       it can change, as warnings; audit fails for them by default.
                       --require-measured, the default, is still taken. For audit.
@@ -271,12 +276,19 @@ async function readStdin(io: CliIO): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** The fields `writingTools` gives `tool` in the configuration at `top`, or `null` where it names none. */
+async function fieldsIn(top: string, tool: string): Promise<readonly string[] | null> {
+  const { writingTools } = (await loadConfig(top)).config;
+  return Object.hasOwn(writingTools, tool) ? writingTools[tool]! : null;
+}
+
 /**
  * The fields `writingTools` gives `tool` in the configuration of the work
  * tree `root` is in, or `null` where it names none: a tool some hook reads
  * a path from is never one it names (config.ts). The work tree is the one
- * the files git keeps name, with no process started, where they name it as
- * git would, and the one git names anywhere else (fs.ts, gitDirectories). A
+ * the files on disk mark, with no process started, and then the one git
+ * names, where that is another: a project whose `.git` is gone has its tools
+ * named all the same, and its writes held (marks.ts, openGuarded). A
  * configuration that does not load, and a work tree that cannot be found,
  * leave the tool one that cannot be known to write, which passes as before
  * (ADR-0005, amended 2026-12-06).
@@ -286,16 +298,20 @@ async function writingFields(tool: string, root: string, env: CliIO['env']): Pro
   // it answers the same, at a file's cost.
   if (BUILT_IN_TOOLS.includes(tool)) return null;
   try {
+    const marked = markedTop(root);
+    const here = marked === null ? null : await fieldsIn(marked, tool);
+    if (here !== null) return here;
     const found = gitDirectories(root, env);
     // Asked of git where the files name the work tree as well, git names
     // the same one: the mutant that always asks is equivalent, at a
     // process's cost.
     const tree = found !== null && found.exact ? { root: found.top } : await findTree(root);
-    // Read past, a work tree that is not found is a TypeError, which is
-    // answered below as this is: that mutant is equivalent.
-    if (tree === null) return null;
-    const { writingTools } = (await loadConfig(tree.root)).config;
-    return Object.hasOwn(writingTools, tool) ? writingTools[tool]! : null;
+    // mutation-equivalent next-line ConditionalExpression `tree === null || tree.root === marked` -> `false`: no tree is a TypeError that is answered the same below, and the marked one is only read again
+    // mutation-equivalent next-line LogicalOperator `tree === null || tree.root === marked` -> `tree === null && tree.root === marked`: no tree is a TypeError that is answered the same below, and the marked one is only read again
+    // mutation-equivalent next-line ConditionalExpression `tree === null` -> `false`: no tree is a TypeError that is answered the same below
+    // mutation-equivalent next-line ConditionalExpression `tree.root === marked` -> `false`: the marked one is only read again, to the same answer
+    if (tree === null || tree.root === marked) return null;
+    return await fieldsIn(tree.root, tool);
   } catch {
     return null;
   }
@@ -322,6 +338,7 @@ async function writeAsked(io: CliIO, lineRoot: string | undefined): Promise<Hook
     return answer(io, warningResponse(`the hook input could not be read: ${(error as Error).message}, so nothing it asks about is checked`));
   }
   const parsed = parseClaudeHook(question);
+  if (!('error' in parsed)) io.asked?.(parsed.event);
   // A question that cannot be read names no event, and is read as one
   // before or after no tool where the mutant drops the test of it: that
   // mutant is equivalent.
@@ -400,10 +417,13 @@ async function sessionProblem(options: Options, io: CliIO, root: string, cwd: st
   // ahead, and the line says so, as the report at a turn's end does.
   const outside = 'one to a file outside every work tree of the repository';
   try {
-    const named = await openWorkspace({ ...options, root }, io);
+    const named = await openGuarded({ ...options, root }, io);
+    // A session in no work tree has nothing to guard, as a write there has
+    // not.
+    if (named === null) return null;
     // A session in another work tree of the project has its writes decided
     // there, and so is the check (ADR-0005).
-    const found = cwd === null ? null : await otherTree(named, cwd);
+    const found = await sessionTree(named, cwd);
     const workspace = found === null ? named : await openFound(found, io, () => [named.root]);
     const active = await activeBrief(keptFor(workspace, session), options, io.env);
     const { brief, problem } = describeActive(active);
@@ -421,12 +441,10 @@ async function sessionProblem(options: Options, io: CliIO, root: string, cwd: st
     if (closesRound(active)) return `${heldHookLine(problem).wrong}, so every write of this session is held, but ${outside}: the round is archived and ends when this branch merges, so write on the branch of a live brief; spec-harness doctor says more`;
     return `${heldHookLine(problem).wrong}, ${held}, but ${outside}: fix the brief or the branch before writing; spec-harness doctor says more`;
   } catch (error) {
-    // A session in no work tree has nothing to guard, as a write there has
-    // not. Anything else that stops the check stops a write's as well, which
-    // is then held as one the hook cannot check: a configuration that does
-    // not load, a spec-brief that is missing, too old or cannot list the
-    // briefs, and whatever a defect throws.
-    if (error instanceof UsageError) return null;
+    // What stops the check stops a write's as well, which is then held as
+    // one the hook cannot check: a repository git does not name, a
+    // configuration that does not load, a spec-brief that is missing, too
+    // old or cannot list the briefs, and whatever a defect throws.
     // But a write to the configuration file itself, which mends it, where
     // the file is one a write may reach under its name alone (ADR-0005). The
     // configuration is read from a file here as before a write, so the test
@@ -436,8 +454,17 @@ async function sessionProblem(options: Options, io: CliIO, root: string, cwd: st
     // spec-brief that cannot answer leave a write outside every work tree
     // to go ahead; git that does not answer, and a defect, hold it too.
     const spared = [...(error instanceof ConfigError || error instanceof SiblingError ? [outside] : []), ...(mendable ? [`one to ${error.file} itself, which is not checked`] : [])];
-    return `${(error as Error).message}, ${held}${spared.length === 0 ? '' : `, but ${spared.join(' and ')}`}; spec-harness doctor says more`;
+    // A person reads this line, and it is a person's to take the hook out of a
+    // directory that is no repository. Before a write the agent reads the
+    // words, and they leave it out.
+    const out = error instanceof UnnamedTree ? ', or until a person takes the hook out of the settings' : '';
+    return `${(error as Error).message}, ${held}${out}${spared.length === 0 ? '' : `, but ${spared.join(' and ')}`}; spec-harness doctor says more`;
   }
+}
+
+/** The work tree of the project a session is in, where it is another than `named`, by a path in its directory as a write there would name one. */
+async function sessionTree(named: Workspace, cwd: string | null): Promise<FoundTree | null> {
+  return cwd === null ? null : treeHolding(named, join(realSpelling(cwd), '_'));
 }
 
 /** The most paths a report names one by one: past it, how many more there are. */
@@ -457,8 +484,9 @@ const REPORTED = 20;
  */
 async function turnReport(options: Options, io: CliIO, root: string, cwd: string | null): Promise<string | null> {
   try {
-    const named = await openWorkspace({ ...options, root }, io);
-    const found = cwd === null ? null : await otherTree(named, cwd);
+    const named = await openGuarded({ ...options, root }, io);
+    if (named === null) return null;
+    const found = await sessionTree(named, cwd);
     const workspace = found === null ? named : await openFound(found, io, () => [named.root]);
     if (!workspace.config.turnReport) return null;
     const active = await activeBrief(workspace, options, io.env);
@@ -478,7 +506,7 @@ async function turnReport(options: Options, io: CliIO, root: string, cwd: string
     const paths = said.length === 1 ? `a path that brief ${brief.id} protects or that is outside its scope` : `${said.length} paths that brief ${brief.id} protects or that are outside its scope`;
     return [`spec-harness: as this turn ended, the work tree held changes to ${paths}:`, ...lines, ...more].join('\n');
   } catch (error) {
-    if (error instanceof UsageError || error instanceof ConfigError) return null;
+    if (error instanceof ConfigError) return null;
     return `spec-harness: ${(error as Error).message}, so what the work tree holds is not reported`;
   }
 }
@@ -562,6 +590,16 @@ function asHint(sentence: string): string {
 }
 
 /**
+ * The same, in an agent's own form. A repository git does not name is a
+ * person's to mend, and `doctor` cannot open it either, so the agent is told
+ * to stop where any other fault sends it there.
+ */
+function agentCannotCheck(agent: Agent, error: unknown): HookResponse {
+  const why = `cannot check this write: ${(error as Error).message}`;
+  return error instanceof UnnamedTree ? heldResponse(agent, why, 'stop, and tell the person what git says') : heldResponse(agent, why);
+}
+
+/**
  * `hook codex` and `hook copilot`: the question read into the tool and the
  * files it writes, decided as `hook claude` decides a write before it, and
  * answered in the agent's language (ADR-0012, amended 2026-11-12). Each of
@@ -589,12 +627,10 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
   // A share on this machine is read as the drive it names, as for hook claude.
   const request = { ...asked, paths: asked.paths.map((path) => localSpelling(path, io.platform) ?? path) };
   const cwd = request.cwd ?? io.cwd;
-  let workspace: Workspace;
+  let workspace: Workspace | null;
   try {
-    workspace = await openWorkspace({ ...options, root: options.root ?? cwd }, io);
+    workspace = await openGuarded({ ...options, root: options.root ?? cwd }, io);
   } catch (error) {
-    // A directory in no work tree has nothing to guard, as for hook claude.
-    if (error instanceof UsageError) return EXIT_OK;
     // The one write a configuration that does not load lets through is to
     // the file itself, as for hook claude (ADR-0005). The configuration is
     // read from a file here, so the test of `file` is the compiler's, and
@@ -602,8 +638,10 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
     // configuration's has no file, which no path names (writesOnly), so
     // the test of the class reads the same where a mutant drops it.
     if (error instanceof ConfigError && error.file !== null && writesOnly(request.paths, error.file, cwd)) return EXIT_OK;
-    return answer(io, heldResponse(agent, `cannot check this write: ${(error as Error).message}`));
+    return answer(io, agentCannotCheck(agent, error));
   }
+  // A directory in no work tree has nothing to guard, as for hook claude.
+  if (workspace === null) return EXIT_OK;
   try {
     // The answer reads a decision by its verdict, which a mutant's text
     // put first on this list has none of: that mutant is equivalent, as for
@@ -616,8 +654,13 @@ async function answerAgent(agent: Agent, options: Options, io: CliIO): Promise<n
     }
     return answer(io, AGENT_RESPONSES[agent](decisions));
   } catch (error) {
-    return answer(io, heldResponse(agent, `cannot check this write: ${(error as Error).message}`));
+    return answer(io, agentCannotCheck(agent, error));
   }
+}
+
+/** After a write nothing is left to hold in a repository git does not name, and the run before the write said so. */
+function heldBefore(error: unknown, event: string): boolean {
+  return error instanceof UnnamedTree && event === 'PostToolUse';
 }
 
 async function answerHook(options: Options, io: CliIO): Promise<number> {
@@ -651,19 +694,20 @@ async function answerHook(options: Options, io: CliIO): Promise<number> {
         return answered.exitCode;
       }
     }
-    let workspace: Workspace;
+    let workspace: Workspace | null;
     try {
-      workspace = await openWorkspace({ ...options, root }, io);
+      workspace = await openGuarded({ ...options, root }, io);
     } catch (error) {
-      if (error instanceof UsageError) return EXIT_OK;
+      if (heldBefore(error, request.event)) return EXIT_OK;
       const mended = mending(error, request, cwd, io.env);
       if (mended !== null) return answer(io, mended);
-      // git asked where the work tree is and did not answer within its time
-      // limit: before a write that is a write the hook could not check, said
-      // as one (ADR-0002).
-      if (error instanceof GitError && request.event === 'PreToolUse') return cannotCheck(io, error);
+      // git asked where the work tree is that did not answer, or named
+      // another than the files on disk: before a write that is a write the
+      // hook could not check, said as one (ADR-0002, ADR-0005).
+      if ((error instanceof GitError || error instanceof UnnamedTree) && request.event === 'PreToolUse') return cannotCheck(io, error);
       throw error;
     }
+    if (workspace === null) return EXIT_OK;
     try {
       // The answer reads a decision by its verdict, which a mutant's text
       // put first on this list has none of: that mutant is equivalent.
@@ -695,6 +739,7 @@ async function answerHook(options: Options, io: CliIO): Promise<number> {
       }
       return response.exitCode;
     } catch (error) {
+      if (heldBefore(error, request.event)) return EXIT_OK;
       if (request.event !== 'PreToolUse') throw error;
       // The configuration of another work tree the write is decided in,
       // which does not load, lets a write to itself through as the
@@ -819,7 +864,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // What doctor alone runs of them, loaded before anything is asked: the
   // five things below are asked at once, and none waits on a module.
   const [configure, round, setup, signing] = await Promise.all([import('./configure.js'), import('./round.js'), import('./setup.js'), import('./signers.js')]);
-  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeServerEntry, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, describeUnguarded, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, describeAgentUnguarded, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
+  const { describeBase, describeProtection, protectionNote, describeClaudeCode, describeClaudeRelease, describeGitHook, describeHooksOff, describeInstalls, describePlugin, describePluginAhead, describePluginScripts, describePresence, describeServerEntry, describeSignerKeys, describeSignerProblem, describeSigners, describeSigningEveryCommit, describeUnguarded, signingKeyOf, earlierTool, AGENT_HOOKS, agentGuarded, CODEX_HOOKS, describeAgentUnguarded, describeLineThroughGit, guardSwitchedOff, guardWired, NO_SESSION_START, NO_TURN_END, wiringState } = configure;
   const { closedRound, describeClosedRound, diagnoseBrief, specBriefPlugin } = round;
   const { gitHook } = setup;
   const { notFido2, readAllowedSigners } = signing;
@@ -929,16 +974,20 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   // Cursor's, Gemini CLI's and Devin's directories, where the repository
   // keeps one: whether its hooks file runs the guard, said as a note where
   // it does not, failing nothing, as of the Claude line (ADR-0012, amended
-  // 2026-12-05).
+  // 2026-12-05), and where its line asks git for the project, which init
+  // wrote before 0.30.1. Codex's file is a row for such a line alone: whether
+  // it runs the guard at all is init's to say (ADR-0012, amended 2026-12-24).
+  const hooksFile = (file: string): Promise<unknown> => readJsonObject(join(workspace.root, ...file.split('/')));
   const agents = await Promise.all(
-    AGENT_HOOKS.filter((agent) => isDirectory(join(workspace.root, agent.directory))).map(async (agent) => ({
-      agent: agent.agent,
-      file: agent.file,
-      guarded: agentGuarded(await readJsonObject(join(workspace.root, ...agent.file.split('/'))), agent),
-      hooks: agent,
-    })),
+    AGENT_HOOKS.filter((agent) => isDirectory(join(workspace.root, agent.directory))).map(async (agent) => {
+      const current = await hooksFile(agent.file);
+      const guarded = agentGuarded(current, agent);
+      return { agent: agent.agent, file: agent.file, guarded, note: guarded ? describeLineThroughGit(current, agent) : describeAgentUnguarded(agent) };
+    }),
   );
-  const agentNotes = agents.filter((row) => !row.guarded).map((row) => describeAgentUnguarded(row.hooks));
+  const codexNote = describeLineThroughGit(await hooksFile(CODEX_HOOKS.file), CODEX_HOOKS);
+  const agentRows = [...(codexNote === null ? [] : [{ agent: CODEX_HOOKS.agent, file: CODEX_HOOKS.file, guarded: true, note: codexNote }]), ...agents];
+  const agentNotes = agentRows.map((row) => row.note).filter((note): note is string => note !== null);
   // How the hook runs the harness is a note: one that goes through npx guards
   // as well as one that does not, and fails nothing, --strict or not.
   const { hook, note: hookNote } = answerOf(hookAsked);
@@ -978,7 +1027,7 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
         },
         gitHook: { state: hook.state, file: 'file' in hook ? hook.file : null, detail: describeGitHook(hook), note: hookNote },
         writingTools: writers,
-        agents: agents.map(({ agent, file, guarded, hooks }) => ({ agent, file, guarded, note: guarded ? null : describeAgentUnguarded(hooks) })),
+        agents: agentRows,
         siblings: rows,
       }),
     );
@@ -1038,8 +1087,9 @@ async function doctorCommand(options: Options, io: CliIO): Promise<number> {
   const blank = [options.brief, options.base].some((value) => value !== undefined && isBlank(value));
   const usable = rows.some((row) => row.state === 'found');
   const off = wiring.lines.some((line) => line.state === 'off' || line.state === 'held');
-  // A PreToolUse entry whose timeout is below the hook's budget lets a write
-  // the guard would have refused go ahead (ADR-0005, amended 2026-12-05).
+  // A PreToolUse entry whose timeout is below what a run of the hook can take
+  // lets a write the guard would have refused go ahead (ADR-0005, amended
+  // 2026-12-05).
   const cut = wiring.lines.some((line) => line.cutShort);
   const missing = wiring.presence?.state === 'absent' && wiring.hooks.length === 0;
   const notInstalled = unstartable !== null;
@@ -1171,6 +1221,7 @@ export async function run(argv: readonly string[], io: CliIO): Promise<number> {
     // which holds something else, is said in a line of its own (fs.ts).
     if (
       error instanceof UsageError ||
+      error instanceof UnnamedTree ||
       error instanceof ConfigError ||
       error instanceof SiblingError ||
       error instanceof SiblingOutputError ||

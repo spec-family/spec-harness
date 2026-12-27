@@ -1506,6 +1506,13 @@ describe('a command', () => {
     }
   });
 
+  it('is handed nothing that names the work tree a git hook runs in', async () => {
+    const root = temp();
+    writeFileSync(join(root, 'said.mjs'), "console.log(['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_AUTHOR_NAME'].filter((name) => name in process.env).join());\n");
+    const run = await withEnvironment({ GIT_DIR: join(root, '.git'), GIT_INDEX_FILE: join(root, 'index'), GIT_AUTHOR_NAME: 'n' }, () => runCommand('node said.mjs', root, 60));
+    expect(run).toMatchObject({ exitCode: 0, output: expect.stringMatching(/^GIT_AUTHOR_NAME\r?\n$/) });
+  });
+
   it("is handed npm's `yes` setting as false, so that npx fetches nothing for it, unless the person's environment sets it in either case", async () => {
     // Each spelling of the setting the command was handed, with its value.
     const path = join(temp(), 'said.cjs');

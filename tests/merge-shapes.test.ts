@@ -46,6 +46,9 @@ interface Run {
 
 const BLOCKED = { at: (path: Path) => path.at(-1) === 'onFailure' && path[0] === 'hooks', reason: '--block-on-failure asks for "block" on every guard hook' };
 
+/** The line of 0.24.0 to 0.30.0 for an agent that names no project's directory. */
+const lineThroughGit = (agent: string): string => `node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook ${agent}`;
+
 /** A guard hook as 0.26.0 wrote it, before GitHub Copilot's pass-over. */
 const BARE_GUARD: Json = Object.fromEntries(Object.entries(GUARD_HOOK).filter(([key]) => key !== 'bash' && key !== 'powershell'));
 
@@ -104,17 +107,33 @@ const SCENARIOS: Readonly<Record<string, readonly Run[]>> = {
       reaches: [],
       run: (current) => mergeCodexHooks(current, ['Edit']),
     },
+    {
+      label: 'the lines an earlier init wrote',
+      file: CODEX,
+      seed: { hooks: { PreToolUse: [{ matcher: 'apply_patch', hooks: [{ type: 'command', command: lineThroughGit('codex'), commandWindows: 'node node_modules/@spec-family/spec-harness/bin/spec-harness.js hook codex', timeout: 90 }] }], Stop: [] } },
+      reaches: [
+        ['hooks', 'PreToolUse', 0, 'command'],
+        ['hooks', 'PreToolUse', 0, 'commandWindows'],
+        ['hooks', 'PreToolUse', 0, 'hooks', 0, 'hooks'],
+      ],
+      run: (current) => mergeCodexHooks(current),
+    },
   ],
-  mergeAgentHooks: AGENT_HOOKS.map((hooks) => {
-    const listed = { [hooks.event]: [{ command: 'echo', matcher: 'x' }], other: [1] };
-    return {
-      label: hooks.name,
-      file: AGENT_FILES[hooks.agent],
-      seed: hooks.under === null ? { ...listed, extra: { a: 1 } } : { version: 1, [hooks.under]: listed },
-      reaches: [hooks.under === null ? [hooks.event, 0, 'hooks'] : [hooks.under, hooks.event, 0, 'hooks']],
-      run: (current: Json) => mergeAgentHooks(current, hooks),
-    };
-  }),
+  mergeAgentHooks: AGENT_HOOKS.flatMap((hooks) =>
+    [
+      { label: hooks.name, command: 'echo', reads: ['hooks'] },
+      { label: `${hooks.name}, the line an earlier init wrote`, command: lineThroughGit(hooks.agent), reads: ['hooks', 'commandWindows'] },
+    ].map(({ label, command, reads }) => {
+      const listed = { [hooks.event]: [{ command, matcher: 'x' }], other: [1] };
+      return {
+        label,
+        file: AGENT_FILES[hooks.agent],
+        seed: hooks.under === null ? { ...listed, extra: { a: 1 } } : { version: 1, [hooks.under]: listed },
+        reaches: reads.map((key) => [...(hooks.under === null ? [] : [hooks.under]), hooks.event, 0, key]),
+        run: (current: Json) => mergeAgentHooks(current, hooks),
+      };
+    }),
+  ),
   mergeSpecBrief: [
     {
       label: 'a plugin of their own, and a null base',

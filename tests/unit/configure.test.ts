@@ -68,6 +68,8 @@ import {
   TURN_HOOK,
   mergeMcp,
   mergeCodexHooks,
+  CODEX_HOOKS,
+  describeLineThroughGit,
   CODEX_GROUP,
   codexGroup,
   describeUnguarded,
@@ -386,6 +388,25 @@ describe('Claude Code settings', () => {
   });
 });
 
+/** What an init before 0.30.1 wrote for an agent whose line names no project's directory. */
+const lineThroughGit = (agent: string): string => `node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook ${agent}`;
+
+/** The text such an agent's line hands node now, around the refusal in the agent's own form. */
+const walk = (refusal: string): string =>
+  'const f=require(`fs`),p=require(`path`),n=`node_modules/@spec-family/spec-harness/bin/spec-harness.js`;let w=`spec-harness ended without an answer`,s;' +
+  `process.on(\`exit\`,(c)=>{if(c){f.writeSync(1,JSON.stringify(${refusal}));process.exitCode=0}});` +
+  'for(let d=process.cwd(),u;!f.existsSync(s=p.join(d,n));d=u)if((u=p.dirname(d))===d){w=`spec-harness is not installed in this directory or above it`;process.exit(2)}' +
+  'process.execArgv.splice(0);process.argv.splice(1,0,s);import(require(`url`).pathToFileURL(s))';
+
+const WHY = '`spec-harness: cannot check this write: ${w}. Next: a person has to install the packages of the project.`';
+
+const WALKS = {
+  codex: walk(`{hookSpecificOutput:{hookEventName:\`PreToolUse\`,permissionDecision:\`deny\`,permissionDecisionReason:${WHY}}}`),
+  cursor: walk(`{permission:\`deny\`,user_message:${WHY},agent_message:${WHY}}`),
+  gemini: walk(`{decision:\`deny\`,reason:${WHY}}`),
+  devin: walk(`{decision:\`block\`,reason:${WHY}}`),
+};
+
 describe('the MCP server registration', () => {
   it('runs the project\'s install with node, reading the project it names', () => {
     expect(PROJECT_DIR_OR_HERE).toBe('${CLAUDE_PROJECT_DIR:-.}');
@@ -399,8 +420,8 @@ describe('the MCP server registration', () => {
       hooks: [
         {
           type: 'command',
-          command: 'node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook codex',
-          commandWindows: 'node node_modules/@spec-family/spec-harness/bin/spec-harness.js hook codex',
+          command: `node -e '${WALKS.codex}' hook codex`,
+          commandWindows: `node -e "${WALKS.codex}" hook codex`,
           timeout: 60,
         },
       ],
@@ -423,6 +444,34 @@ describe('the MCP server registration', () => {
     expect(refusal(() => mergeCodexHooks({ hooks: { PreToolUse: null } }))).toEqual({ path: ['hooks', 'PreToolUse'], message: '"hooks"."PreToolUse" is not a list, the shape Codex reads' });
     // Where a group of the guard's stands already, nothing is written, so nothing is refused.
     expect(mergeCodexHooks({ hooks: { PreToolUse: [CODEX_GROUP], PostToolUse: 'x' } })).toBeNull();
+  });
+
+  it("replaces the lines an earlier init wrote into Codex's group, each by itself, and keeps what else stands there (ADR-0012, amended 2026-12-24)", () => {
+    const { command, commandWindows } = (CODEX_GROUP['hooks'] as readonly { command: string; commandWindows: string }[])[0]!;
+    const before = { type: 'command', command: lineThroughGit('codex'), commandWindows: 'node node_modules/@spec-family/spec-harness/bin/spec-harness.js hook codex', timeout: 90 };
+    const other = { matcher: 'Bash', hooks: [{ type: 'command', command: 'audit.sh' }] };
+    const file = (...groups: readonly unknown[]) => ({ hooks: { PreToolUse: groups, Stop: [] }, extra: 1 });
+    expect(mergeCodexHooks(file('x', other, { matcher: 'apply_patch', hooks: [{ command: 'lint' }, 3, before] }))).toEqual(
+      file('x', other, { matcher: 'apply_patch', hooks: [{ command: 'lint' }, 3, { ...before, command, commandWindows }] }),
+    );
+    // A line changed by hand is the person's; the one beside it that init wrote is not.
+    const byHand = `cd . && ${before.command}`;
+    expect(mergeCodexHooks(file({ hooks: [{ ...before, command: byHand }] }))).toEqual(file({ hooks: [{ ...before, command: byHand, commandWindows }] }));
+    expect(mergeCodexHooks(file({ hooks: [{ command: byHand }] }))).toBeNull();
+    // Another agent's line of an earlier init is not Codex's to mend.
+    const cursor = { hooks: [{ command: lineThroughGit('cursor') }] };
+    expect(mergeCodexHooks(file(cursor, { hooks: [before] }))).toEqual(file(cursor, { hooks: [{ ...before, command, commandWindows }] }));
+  });
+
+  it("says where the guard's line in Codex's file asks git for the project, init's own or one changed by hand", () => {
+    const said =
+      'the line of .codex/hooks.json asks git where the project is, and where git names no work tree it runs no guard, which Codex reads as leave to write: spec-harness init --write replaces the line init wrote; where it was changed by hand, take its entry out first';
+    const file = (command: string) => ({ hooks: { PreToolUse: [{ hooks: [{ command: 'audit.sh' }] }, { hooks: [{ command }] }] } });
+    expect(describeLineThroughGit(file(lineThroughGit('codex')), CODEX_HOOKS)).toBe(said);
+    expect(describeLineThroughGit(file(`cd . && ${lineThroughGit('codex')}`), CODEX_HOOKS)).toBe(said);
+    for (const none of [mergeCodexHooks({}), file('node node_modules/.bin/spec-harness hook codex'), file('git rev-parse && lint'), file(lineThroughGit('cursor')), {}, null]) {
+      expect(describeLineThroughGit(none, CODEX_HOOKS), JSON.stringify(none)).toBeNull();
+    }
   });
 
   it("writes Copilot's hooks into a file of the guard's own, run from the top of the repository with a minute", () => {
@@ -1952,32 +2001,36 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
     expect(reported(settings({ type: 'command', command: 'node', args: ['node_modules/@spec-family/spec-harness/bin/spec-harness.js', 'hook', 'claude'], timeout: 90 }))).toEqual([released]);
   });
 
-  it('notes an entry that gives the hook less time than a run of it is given, at which Claude Code cancels it, and none that gives as much or more', () => {
+  it('notes an entry that gives the hook less time than a run of it can take, at which Claude Code cancels it, and none that gives as much or more', () => {
     const short = (timeout: unknown) => reported(settings({ ...HOOK, timeout }))[0]!.timeout;
     expect(short(10)).toBe(
-      '"hook claude" in .claude/settings.json gives the hook 10 seconds under PreToolUse and 10 seconds under PostToolUse, less than the 45 a run of it is given, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout',
+      '"hook claude" in .claude/settings.json gives the hook 10 seconds under PreToolUse and 10 seconds under PostToolUse, less than the 50 a run of it can take, so Claude Code cancels a run that takes longer before it answers, and a write it would have held goes ahead: give the entry 60, as init writes it, or no timeout',
     );
-    expect(short(44.5)).toContain('gives the hook 44.5 seconds under PreToolUse and 44.5 seconds under PostToolUse, less than the 45');
+    // The budget of what a run starts ends before the run does, and so does the limit before its answer is out.
+    for (const timeout of [45, 49, 49.9]) expect(short(timeout)).toContain(`gives the hook ${timeout} seconds under PreToolUse and ${timeout} seconds under PostToolUse, less than the 50`);
     // One second is said as a sentence says it.
-    expect(short(1)).toContain('gives the hook 1 second under PreToolUse and 1 second under PostToolUse, less than the 45');
+    expect(short(1)).toContain('gives the hook 1 second under PreToolUse and 1 second under PostToolUse, less than the 50');
     expect(short(0)).toContain('gives the hook 0 seconds under PreToolUse');
-    // As much as a run is given, more, none at all, or one that is no number: nothing to say.
-    for (const timeout of [45, 60, 600, undefined, '10', null]) expect(short(timeout), String(timeout)).toBeNull();
+    // As much as a run can take, more, none at all, or one that is no number: nothing to say.
+    for (const timeout of [50, 60, 600, undefined, '10', null]) expect(short(timeout), String(timeout)).toBeNull();
     // Each entry of the line is read: one under PreToolUse alone is named alone.
     const apart = { hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [{ ...HOOK, timeout: 5 }] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [HOOK] }] } };
-    expect(reported(apart)[0]!.timeout).toContain('gives the hook 5 seconds under PreToolUse, less than the 45');
+    expect(reported(apart)[0]!.timeout).toContain('gives the hook 5 seconds under PreToolUse, less than the 50');
   });
 
   it('cuts short a write the guard would refuse only by an entry under PreToolUse, which doctor fails for', () => {
     const line = (before: unknown, after: unknown) =>
       reported({ hooks: { PreToolUse: [{ matcher: GUARD.matcher, hooks: [{ ...HOOK, timeout: before }] }], PostToolUse: [{ matcher: GUARD.matcher, hooks: [{ ...HOOK, timeout: after }] }] } })[0]!;
     expect(line(5, 60)).toMatchObject({ cutShort: true });
-    expect(line(44.5, 60)).toMatchObject({ cutShort: true });
+    expect(line(45, 60)).toMatchObject({ cutShort: true });
+    expect(line(49.9, 60)).toMatchObject({ cutShort: true });
     // An entry under PreToolUse cut short is one, whatever the line's others are.
     expect(line(5, 5)).toMatchObject({ cutShort: true });
     // A run cut short after a write loses a message, not a refusal.
     expect(line(60, 5)).toMatchObject({ cutShort: false, timeout: expect.stringContaining('5 seconds under PostToolUse') });
-    for (const timeout of [45, 60, undefined, '10', null]) expect(line(timeout, 60), String(timeout)).toMatchObject({ cutShort: false, timeout: null });
+    expect(line(50, 49.9)).toMatchObject({ cutShort: false, timeout: expect.stringContaining('gives the hook 49.9 seconds under PostToolUse, less than the 50') });
+    expect(line(60, 50)).toMatchObject({ cutShort: false, timeout: null });
+    for (const timeout of [50, 60, undefined, '10', null]) expect(line(timeout, 60), String(timeout)).toMatchObject({ cutShort: false, timeout: null });
   });
 
   it('says a line with more on it as it is, and that it guards, with the root where the line gives one', () => {
@@ -2791,7 +2844,7 @@ describe("the lines of Claude Code's hook in its settings, and what doctor says 
 
 describe("Cursor's, Gemini CLI's and Devin's hooks files (ADR-0012, amended 2026-12-05)", () => {
   const [cursor, gemini, devin] = AGENT_HOOKS;
-  const line = (agent: string) => `node "$(git rev-parse --show-toplevel)/node_modules/@spec-family/spec-harness/bin/spec-harness.js" hook ${agent}`;
+  const line = (agent: 'cursor' | 'gemini' | 'devin') => `node -e '${WALKS[agent]}' hook ${agent}`;
 
   it('writes each agent its own line, under its own event, with its timeout in its own unit', () => {
     expect(AGENT_HOOKS.map((agent) => [agent.agent, agent.name, agent.directory, agent.file, agent.under, agent.event])).toEqual([
@@ -2836,6 +2889,24 @@ describe("Cursor's, Gemini CLI's and Devin's hooks files (ADR-0012, amended 2026
     const given = { hooks: { BeforeTool: [] } };
     mergeAgentHooks(given, gemini!);
     expect(given).toEqual({ hooks: { BeforeTool: [] } });
+  });
+
+  it("replaces the line an earlier init wrote, and keeps what else stands there (ADR-0012, amended 2026-12-24)", () => {
+    const old = [{ command: lineThroughGit('cursor'), matcher: 'Write|Shell', timeout: 90 }, { command: 'npm run lint' }];
+    expect(mergeAgentHooks({ version: 1, hooks: { preToolUse: old, stop: [] } }, cursor!)).toEqual({
+      version: 1,
+      hooks: { preToolUse: [{ command: line('cursor'), matcher: 'Write|Shell', timeout: 90 }, { command: 'npm run lint' }], stop: [] },
+    });
+    const group = (command: string) => ({ matcher: 'write_file', hooks: [{ command: 'npm run lint' }, { type: 'command', name: 'mine', command, timeout: 5000 }] });
+    expect(mergeAgentHooks({ theme: 'dark', hooks: { BeforeTool: [group(lineThroughGit('gemini'))] } }, gemini!)).toEqual({ theme: 'dark', hooks: { BeforeTool: [group(line('gemini'))] } });
+    expect(mergeAgentHooks({ PreToolUse: [group(lineThroughGit('devin'))] }, devin!)).toEqual({ PreToolUse: [group(line('devin'))] });
+    const byHand = group(`${lineThroughGit('gemini')} --brief 001`);
+    expect(mergeAgentHooks({ hooks: { BeforeTool: [byHand] } }, gemini!)).toBeNull();
+    expect(describeLineThroughGit({ hooks: { BeforeTool: [byHand] } }, gemini!)).toBe(
+      'the line of .gemini/settings.json asks git where the project is, and where git names no work tree it runs no guard, which Gemini CLI reads as leave to write: spec-harness init --write replaces the line init wrote; where it was changed by hand, take its entry out first',
+    );
+    expect(describeLineThroughGit({ PreToolUse: [group(lineThroughGit('devin'))] }, devin!)).toContain('.devin/hooks.v1.json');
+    for (const agent of AGENT_HOOKS) expect(describeLineThroughGit(mergeAgentHooks({}, agent), agent), agent.agent).toBeNull();
   });
 
   it("says where an agent's file runs no hook of the guard's under its event", () => {

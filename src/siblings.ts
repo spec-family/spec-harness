@@ -15,12 +15,13 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { readForeign, SiblingOutputError, type Foreign, type ForeignAnswer, type ForeignKind } from './answers.js';
-import type { HarnessConfig, SiblingName } from './config.js';
+import { SPEC_BRIEF_CONFIGS, type HarnessConfig, type SiblingName } from './config.js';
 import { hasher, isFile, keepAnswer, keptAnswer, readsAsListed, type Hash } from './fs.js';
-import { ANSWER_MS, stoppedAtLimit, timeFor, WORK_MS } from './git.js';
+import { ANSWER_MS, sandboxEnvironment, stoppedAtLimit, timeFor, WORK_MS } from './git.js';
+import { upFrom } from './marks.js';
 import type { BriefRow } from './types.js';
 import { checkVersion } from './versions.js';
 
@@ -103,7 +104,7 @@ export function declaredVersion(file: string): unknown {
  * a `SiblingError` that names it: what it was asked waits on it, the hook
  * before a write among them, which then holds the write (ADR-0002).
  */
-export function runSibling(name: string, command: readonly string[], args: readonly string[], root: string, limit = WORK_MS): Promise<SiblingRun> {
+export function runSibling(name: string, command: readonly string[], args: readonly string[], root: string, limit = WORK_MS, own = process.env): Promise<SiblingRun> {
   const [first, ...rest] = command;
   const program = first === 'node' ? process.execPath : (first as string);
   const { ms, said } = timeFor(limit);
@@ -127,7 +128,7 @@ export function runSibling(name: string, command: readonly string[], args: reado
           windowsHide: true,
           timeout: ms,
           shell: false,
-          env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+          env: { ...own, NO_COLOR: '1', FORCE_COLOR: '0' },
         },
         (error, stdout, stderr) => {
           if (stoppedAtLimit(error)) {
@@ -164,13 +165,13 @@ export function runSibling(name: string, command: readonly string[], args: reado
  * `null` where none is. A command `tools` names is started every time:
  * which version it runs cannot be told without starting it.
  */
-async function keeperOf(kept: Kept, root: string, sibling: Extract<Sibling, { kind: 'found' }>): Promise<{ readonly commonDir: string; readonly key: string; readonly name: string; readonly version: string; readonly hash: Hash } | null> {
+async function keeperOf(kept: Kept, root: string, sibling: Extract<Sibling, { kind: 'found' }>, args: readonly string[]): Promise<{ readonly commonDir: string; readonly key: string; readonly name: string; readonly version: string; readonly hash: Hash } | null> {
   // A command with no version is kept nothing by the test of the version an
   // answer names, too: the mutant without this one reads, for every write, a
   // kept answer there is none of, and is equivalent.
   if (sibling.version === null) return null;
   const hash = await hasher();
-  const key = answerKey(root, kept.session, sibling.command, sibling.version);
+  const key = answerKey(root, kept.session, sibling.command, sibling.version, args);
   return { commonDir: kept.commonDir, key, name: `${hash(key)}.json`, version: sibling.version, hash };
 }
 
@@ -214,11 +215,19 @@ export interface Siblings {
    */
   briefs(limit?: number): Promise<readonly BriefRow[]>;
   /**
+   * Every brief of the temporary worktree at `directory`, asked of this work
+   * tree's spec-brief, started where it is started for its own briefs: a
+   * command `tools` names may be a path from there.
+   */
+  briefsIn(directory: string): Promise<readonly BriefRow[]>;
+  /**
    * The same siblings, with spec-brief's list of the briefs kept for a
    * session under the common directory and given again to that session's
    * runs where every input it lists reads as listed (ADR-0002).
    */
   keeping(commonDir: string, session: string): Siblings;
+  /** The same work tree's siblings, by the commands another configuration names. */
+  configured(config: HarnessConfig): Siblings;
   /**
    * What the sibling that prints a kind of document printed for a command
    * line, through the gate (answers.ts): its exit code, what it said on
@@ -239,8 +248,29 @@ export const SIBLING_OF = {
   'brief list': 'spec-brief',
 } satisfies { readonly [K in ForeignKind]: SiblingName };
 
-/** The command line spec-brief is asked for the briefs with. */
+/** The command line spec-brief is asked for the briefs with, before what {@link ownConfiguration} adds. */
 const LIST: readonly string[] = ['list', '--archived', '--format', 'json', '--no-color'];
+
+/** The file of spec-brief's configuration that a directory holds, as spec-brief looks for it. */
+const configurationIn = (directory: string): string | undefined => SPEC_BRIEF_CONFIGS.map((name) => join(directory, name)).find((file) => existsSync(file));
+
+/**
+ * What keeps spec-brief to the configuration at the top of the work tree.
+ * With none there, it reads the nearest one above, which no commit of the
+ * repository holds: a checkout elsewhere, as CI's is, finds other briefs, and
+ * no comparison with the base sees why (ADR-0006, amended 2026-12-24).
+ */
+const ownConfiguration = (root: string): readonly string[] => (configurationIn(root) === undefined ? ['--no-config'] : []);
+
+/** The configuration above a work tree that has none, which releases up to 0.30.0 had spec-brief read, said where the briefs cannot be listed without it. */
+function configurationAbove(root: string): string {
+  if (configurationIn(root) !== undefined) return '';
+  for (const directory of upFrom(dirname(root))) {
+    const file = configurationIn(directory);
+    if (file !== undefined) return `; ${file} is above the work tree and is not read: move it to the top of the work tree`;
+  }
+  return '';
+}
 
 /**
  * The variables beyond git's own that an answer of spec-brief's can turn on
@@ -256,13 +286,13 @@ const ANSWER_VARIABLES: readonly string[] = ['PATH', 'HOME', 'USERPROFILE', 'HOM
  * on, the command line, and the variables above, as spec-brief is started
  * with them (runSibling). An answer is given again only for the same.
  */
-export function answerKey(root: string, session: string, command: readonly string[], version: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+export function answerKey(root: string, session: string, command: readonly string[], version: string, args: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): string {
   const variables = Object.keys(env)
     .filter((name) => /^GIT_/i.test(name) || ANSWER_VARIABLES.includes(name.toUpperCase()))
     // One case for each name, whichever: the mutant that folds to the other is equivalent.
     .map((name) => [name.toUpperCase(), env[name]])
     .sort();
-  return JSON.stringify({ root, session, command, version, node: process.version, args: LIST, variables });
+  return JSON.stringify({ root, session, command, version, node: process.version, args, variables });
 }
 
 /** The siblings of the work tree at `root`, looked for in its install and then in each of `installs` (locate). */
@@ -276,32 +306,37 @@ interface Kept {
   readonly session: string;
 }
 
+/** What a run of spec-brief's list printed; `besides` goes after its reason where it could not list them. */
+function listed(run: SiblingRun, besides: string): Foreign['brief list'] {
+  if (run.code === 2) throw new SiblingError(`spec-brief could not list the briefs: ${run.stderr.trim().split('\n')[0] || 'exit 2'}${besides}`);
+  try {
+    return readForeign('brief list', run).read();
+  } catch (error) {
+    // mutation-equivalent next-line ConditionalExpression `error instanceof SiblingOutputError` -> `true`: the gate throws nothing but its own, and the check keeps any other error the stack trace it needs
+    if (error instanceof SiblingOutputError) throw new SiblingError(error.message);
+    throw error;
+  }
+}
+
 function siblingsOf(root: string, config: HarnessConfig, installs: readonly string[], kept: Kept | null): Siblings {
+  const specBrief = (): Extract<Sibling, { readonly kind: 'found' }> => {
+    const sibling = locate('spec-brief', root, config, installs);
+    if (sibling.kind !== 'found') throw new SiblingError(sibling.reason);
+    return sibling;
+  };
   return {
     root,
     locate: (name) => locate(name, root, config, installs),
     async briefs(limit = ANSWER_MS) {
-      const sibling = locate('spec-brief', root, config, installs);
-      if (sibling.kind !== 'found') throw new SiblingError(sibling.reason);
-      const keeper = kept === null ? null : await keeperOf(kept, root, sibling);
+      const sibling = specBrief();
+      const args = [...LIST, ...ownConfiguration(root)];
+      const keeper = kept === null ? null : await keeperOf(kept, root, sibling, args);
       if (keeper !== null) {
         const again = await givenAgain(await keptAnswer(keeper.commonDir, keeper.name, keeper.key), keeper.version, root, keeper.hash);
         if (again !== null) return again;
       }
-      const run = await runSibling('spec-brief', sibling.command, LIST, root, limit);
-      if (run.code === 2) {
-        throw new SiblingError(`spec-brief could not list the briefs: ${run.stderr.trim().split('\n')[0] || 'exit 2'}`);
-      }
-      let reading: Foreign['brief list'];
-      try {
-        reading = readForeign('brief list', run).read();
-      } catch (error) {
-        // The gate throws nothing but its own: the check is equivalent to
-        // its mutant that reads every error as one, and keeps any other the
-        // stack trace it needs.
-        if (error instanceof SiblingOutputError) throw new SiblingError(error.message);
-        throw error;
-      }
+      const run = await runSibling('spec-brief', sibling.command, args, root, limit);
+      const reading = listed(run, configurationAbove(root));
       // Kept only where spec-brief said all was well and named what it read,
       // in the version that answered: any other answer is read once.
       if (keeper !== null && run.code === 0 && reading.inputs?.tool === keeper.version) {
@@ -309,12 +344,18 @@ function siblingsOf(root: string, config: HarnessConfig, installs: readonly stri
       }
       return reading.rows;
     },
+    async briefsIn(directory) {
+      const args = [...LIST, '--root', directory, ...ownConfiguration(directory)];
+      return listed(await runSibling('spec-brief', specBrief().command, args, root, WORK_MS, sandboxEnvironment(process.env)), '').rows;
+    },
     keeping: (commonDir, session) => siblingsOf(root, config, installs, { commonDir, session }),
+    configured: (other) => siblingsOf(root, other, installs, kept),
     async ask(kind, args) {
       const name = SIBLING_OF[kind];
       const sibling = locate(name, root, config, installs);
       if (sibling.kind !== 'found') return { absent: sibling.reason };
-      return readForeign(kind, await runSibling(name, sibling.command, args, root));
+      const own = name === 'spec-brief' ? ownConfiguration(root) : [];
+      return readForeign(kind, await runSibling(name, sibling.command, [...args, ...own], root));
     },
   };
 }

@@ -35,6 +35,8 @@ advise  .github/allowed_signers
 Nothing was changed. Run again with --write to apply the plan.
 ```
 
+Commit what `init` wrote on the base before the first round: a round is measured by the configuration the base has.
+
 Then a brief: `npx --no-install @spec-family/spec-brief new "Rotate tokens"` scaffolds `briefs/001_rotate-tokens.md`, and a person fills it in and makes it `active`, here with `affectedFiles: ["src/auth/**"]` and `protectedFiles: ["src/db/schema.ts"]`. On its branch the guard answers for any path:
 
 ```bash
@@ -147,7 +149,7 @@ npx --no-install @spec-family/spec-harness rule E-001-1 --allow --note "Add rota
 git commit -S -m "ruling R-001-1: allow" -- briefs/001_rotate-tokens.md
 ```
 
-A ruling is a row in the brief's `## Rulings` table, and it **counts** when the commit that last changed the row is signed by a key the **base branch's** `.github/allowed_signers` lists. What it proves is that the agent did not sign it, not that a second person reviewed it. Merge a round with a merge commit: a squash or a rebase writes new commits no allowed signer signed, and on the base branch the ruling no longer counts ([`escalate`, `rule`, `rulings`](docs/reference/rulings.md)).
+A ruling is a row in the brief's `## Rulings` table, and it **counts** when a commit signed by a key the **base branch's** `.github/allowed_signers` lists holds the row and names the ruling, with a line of its message that begins with `ruling <id>: allow`, as the command `rule` prints has it. What it proves is that the agent did not sign it, not that a second person reviewed it. Merge a round with a merge commit: a squash or a rebase writes new commits no allowed signer signed, and on the base branch the ruling no longer counts ([`escalate`, `rule`, `rulings`](docs/reference/rulings.md)).
 
 ### `audit [brief]`
 
@@ -200,7 +202,7 @@ Use the plugin or `init`'s entries in `.claude/settings.json` and `.mcp.json`, n
 
 ## In CI
 
-`doctor` in a CI job checks what the repository holds for the guard: each sibling no older than this release needs, Claude Code's settings running the guard once and on a line that guards, and the branch naming a brief a round can work under. `audit --if-round` audits the round on a brief's branch, and passes on any other, where nothing names a brief. On GitHub Actions:
+`doctor` in a CI job checks what the repository holds for the guard: each sibling no older than this release needs, Claude Code's settings running the guard once and on a line that guards, and the branch naming a brief a round can work under. `audit --if-round` audits the round on a brief's branch, and passes on a branch that names no brief. On the branch that archived its brief it still reads what the round changed, its rulings and its dependencies. On GitHub Actions:
 
 ```yaml
 jobs:

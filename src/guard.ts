@@ -61,8 +61,9 @@ export interface GuardInput {
   readonly signers?: string | undefined;
 }
 
-function compile(pattern: string): Glob | string {
-  const parsed = parseGlob(pattern, { dialect: 'path', caseSensitive: true, literal: 'either' });
+// mutation-equivalent next-line BooleanLiteral `true` -> `false`: where it is left out, only whether the pattern can be read is asked, which case does not change
+function compile(pattern: string, caseSensitive = true): Glob | string {
+  const parsed = parseGlob(pattern, { dialect: 'path', caseSensitive, literal: 'either' });
   return parsed.ok ? parsed.glob : parsed.error;
 }
 
@@ -92,11 +93,11 @@ export function rooted(pattern: string): 'whole' | 'part' | null {
   return roots === alternatives.length ? 'whole' : 'part';
 }
 
-function matching(patterns: readonly string[], path: string): { matched: string[]; unreadable: string[] } {
+function matching(patterns: readonly string[], path: string, caseSensitive = true): { matched: string[]; unreadable: string[] } {
   const matched: string[] = [];
   const unreadable: string[] = [];
   for (const pattern of patterns) {
-    const glob = compile(pattern);
+    const glob = compile(pattern, caseSensitive);
     if (typeof glob === 'string') unreadable.push(`${pattern} (${glob})`);
     else if (glob.match(path)) matched.push(pattern);
   }
@@ -114,7 +115,9 @@ export function rulingFor(rulings: readonly VerifiedRuling[], path: string): Ver
  * by: git's hooks and the harness's state under git's directory, the
  * configuration of the harness and of spec-brief, whose plugins tell its
  * archive which rulings count, Claude Code's project settings, which start
- * the hook or turn every hook off, and the installed tools themselves.
+ * the hook or turn every hook off, and the installed tools themselves, at
+ * any depth: the line of an agent that names no project's directory runs the
+ * nearest install above the session's (configure.ts).
  * The allowed-signers file is the configuration's, and is added to them.
  * Each was a warning that the write is outside the brief's scope, where
  * one is, and the hint said the archive reports it, which it does not for
@@ -127,14 +130,19 @@ export const HARNESS_FILES: readonly string[] = [
   'spec-brief.json',
   '.claude/settings.json',
   '.claude/settings.local.json',
-  'node_modules/@spec-family/**',
+  '**/node_modules/@spec-family/**',
 ];
 
 const SIGNERS = '.github/allowed_signers';
 
-/** The pattern of {@link HARNESS_FILES}, or the allowed-signers file, that names `path`; `null` for none. */
+/**
+ * The pattern of {@link HARNESS_FILES}, or the allowed-signers file, that
+ * names `path`; `null` for none. Letter case is no difference: a file system
+ * that ignores it opens each of these under any spelling, and a file not
+ * there yet has none on disk for the write's path to be read by.
+ */
 export function harnessFile(path: string, signers: string = SIGNERS): string | null {
-  return matching([...HARNESS_FILES, signers], path).matched[0] ?? null;
+  return matching([...HARNESS_FILES, signers], path, false).matched[0] ?? null;
 }
 
 /**

@@ -228,6 +228,7 @@ describe("spec-brief's answer, kept for a session", () => {
     const changes: [string, (repo: Repository) => void][] = [
       ['the index', (repo) => (repo.write('src/auth/b.ts', 'b;\n'), repo.git('add', 'src/auth/b.ts'))],
       ['an ignore file listed', (repo) => repo.write('.gitignore', 'node_modules/\ndist/\n')],
+      ['an ignore file listed, removed', (repo) => rmSync(join(repo.root, '.gitignore'))],
       ['an ignore file outside the work tree, listed as not there, made', (repo) => repo.write('.git/info/exclude', 'tmp/\n')],
     ];
     for (const [what, change] of changes) {
@@ -507,20 +508,22 @@ describe('a session in a worktree with no install of its own', () => {
 });
 
 describe('what a kept answer is the answer to', () => {
-  const key = (env: Record<string, string>): string => answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.0', env);
+  const ARGS = ['list', '--archived'];
+  const key = (env: Record<string, string>): string => answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.0', ARGS, env);
   const base = { PATH: '/bin', HOME: '/home/a' };
 
   it('is the work tree, the session, the command, the version and the command line', () => {
-    const one = answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.0', base);
+    const one = answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.0', ARGS, base);
     for (const other of [
-      answerKey('/other', 'session-1', ['node', 'spec-brief.js'], '0.10.0', base),
-      answerKey('/repo', 'session-2', ['node', 'spec-brief.js'], '0.10.0', base),
-      answerKey('/repo', 'session-1', ['node', 'other.js'], '0.10.0', base),
-      answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.1', base),
+      answerKey('/other', 'session-1', ['node', 'spec-brief.js'], '0.10.0', ARGS, base),
+      answerKey('/repo', 'session-2', ['node', 'spec-brief.js'], '0.10.0', ARGS, base),
+      answerKey('/repo', 'session-1', ['node', 'other.js'], '0.10.0', ARGS, base),
+      answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.1', ARGS, base),
+      answerKey('/repo', 'session-1', ['node', 'spec-brief.js'], '0.10.0', [...ARGS, '--no-config'], base),
     ]) {
       expect(other).not.toBe(one);
     }
-    expect(JSON.parse(one)).toMatchObject({ root: '/repo', session: 'session-1', command: ['node', 'spec-brief.js'], version: '0.10.0', node: process.version, args: ['list', '--archived', '--format', 'json', '--no-color'] });
+    expect(JSON.parse(one)).toMatchObject({ root: '/repo', session: 'session-1', command: ['node', 'spec-brief.js'], version: '0.10.0', node: process.version, args: ARGS });
   });
 
   it('is every variable git reads, and those an answer turns on, whatever their case, in any order', () => {

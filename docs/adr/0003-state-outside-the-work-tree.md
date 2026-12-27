@@ -508,6 +508,22 @@ system call; the package's entry point does not export it. A mutation run
 had found the cost: a mutant that left the deletion doing nothing turned
 every removal into three seconds of retrying the hit counter's error.
 
+*Amended 2026-12-24.* **What runs in a temporary worktree is told nothing of
+the caller's.** git sets `GIT_DIR`, `GIT_INDEX_FILE` and their like for the
+hooks it runs, and each names the repository, the work tree or the index of
+the commit under way. A git command, a sibling or a goal's script that is
+started in a temporary worktree with them reads the caller's work tree in its
+place. One function, `sandboxEnvironment`, makes the environment of
+everything that is started there: the caller's without `GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_PREFIX`,
+their names compared without regard to case. The others stay, since a
+`safe.directory` may be given through `GIT_CONFIG_COUNT`. The worktree that
+the audit lists the base's briefs in is added with no checkout and then
+filled with the directories of the briefs, with no hook of the repository's:
+measured with git 2.56.1, an add that checks out writes the caller's index
+where `GIT_INDEX_FILE` names it, and runs its `post-checkout` hook. A probe's
+worktree is still added with its files, so a probe is not for a git hook.
+
 ## Consequences
 
 `git worktree add` is the one git write in the family, bounded to a directory

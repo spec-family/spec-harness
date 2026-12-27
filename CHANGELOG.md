@@ -6,8 +6,411 @@ what a script reads - a finding on by default that was not, a changed exit
 code, a flag, key or field renamed or removed, each deprecated with a warning
 for a minor release first - and brings new features, while a patch release
 only fixes, reports less or documents, so `^0.7.0` takes only releases that
-cannot turn a run red. The family's policy is
+cannot turn a run red. A security fix is the exception: it goes out as a
+patch of the latest minor even where a run that passed then fails, and its
+entry ends with an `Upgrading:` line that says what can now fail. The
+family's policy is
 [spec-core's ADR-0009](https://github.com/spec-family/spec-core/blob/main/docs/adr/0009-versions-before-1-0.md).
+
+## 0.30.1
+
+A security fix. A ruling that no allowed signer had written or approved could
+count, and the guard then let the round write the protected files it names.
+Every version from 0.1.0 to 0.30.0 is affected.
+
+You are affected if your base branch has an allowed-signers file: without
+one no ruling counts, before or after this release. No ruling has to have
+been signed, since a signature that a person made for something else in the
+brief, such as a format of it, could be read as one of a ruling. Whoever can
+change the brief could use it, the agent whose round is guarded among them,
+and a check in CI was affected as well as the hook.
+
+A ruling now counts where a commit signed by an allowed signer holds it and
+names it in its message, with a line that begins with `ruling <id>: allow`.
+It is the line the command that `rule` prints has had from the start.
+
+Two more faults are fixed, which affect a repository without signers too. The
+hook let a write go ahead with no word where git gave no answer: such a write
+is now held, with git's reason. A brief could also keep the hook longer than
+the agent waits for it, and the agent then let the write go ahead: the hook
+now answers in time. And `audit` read a round by what the round itself could
+change. It now takes the configuration and the brief from the base where the
+workflow names the base with `--base`, as the README's does. A run that passed
+can be red now, which a patch otherwise does not do: see *What can turn red in
+`audit`* below.
+
+**If you use Codex, Cursor, Gemini CLI or Devin, run
+`spec-harness init --write` again.** The line it wrote for them asked git
+where spec-harness is, so where git failed, the hook did not start and the
+write went ahead. `doctor` names an old line. Codex may ask you to trust the
+changed hook again, in `/hooks`.
+
+What is not fixed: a ruling that a signer took back can count again. It does
+after an unsigned merge of an older commit, where the branch is set back to
+before it was taken back, and after any unsigned commit that undoes the
+change where the row's line was left in the brief, under another heading or
+in a comment for example. To take a ruling back, delete its row. Before you
+accept a round in which one was taken back, run `spec-harness rulings` on
+its final commit, and check that it lists no ruling that was withdrawn.
+
+### Upgrading
+
+Run `spec-harness rulings` on the branches in progress. A ruling that
+counted and no longer does is listed with the reason; the guard holds the
+files it names again, and the audit reports a round that changed them.
+
+Read such a row before you sign it again: it may be one that nobody signed.
+A genuine ruling can stop counting too. To have it count again, change a word
+of its note and commit the brief signed, with the line `ruling <id>: allow`
+in the message. That is so where:
+
+- the message of its commit has no line that begins with
+  `ruling <id>: allow`. The one that git writes for `git merge --squash`
+  shows the line and has none: git indents it there;
+- a later signed commit changed a part of its row and does not name it: one
+  that emptied the note or took the binding away, for example;
+- the brief was renamed after it was signed, into the archive for one;
+- the header of its table or the heading above it says something else than
+  when it was signed. One that was broken and is mended counts again as it
+  is;
+- its id has the form `R-<brief>-<number>`, and the `id` in the front matter
+  of the brief was added or changed after it was signed, as where a round
+  moved its briefs' ids from the file names to the front matter;
+- the commit that signed it shares no commit with the base, as where the
+  history of another repository was merged into this one.
+
+Six more need something else:
+
+- An id that two rows have counts for neither. A second row counts wherever
+  it stands in the brief, a comment and a code fence included, and another
+  table that has the id as a whole cell is enough. Give each row an id of its
+  own, and commit them signed, with the line of each that is to count. An id
+  without a letter or a digit, or with a `|` in it, counts for nothing: give
+  the row another in the same way.
+- An id of the form that `rule` gives, `R-<brief>-<number>`, counts only in
+  the brief whose id is `<brief>`, as spec-brief reads it, and spelled as
+  `rule` spells it. One written by hand as `R-AUTH-1`, in a brief whose id is
+  not `auth`, counts for nothing now, and so does `R-2-1` in brief 002, or
+  `R-001-1` in a brief that was renumbered to 003. Give the row an id of its
+  brief that no other row has, as `rulings` names one, and commit it signed,
+  with the line of that id. An id of another form, such as `1`, counts as
+  before. A program that calls `checkRulings` passes the brief's `id` beside
+  its `file`.
+- A clone that is cut short cannot verify a ruling where it is without the
+  commit before a signed one, or without the one that the signed one shares
+  with the base: fetch the whole history, with `git fetch --unshallow`, or
+  `fetch-depth: 0` in CI, as the README's workflow does.
+- No ruling counts in a brief longer than 1,000,000 characters: shorten it,
+  and sign again each ruling that was signed while it was longer.
+- A change of `rulings.section` counts once it is on the base and the base is
+  merged into the round: merge the change first, and then the base into each
+  round in progress.
+- Where only `git replace` or a graft joins the history of a branch to that
+  of its base, the two share no commit for the harness: merge the base into
+  the branch, with `--allow-unrelated-histories`, and sign its rulings again.
+
+For a round that is already merged, list the commits that changed its brief,
+at the path the brief had while the round ran, and who signed each:
+
+```bash
+git -c gpg.ssh.allowedSignersFile=.github/allowed_signers log --full-history --format="%h %G? %GS %s" -- <brief>
+```
+
+For an SSH signature, `G` says that it is good and by one of the file's
+signers, and not that the commit wrote a ruling. For each ruling the round
+relied on, a commit with `G` has to add the row, or change what it says, in
+its own diff: read it with `git show --text <commit>`. If its message does not
+name the ruling, ask the signer. A brief that was moved since, into the
+archive for one, lists its old rulings as unverified.
+
+Run the listing at the top of the repository, and name your own file if
+`rulings.allowedSigners` names another. A round that was merged by squash or
+rebase has its signed commits on its own branch alone: put that branch before
+the `--`, or on GitHub the head of its pull request, after
+`git fetch origin pull/<number>/head`, as `FETCH_HEAD`. `U` is a key that the
+file does not list, or not for the time of the commit: that of a signer who
+has left it since, or of anybody else.
+
+#### What can turn red in `audit`
+
+Some of what measured a round was read from the round's own copy. These runs
+passed although the round could have changed their measure, and are red now:
+
+- `harness-config-changed`, now also for `branches`, `tools`,
+  `dependencies` and `assertions`: the work tree's `.spec-harness.json` says
+  something else there than the base's. If the base changed it, take the base
+  in. If the round did, merge that change first, or have a ruling on
+  `.spec-harness.json` signed. A program that a round adds to `tools` is not
+  run by its audit, so where the base's is not there, the audit exits 2.
+- `brief-config-changed`: `.spec-brief.json` says something else than on the
+  base. If the base changed it, take the base in. If the round did, merge that
+  change first, or have it ruled on with `spec-harness rule <id> --allow
+  --bind`: a ruling that is not bound, or that is bound to what the file held
+  before, does not count here. A round that starts to use spec-brief, or that
+  ran `init --write`, is one: merge what `init` writes before the first round.
+- exit 2, or a round read without it, where the only `.spec-brief.json` lies
+  above the repository. It is no longer read, by the hook either: move it to
+  the top of the repository, and merge that first.
+- `brief-replaced`: the branch names another brief on the base than in the
+  round, the base has archived the brief, or the briefs on the base cannot be
+  listed. Take the base in, put the file back, or merge the brief's new name
+  first. A ruling signed before a rename has to be signed again.
+- `archive/protected-file`: the brief **on the base** protects a file that the
+  round changed, and no ruling that counts allows it. That now holds where the
+  round took the file out of its own copy, where the base came to protect it
+  while the round ran, for a protected brief that the round deleted or
+  renamed, for a submodule's pointer, which `vendor/lib` or `vendor/**`
+  protects and `vendor/lib/**` alone does not, and for a file that only a
+  spec-brief plugin of the project's own waives. Take the base in, revert the
+  file, or have a ruling signed. A change of what a brief protects is merged
+  to the base first.
+- the same finding with "the brief on the base cannot be read": the front
+  matter there is not closed or is no YAML, for example, so every file is
+  refused, for the round that repairs it too. Mend the brief on the base
+  first, by a branch that names no brief.
+- `audit --if-round` on the branch that archived its brief, which passed with
+  nothing looked at. What the round changed, its rulings and its dependencies
+  are now looked at as a live round's are, so it can have any finding of
+  theirs, `harness-config-unanchored` among them, where the job passes no
+  `--base`. A link that `spec-brief archive` rewrote in a protected file is a
+  change of that file: rewrite it by a commit on the base, or have a ruling
+  signed. Under `--strict`, `archive/out-of-scope` and a new dependency fail
+  it as well.
+- exit 2, where the branch may mean two briefs on the base, or one by a later
+  template of `branches` alone: name the brief with `--brief` or
+  `SPEC_BRIEF`.
+- exit 2, with `--allow-unmeasured` too, where the base's name is the name of
+  two commits, as where a tag is called what the branch is: write the ref in
+  full, `refs/remotes/origin/main`, or delete the tag. The name of a ref that
+  leads to no commit is refused in the same way.
+- exit 2, where the repository's `.git` or the temporary directory cannot be
+  written to, as in a checkout that is mounted read-only. Every audit of a
+  round now lists the base's briefs in a temporary worktree, which it removes.
+  Before, only one of a brief with premises or a goal script added any. Give
+  the job a checkout that it can write to.
+
+`brief-not-on-base` and `brief-names-no-file` are notes, and fail nothing.
+The first says that the round brought its own brief: read it as a part of the
+round.
+
+#### If the hook now holds every write
+
+It says why, with what git said. The usual reasons:
+
+- the directory was never made a repository, or was unpacked without its
+  `.git`: `git init`, or clone it;
+- it belongs to another user, as in a container or on a network share: run the
+  `git config` command that the message gives, if you trust the repository;
+- no git is on the hook's `PATH`;
+- a `GIT_DIR` in the agent's environment names another repository;
+- the main repository of a linked worktree is not there, as in a container
+  that has the worktree alone;
+- a linked worktree was deleted by hand and is still recorded:
+  `git worktree prune`;
+- the directory is a scratch folder below an install: work outside it, or make
+  it a repository;
+- a `.spec-harness.json` lies in a directory below the top and git does not
+  track it: delete it, or bring back the `.git` that stood beside it. One that
+  is tracked, as a package's own, holds nothing;
+- for Codex, Cursor, Gemini CLI and Devin, no install is found in the
+  directory of the session or above it, as in a new clone or a linked worktree
+  beside the project: `npm ci` there.
+
+### Security
+
+- **A ruling counts only by a signed commit that holds it and names it.** The
+  harness asked git which commit last changed the row's line, and counted the
+  ruling where that commit was signed. The line could be another row's, the
+  row could say something else than when it was signed, and the signature
+  could be one of a change that had nothing to do with the ruling. The brief
+  as the signed commit has it must now hold the row, read the same way at the
+  same path, and the message must name the ruling. An edit of any part of the
+  row still needs a new signature
+  ([ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md),
+  amended 2026-12-23).
+  Upgrading: a genuine ruling whose commit does not name it, or whose row,
+  table or brief changed its place since, no longer counts, and a round that
+  relied on it fails: see *Upgrading* above.
+- **An id that two rows have counts for neither**, where the first that was
+  read counted. The id is counted over the whole text of the brief, a
+  comment, a code fence and every other table included. `rulings` and
+  `audit` say so as `ruling-unreadable`, with both lines, and `rule` gives
+  no id that stands in the brief already.
+  Upgrading: a ruling whose id stands in a second row, in an example too, no
+  longer counts: see *Upgrading* above.
+- **A ruling whose id names a brief counts in that brief alone.** The message
+  of a signed commit names an id and no brief, so a row with the id of the
+  ruling that was signed counted in another brief that the commit changed as
+  well. An id as `rule` gives it names its brief, and is now read so.
+  `rulings`, `audit` and the hook's reason say it, with an id that would
+  count. The `id` in the brief's front matter is a part of what was signed
+  for such a ruling: where it is another one later, the ruling counts for
+  nothing. A short id, such as `1`, names no brief: use the one `rule` gives.
+  Upgrading: an id written by hand as `R-AUTH-1` or `R-2-1`, and one of a
+  brief that was given another number, no longer counts: see *Upgrading*
+  above.
+- **A ruling signed in another repository counts for nothing in this one.**
+  A person signs for several with one key, and a merge of another one's
+  history brought the commits signed there. The commit that signs a ruling
+  now has to share a commit with the base, as every one made on a branch of
+  the base does.
+  Upgrading: a ruling signed in a history that was merged into this one, or in
+  a clone that is cut short, may no longer count: see *Upgrading* above.
+- **Nothing a hook reads keeps it past the minute an agent gives it.** A
+  brief could, and a hook that is cancelled holds no write. The hook of Claude
+  Code and of every other agent now answers within 50 seconds of its start,
+  whatever it has to read, and holds the write where the check did not end by
+  then, could not be started, or ended without an answer. A second process
+  decides and the first holds the clock, which adds the start of one node to
+  each run. A brief longer than 1,000,000 characters has no ruling looked for
+  ([ADR-0002](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0002-siblings-through-their-command-lines.md),
+  amended 2026-12-24).
+  Upgrading: a `PreToolUse` entry whose `timeout` is 45 to 49 seconds, which
+  `doctor` passed, now fails it: give the entry 60, as `init` writes it. No
+  ruling counts in a brief of more than 1,000,000 characters: see *Upgrading*
+  above.
+- **`rule --bind` binds the row it writes.** Where a line with a pipe stood
+  right above the table, it added the `Content` column there, and the ruling
+  counted for any content of its files. It now widens the header the row is
+  read under, and refuses, with nothing written, where the row would not
+  hold its binding.
+  Upgrading: where `rule --bind` now refuses, give the last table of the
+  rulings section the header that the message shows, and rule again.
+  `rulings` says `bound to` for each ruling that is bound. Rule again with
+  `--bind` where one should be and is not.
+- **The checkout's `.git` can do less for an unsigned ruling.** Replacement
+  objects and grafts are no longer read, whatever the harness asks git. Either
+  could have a signed commit credited with a row that an unsigned one wrote,
+  and a replacement object could add a key to the base's allowed signers. The
+  file on disk is no longer given to git, so no clean filter has a say.
+  Upgrading: a branch whose history only `git replace` or a graft joins to the
+  base's now shares no commit with it, so its round is `unmeasured` and none of
+  its rulings counts: see *Upgrading* above.
+- **A commit signed with OpenPGP or X.509 never counts for a ruling.** The
+  text of a key's user id could read as a good SSH signature by an allowed
+  signer. The reason now says that only an SSH signature counts.
+- **`rulings.section` is read from the configuration the round is measured
+  by**, as `base` and `rulings.allowedSigners` are. A round could name
+  another section in the work tree's file, and a row signed there, as an
+  example, counted. A round that changes it is reported as
+  `harness-config-changed`, and `rulings` says which section it reads. `rule`
+  writes its row under that section too, and says so where the work tree's
+  file names another.
+  Upgrading: a round that changes `rulings.section` now fails, and a ruling
+  under the section that it names no longer counts: see *Upgrading* above.
+- **The hook holds a write where git gives no answer.** Every agent's hook read
+  a git that failed as a directory with nothing to guard, and a write to a
+  protected file went ahead with no word: with a `.git` that git cannot read,
+  in a repository that belongs to another user, under a `GIT_DIR` that names
+  another one, or with no git on the `PATH`. Every version from 0.1.0 to 0.30.0
+  is affected. Where spec-harness is set up, a write is now decided only where
+  git names the work tree that the files on disk show
+  ([ADR-0005](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0005-a-guard-is-a-guardrail.md),
+  amended 2026-12-24).
+  Upgrading: the hook can now hold every write of a session: see *If the hook
+  now holds every write* above. A command that ran in a repository where git
+  could not say the branch now exits 2, and says what git said.
+- **A round no longer chooses what `audit` reads its brief, its siblings and
+  its dependencies by.** `branches`, `tools`, `dependencies` and
+  `assertions` were read from the work tree's `.spec-harness.json`, which is
+  the round's to edit: one that changed `branches` was no round to audit, and
+  one that named its own program under `tools` had that program's answer read
+  as spec-brief's. They are now read as `base` and `rulings` are, on the tip
+  of the base, and with `--base` also where the round shares no commit with
+  it. `audit_round` reads them so too
+  ([ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md),
+  amended 2026-12-24).
+  Upgrading: a round behind a base that changed one of these keys, or that
+  changed one itself, now fails: see *What can turn red in `audit`* above.
+- **A round no longer chooses how spec-brief reads its brief.** Every version
+  from 0.1.0 to 0.30.0 is affected. `.spec-brief.json` says which files are
+  briefs, what their ids are, what a changed scope counts for and which
+  plugins may waive a finding, and `audit` read the round's own: one that
+  named another directory for its briefs, or loaded a plugin of its own,
+  passed with a protected file changed. All of it is now compared with the
+  base's, and a difference is `brief-config-changed`. A configuration above
+  the repository, which no commit holds, is no longer read
+  ([ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md),
+  amended 2026-12-24).
+  Upgrading: a round whose `.spec-brief.json` is not the base's now fails, and
+  one that lies above the repository has to be moved: see *What can turn red in
+  `audit`* above.
+- **A round is measured by the brief the base has.** Every version from 0.1.0
+  to 0.30.0 is affected. `audit` read what a round may change from the round's
+  own copy of its brief: one that changed the copy, renamed the file, gave it
+  another number or added a second brief could pass with a protected file
+  changed. Which brief the branch names is now asked of the base too, and that
+  brief decides every file the round changed. Where the workflow names the base
+  with `--base`, the configuration that reads the branch's name is the base's
+  as well. A brief that is not on the base yet still measures its own round,
+  and `brief-not-on-base` says so
+  ([ADR-0006](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0006-a-ruling-is-a-signed-commit.md),
+  amended 2026-12-24).
+  Upgrading: a round can now have `brief-replaced`, or
+  `archive/protected-file` by the base's copy of its brief: see *What can turn
+  red in `audit`* above.
+- **The branch that archived its brief is measured by it.** Since 0.25.0,
+  `audit --if-round` passed such a branch with nothing looked at, and a brief
+  that was moved to the archive by hand looks the same. The run now says what
+  the round changed against the brief on the base, reads its rulings and its
+  dependencies, and exits as a live round's does
+  ([ADR-0004](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0004-the-active-brief-is-named-not-guessed.md),
+  amended 2026-12-24).
+  Upgrading: the job on a branch that archived its brief can now fail: see
+  *What can turn red in `audit`* above.
+- **A base's name that two commits have is refused.** git reads a tag before a
+  branch of the same name, so a tag that somebody pushed could be the base a
+  round was measured from. The name of a ref that leads to no commit is
+  refused too.
+  Upgrading: with such a name `audit` now exits 2, and no ruling counts, for
+  the hook too, until the ref is written in full,
+  `refs/remotes/origin/main`, or the tag is deleted.
+- **The guard of Codex, Cursor, Gemini CLI and Devin starts without git.** The
+  line that `init` wrote asked git for the top of the project, and where git
+  failed, or the project had no install, no guard ran and the write went ahead.
+  The line now looks for the nearest install above the session's directory, and
+  refuses in the agent's own form where there is none or the guard fails. It
+  runs from any directory of the project, under cmd.exe too
+  ([ADR-0012](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0012-one-way-into-claude-code.md),
+  amended 2026-12-24).
+  Upgrading: run `spec-harness init --write`, which replaces the old line. A
+  checkout without an install then holds every write of the four agents: run
+  `npm ci` in it.
+- **The installed tools are held at any depth, and the files the guard runs on
+  in any letter case.** `node_modules/@spec-family/**` was held at the top of
+  the project alone, and a name in another case went by where the directory was
+  not there yet.
+  Upgrading: a write to `node_modules/@spec-family/` of a package in the
+  repository is now refused, unless a signed ruling allows it.
+- **A submodule that `.gitmodules` has git ignore is read like any other
+  file.** With `ignore = all` there, a pointer that a round moved under a
+  protected directory was left out of the pre-commit hook's check and of the
+  report at the end of a turn. The pointer's path is the submodule's
+  directory: to protect the submodule at `vendor/lib`, write `vendor/lib` or
+  `vendor/**`, since `vendor/lib/**` alone does not match it.
+  Upgrading: `hook git` can now refuse a commit that moves such a pointer, and
+  `turnReport` can name one.
+
+### Fixed
+
+- **A probe's command reads the probe's worktree, whoever starts the probe.**
+  git gives its hooks variables that name the repository and the index of the
+  commit under way, and a git command in a probe that a hook started read
+  those. They are left out of its environment now. A probe is still not for a
+  git hook: adding its worktree writes the index of the commit under way
+  ([ADR-0003](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0003-state-outside-the-work-tree.md),
+  amended 2026-12-24).
+- **`rule` writes its row where the table ends, and changes no other line.**
+  Each lone carriage return above the table put the row one line too low, and
+  a brief with one CRLF line had every line ending rewritten.
+- **`rule` names the other rows its commit would sign.** `git commit -S --
+  <brief>` signs every row of the brief that is not committed yet, an
+  agent's among them. `rule` now ends with their ids, where there are any,
+  with the command that shows them, and with the option that names each in
+  the message.
+- **Many rulings are verified much faster.** Each row took two git
+  processes, one after the other. git is now asked once for up to 500 rows of
+  one commit, and once for the signature of each commit.
 
 ## 0.30.0
 

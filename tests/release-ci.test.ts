@@ -61,6 +61,20 @@ describe("the matrix's legs", () => {
   });
 });
 
+describe('a job that runs the suite', () => {
+  // The suite grows, and a limit set for a shorter one stops a job that would
+  // have passed. The three run the same tests, so none has less than another.
+  it('has thirty minutes, whichever of the three it is, and the release waits longer than that', () => {
+    const jobs = under(written(read('.github/workflows/ci.yml')), 'jobs');
+    const names = jobs.flatMap((line) => /^([\w-]+):$/.exec(line)?.[1] ?? []);
+    const suite = names.filter((name) => stepsOf(under(jobs, name)).some((step) => step.some((line) => /^run: npm (test|run test\S*)$/.test(line))));
+    expect(suite).toEqual(['test', 'minimum', 'coverage']);
+    for (const name of suite) expect(under(jobs, name), name).toContain('timeout-minutes: 30');
+    const waits = under(under(written(read('.github/workflows/release.yml')), 'jobs'), 'ci').flatMap((line) => /^timeout-minutes: (\d+)$/.exec(line)?.[1] ?? []);
+    expect(waits.map(Number)).toEqual([90]);
+  });
+});
+
 describe("the release's CI", () => {
   const release = under(written(read('.github/workflows/release.yml')), 'jobs');
   const ci = written(read('.github/workflows/ci.yml'));

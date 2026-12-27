@@ -852,9 +852,9 @@ every question of Claude Code's.
   the hook cannot read, a writing tool that names no file, and a write the
   guard cannot check are refused, in the agent's language.
 - **The line is one string**, `node "$(git rev-parse --show-toplevel)/…"
-  hook <agent>`, which bash and PowerShell both run: neither Cursor nor
-  Gemini CLI documents a list of arguments, and each documents one shell or
-  the other.
+  hook <agent>` until 2026-12-24, which bash and PowerShell both run:
+  neither Cursor nor Gemini CLI documents a list of arguments, and each
+  documents one shell or the other.
 - **The double run under Cursor and Devin.** Both run the hooks of
   `.claude/settings.json` as well. `hook claude` knows their question, by
   `cursor_version`, or Devin's `prompt_id` or `tool_provenance`, says in
@@ -874,6 +874,40 @@ every question of Claude Code's.
   source; Gemini CLI, its reference and its source; Copilot, Cursor and
   Devin, their documentation alone. No run of any agent but Claude Code has
   sent the hook a question.
+
+*Amended 2026-12-24.* **The line of Codex, Cursor, Gemini CLI and Devin finds
+the guard by itself.** It asked git for the top of the project, and where git
+failed no guard started: node exits 1 for a script that is not there, and each
+of the four runs the tool where a hook fails. A guard that holds the write
+where git gives no answer
+([ADR-0005](0005-a-guard-is-a-guardrail.md), amended 2026-12-24) was not
+reached. The line is still one string, and it asks git nothing:
+
+- `node -e`, with a text that looks for
+  `node_modules/@spec-family/spec-harness/bin/spec-harness.js` in the
+  session's directory and in each above it, and runs the first one it finds as
+  if the line had named it.
+- Where none is found, and where the script ends in a failure, it prints the
+  refusal in the agent's own form and exits 0. The listener that prints it is
+  registered before anything that can fail, such as reading a session's
+  directory that was deleted. Exit 2 would not do: Windows
+  PowerShell 5.1 and PowerShell 7 both end with 1 where the program of a
+  `-Command` ended with 2.
+- Single quotes hold the text for bash, zsh and PowerShell. cmd.exe knows
+  double quotes alone, so Codex's entry has `commandWindows` beside
+  `command`. The text itself holds no quote of either kind. The longest line
+  is Cursor's, of 771 characters.
+- An install is found from any directory below it: a linked worktree inside
+  the project that has none of its own runs the project's, and one beside the
+  project needs its own. A session whose directory lies in another project
+  runs that project's.
+- `init --write` replaces the line an earlier release wrote, each key by
+  itself, and keeps the entry's matcher, its timeout and every other hook. A
+  line a person changed stays, and `doctor` names it where it asks git.
+- The tests read the line from the file `init` wrote and have the shells run
+  it: `sh` everywhere, Windows PowerShell and cmd.exe on Windows. None ran
+  inside the agents. Where the agent's shell finds no `node`, or node does not
+  start or is killed, nothing answers, and the agent runs the tool.
 
 ## Consequences
 

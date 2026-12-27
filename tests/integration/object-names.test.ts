@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { HELP } from '../../src/cli.js';
-import { cleanup, cli, ROOT, spawnBin, temp } from './helpers.js';
+import { cleanup, cli, notInside, ROOT, spawnBin, temp } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -45,9 +45,8 @@ describe('every command the help names', () => {
     // Outside a work tree a command gets no further than opening the
     // repository, or than its own arguments: far enough to show it was run.
     const outside = temp();
-    const noWorkTree = `spec-harness: ${outside} is not inside a git work tree; spec-harness measures rounds by their commits\n`;
     for (const command of ['context', 'audit', 'escalate', 'rulings', 'probe', 'premises', 'init', 'mcp', 'doctor']) {
-      expect(await cli([command], outside), command).toEqual({ code: 2, stdout: '', stderr: noWorkTree });
+      expect(await cli([command], outside), command).toEqual({ code: 2, stdout: '', stderr: expect.stringMatching(notInside(outside)) });
     }
     expect(await cli(['guard'], outside)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: guard needs at least one path\n' });
     expect(await cli(['hook', 'nonesuch'], outside)).toEqual({ code: 2, stdout: '', stderr: 'spec-harness: hook takes "claude", "codex", "copilot", "cursor", "gemini", "devin" or "git"\n' });

@@ -12,6 +12,7 @@ import { tools } from '../../src/server.js';
 import type { Finding } from '../../src/types.js';
 import { openWorkspace, parseOptions } from '../../src/workspace.js';
 import {
+  again,
   brief,
   BRIEF_FILE,
   cleanup,
@@ -20,6 +21,8 @@ import {
   commitSigned,
   hasSshKeygen,
   installHarness,
+  notCommitted,
+  notSigned,
   parsed,
   repository,
   siblings,
@@ -198,12 +201,113 @@ describe('rule', () => {
         '',
         '  | R-001-1 | `src/db/schema.ts` | allow | One column. |',
         '',
-        "It counts once you commit it signed, with a key the base branch's allowed signers list:",
+        'It counts once you commit it signed, with a key the base branch\'s allowed signers list and the line "ruling R-001-1: allow" in the message:',
         '',
         `  git commit -S -m "ruling R-001-1: allow" -- ${BRIEF_FILE}`,
         '',
       ].join('\n'),
     });
+  });
+
+  describe('and the other rows its commit would sign', () => {
+    const HEAD = '| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n';
+    const AGENT = '| R-001-1 | `src/db/**` | allow | n |\n';
+    const table = (rows: string, heading = 'Rulings'): string => `\n## ${heading}\n\n${HEAD}${rows}`;
+    /** What `rule` prints after the command it gives, for a request on src/db/schema.ts. */
+    const after = async (repo: Repository, escalate: readonly string[] = [], file = BRIEF_FILE): Promise<string> => {
+      const { request } = parsed<{ request: EscalationRequest }>(await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r', '--format', 'json', ...escalate], repo.root));
+      const ruled = await cli(['rule', request.id, '--allow', '--note', 'n'], repo.root);
+      expect(ruled).toMatchObject({ code: 0, stderr: '' });
+      return ruled.stdout.split(` -- ${file}\n`).slice(1).join(' -- the brief\n');
+    };
+    const names = (ids: string): string => `\nThat commit signs every other row HEAD does not hold as well: ${ids}. Read them first, in git diff HEAD -- the brief\nOne of them counts only where the message has its line too: for each that is to count, add -m "ruling <id>: allow" to the command\n`;
+
+    it('names one HEAD does not hold, and none it does, whatever its spaces', async () => {
+      const repo = round();
+      repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}${table(AGENT)}`);
+      // In the index a row is in no commit yet.
+      repo.git('add', '-A');
+      expect(await after(repo)).toBe(names('R-001-1'));
+      repo.commit('both rows, unsigned');
+      expect(await after(repo)).toBe('');
+      repo.commit('and a third');
+      repo.write(BRIEF_FILE, repo.read(BRIEF_FILE).replace(AGENT, '|  R-001-1  | `src/db/**`  | allow |  n  |\n'));
+      expect(await after(repo)).toBe('');
+    });
+
+    it('names one HEAD holds with another id, path, decision or note, or bound to nothing', async () => {
+      const repo = round();
+      const plain = repo.read(BRIEF_FILE);
+      const row = '| R-001-1 | `src/db/other.ts` | allow | n |\n';
+      repo.write(BRIEF_FILE, `${plain}${table(row)}`);
+      repo.commit('a row, unsigned');
+      const bindable = HEAD.replace('Note |', 'Note | Content |').replace('\n| --- |', '\n| --- | --- |');
+      for (const [part, changed, id] of [
+        ['R-001-1', 'R-001-7', 'R-001-7'],
+        ['other.ts', '**', 'R-001-1'],
+        ['allow', 'deny', 'R-001-1'],
+        ['n |', 'another |', 'R-001-1'],
+        ['n |', `n | ${'a'.repeat(40)} |`, 'R-001-1'],
+      ] as const) {
+        repo.write(BRIEF_FILE, `${plain}${table(row.replace(part, changed)).replace(HEAD, bindable)}`);
+        expect(await after(repo), changed).toBe(names(id));
+      }
+    });
+
+    it('names every one of a brief HEAD does not hold, and its own row under no spelling of its id', async () => {
+      const text = `${brief({ affected: ['src/auth/**'], protected: ['src/db/**'] }).replace('---\n', '---\nid: rt_7\n')}${table(AGENT)}`;
+      const repo = repository({ '.spec-brief.json': JSON.stringify({ files: '*.md', id: { source: 'frontmatter' } }), ...FILES });
+      repo.write('briefs/rotate.md', text);
+      expect(await after(repo, ['--brief', 'rt_7'], 'briefs/rotate.md')).toBe(names('R-001-1'));
+      expect(repo.read('briefs/rotate.md')).toContain('| R-rt_7-1 |');
+    });
+
+    it('names them where another table ends the section, so that its own row is read as no ruling', async () => {
+      const repo = round();
+      repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}${table(AGENT)}\n| Word | Meaning |\n| --- | --- |\n| a | b |\n`);
+      expect(await after(repo)).toBe(names('R-001-1'));
+    });
+
+    it('names those of the section a row counts in, where it writes, and those of the one that the work tree names', async () => {
+      const repo = round();
+      const plain = repo.read(BRIEF_FILE);
+      repo.write(BRIEF_FILE, `${plain}${table(AGENT)}`);
+      const measuredFrom = (base: string): void => repo.write('.spec-harness.json', `${JSON.stringify({ base, tools: siblings(), rulings: { section: 'Decisions' } }, null, 2)}\n`);
+      measuredFrom('main');
+      // The row it writes has an id of its own, for the other section's is a row of the brief too.
+      expect(await after(repo)).toBe(names('R-001-1'));
+      expect(repo.read(BRIEF_FILE)).toBe(`${plain}${table(`${AGENT}| R-001-2 | \`src/db/schema.ts\` | allow | n |\n`)}`);
+      repo.write(BRIEF_FILE, `${plain}${table(AGENT)}${table(AGENT.replace('R-001-1', 'R-001-5'), 'Decisions')}`);
+      expect(await after(repo)).toBe(names('R-001-5, R-001-1'));
+      // With no base no section but the work tree's is known, and no row counts in any.
+      measuredFrom('no-such');
+      expect(await after(repo)).toBe(names('R-001-5'));
+      expect(repo.read(BRIEF_FILE)).toContain(table(`${AGENT.replace('R-001-1', 'R-001-5')}| R-001-7 | \`src/db/schema.ts\` | allow | n |\n`, 'Decisions'));
+    });
+
+    it('leaves the JSON document as it was', async () => {
+      const repo = round();
+      repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}${table(AGENT)}`);
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], repo.root);
+      const ruled = parsed<Record<string, unknown>>(await cli(['rule', 'E-001-1', '--allow', '--note', 'n', '--format', 'json'], repo.root));
+      expect(Object.keys(ruled)).toEqual(['tool', 'toolVersion', 'schemaVersion', 'command', 'ruling', 'file', 'row', 'content', 'commit']);
+    });
+  });
+
+  it('gives no id that a row has, one that cannot be read among them: neither row would count', async () => {
+    const repo = round();
+    repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n| R-001-4 | \`src/db/**\` | alow | n |\n`);
+    await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], repo.root);
+    expect(parsed(await cli(['rule', 'E-001-1', '--allow', '--note', 'n', '--format', 'json'], repo.root))).toMatchObject({ ruling: 'R-001-5' });
+  });
+
+  it('gives no id that stands anywhere in the brief as a cell of its own, in a comment or in another table', async () => {
+    for (const elsewhere of ['<!--\n| R-001-4 | `src/db/**` | allow | n |\n-->\n', '| Asked for | On |\n| --- | --- |\n| r-001-4 | today |\n']) {
+      const repo = round();
+      repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}\n${elsewhere}\nSee R-001-7, and | the note on R-001-8 |.\n`);
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], repo.root);
+      expect(parsed(await cli(['rule', 'E-001-1', '--allow', '--note', 'n', '--format', 'json'], repo.root)), elsewhere).toMatchObject({ ruling: 'R-001-5' });
+    }
   });
 
   it('stops with exit 2 when the brief the request names is gone', async () => {
@@ -301,7 +405,24 @@ describe('rule', () => {
       `${brief({ title: '002 - Next', affected: ['src/auth/**'], protected: ['src/db/**'] })}\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n| R-002-1 | \`src/db/schema.ts\` | allow | n |\n`,
     );
     const result = await cli(['rulings', '2', '--format', 'json'], repo.root);
-    expect(parsed<RulingsDocument>(result).unverified).toEqual([{ id: 'R-002-1', reason: 'its row is not committed' }]);
+    expect(parsed<RulingsDocument>(result).unverified).toEqual([{ id: 'R-002-1', reason: notCommitted('R-002-1') }]);
+  });
+
+  it('names both lines of an id that stands on two, in `rulings` and in the audit, whatever its rows decide', async () => {
+    for (const decision of ['allow', 'deny']) {
+      const repo = round();
+      const row = `| R-001-1 | \`src/db/schema.ts\` | ${decision} | n |\n`;
+      repo.write(BRIEF_FILE, `${repo.read(BRIEF_FILE)}\n## Rulings\n\n| Ruling | Paths | Decision | Note |\n| --- | --- | --- | --- |\n${row}\n<!--\n${row}-->\n`);
+      repo.commit('the round');
+      const lines = repo.read(BRIEF_FILE).split('\n').flatMap((line, index) => (line.includes('R-001-1') ? [index + 1] : []));
+      const stands = `stands on lines ${lines.join(' and ')}`;
+      const finding = { rule: 'ruling-unreadable', file: BRIEF_FILE, line: lines[1], message: `ruling R-001-1 ${stands}, so neither counts; give each a new id of its own` };
+      const { code, rows, unverified, problems } = await rulings(repo);
+      expect({ code, rows: rows.length, verified: unverified.map(({ reason }) => reason.split(',')[0]) }).toEqual({ code: 1, rows: 1, verified: decision === 'deny' ? [] : ['main has no .github/allowed_signers'] });
+      expect(problems).toEqual([expect.objectContaining(finding)]);
+      const { findings } = parsed<{ findings: Finding[] }>(await cli(['audit', '--format', 'json'], repo.root));
+      expect(findings).toContainEqual(expect.objectContaining(finding));
+    }
   });
 
   it('reports rows it cannot read as problems, and a brief with none', async () => {
@@ -340,7 +461,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     const state = await rulings(repo);
     expect(state.code).toBe(1);
     expect(state.verified).toEqual([]);
-    expect(state.unverified).toEqual([{ id: 'R-001-1', reason: 'its row is not committed' }]);
+    expect(state.unverified).toEqual([{ id: 'R-001-1', reason: notCommitted('R-001-1') }]);
     expect(await decision(repo, 'src/db/schema.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
     // The copy verify-commit reads the signers from, kept under git's directory.
     expect(readdirSync(join(repo.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'spec-harness', 'signers'))).toHaveLength(1);
@@ -382,7 +503,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       try {
         const state = await rulings(repo);
         expect(state.verified.map((r) => r.id)).toEqual(['R-001-1']);
-        expect(state.unverified).toEqual([{ id: 'R-001-2', reason: 'its row is not committed' }]);
+        expect(state.unverified).toEqual([{ id: 'R-001-2', reason: notCommitted('R-001-2') }]);
         expect(await decision(repo, 'src/db/other.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
         expect(await decision(repo, 'src/db/schema.ts')).toMatchObject({ verdict: 'allow', reason: 'ruled' });
       } finally {
@@ -405,8 +526,8 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       code: 1,
       stdout: [
         'R-001-1  allow  src/db/schema.ts, src/db/other.ts  signed by t@example.com',
-        `R-001-2  allow  src/db/other.ts  not verified: commit ${unsigned.slice(0, 12)} last changed its row, and it is not signed`,
-        'R-001-3  allow  src/auth/a.ts  not verified: its row is not committed',
+        `R-001-2  allow  src/db/other.ts  not verified: ${notSigned('R-001-2', unsigned)}`,
+        `R-001-3  allow  src/auth/a.ts  not verified: ${notCommitted('R-001-3')}`,
         '',
       ].join('\n'),
     });
@@ -453,12 +574,12 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     const state = await rulings(repo);
     expect(state.code).toBe(1);
     expect(state.verified).toEqual([]);
-    expect(state.unverified).toEqual([{ id: 'R-001-1', reason: `commit ${tampered.slice(0, 12)} last changed its row, and it is not signed` }]);
+    expect(state.unverified).toEqual([{ id: 'R-001-1', reason: notSigned('R-001-1', tampered) }]);
     expect(await decision(repo, 'src/db/schema.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
     expect(await decision(repo, 'src/db/other.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
     const audit = parsed<{ findings: Finding[] }>(await cli(['audit', '--format', 'json'], repo.root));
     expect(audit.findings.find((f) => f.rule === 'ruling-unverified')?.message).toBe(
-      `ruling R-001-1 allows nothing: commit ${tampered.slice(0, 12)} last changed its row, and it is not signed`,
+      `ruling R-001-1 allows nothing: ${notSigned('R-001-1', tampered)}`,
     );
   });
 
@@ -470,7 +591,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     other.write('.github/allowed_signers', stranger.signers);
     await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
     await cli(['rule', 'E-001-1', '--allow', '--note', 'n'], other.root);
-    commitSigned(other, stranger.key, 'ruling');
+    commitSigned(other, stranger.key, 'ruling R-001-1: allow');
     const state = await rulings(other);
     expect(state.unverified).toEqual([{ id: 'R-001-1', reason: 'main has no .github/allowed_signers, so no signature can count' }]);
     expect(await decision(other, 'src/db/schema.ts')).toMatchObject({ reason: 'protected' });
@@ -489,7 +610,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     other.write('.spec-harness.json', `${JSON.stringify({ base: 'evil', tools: siblings() }, null, 2)}\n`);
     await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
     await cli(['rule', 'E-001-1', '--allow', '--note', 'n'], other.root);
-    commitSigned(other, agent.key, 'ruling, signed by the agent');
+    commitSigned(other, agent.key, 'ruling R-001-1: allow');
     const state = await rulings(other);
     expect(state.verified).toEqual([]);
     expect(await decision(other, 'src/db/schema.ts')).toMatchObject({ verdict: 'deny', reason: 'protected' });
@@ -515,7 +636,7 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       code: 0,
       findings: [expect.objectContaining({ severity: 'note', message: `${said}; ruling R-001-1, signed by t@example.com, allows the change` })],
     });
-    for (const sign of [(repo: Repository) => repo.commit('ruling R-001-1, unsigned'), (repo: Repository) => commitSigned(repo, agent.key, 'ruling R-001-1, signed by the agent')]) {
+    for (const sign of [(repo: Repository) => repo.commit('ruling R-001-1, unsigned'), (repo: Repository) => commitSigned(repo, agent.key, 'ruling R-001-1: allow')]) {
       expect(await changed(sign)).toEqual({ code: 1, findings: [expect.objectContaining({ severity: 'error', message: said })] });
     }
   });
@@ -599,6 +720,50 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
       expect(await audited(other)).toEqual({ changed: [], rulings: { verified: 1, unverified: 0, bound: 1, changed: 0 } });
     });
 
+    // Prose with a pipe above the table was widened in its place, and the row's binding was under no column.
+    it('binds under the header of the table itself, where the line above it reads like one', async () => {
+      const other = cloned(round({ '.github/allowed_signers': signers }));
+      const plain = other.read(BRIEF_FILE);
+      const table = (above: readonly string[], ...columns: string[]): string => ['', '## Rulings', '', ...above, ['| Ruling | Paths | Decision | Note |', ...columns.map((name) => ` ${name} |`)].join(''), ['| --- | --- | --- | --- |', ...columns.map(() => ' --- |')].join(''), ''].join('\n');
+      const prose = ['Rows are read | in order', '| Ruling | Paths | Decision | Note |'];
+      other.write(BRIEF_FILE, `${plain}${table(prose)}`);
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
+      expect((await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'n'], other.root)).code).toBe(0);
+      const blob = other.git('hash-object', '--', 'src/db/schema.ts');
+      expect(other.read(BRIEF_FILE)).toBe(`${plain}${table(prose, 'Content')}| R-001-1 | \`src/db/schema.ts\` | allow | n | \`${blob}\` |\n`);
+      commitSigned(other, key, 'ruling R-001-1: allow');
+      expect((await cli(['rulings'], other.root)).stdout).toBe(`R-001-1  allow  src/db/schema.ts  signed by t@example.com  bound to ${blob}\n`);
+    });
+
+    it.each([
+      ['has a column between the note and the content', ['Ruling', 'Paths', 'Decision', 'Note', 'Signed off', 'Content']],
+      ['has the content before the note', ['Ruling', 'Paths', 'Decision', 'Content', 'Note']],
+      ['has no column for the note', ['Ruling', 'Paths', 'Decision']],
+      ['has its paths where the note goes', ['Ruling', 'Note', 'Decision', 'Paths']],
+      ['has its decision where the note goes', ['Ruling', 'Paths', 'Note', 'Decision']],
+      ['is no table of rulings', ['Date', 'Who']],
+    ])('refuses to bind where the last table of the section %s, and writes nothing for it', async (_, columns) => {
+      const other = round({ '.github/allowed_signers': signers });
+      const line = (cells: readonly string[]): string => `| ${cells.join(' | ')} |\n`;
+      other.write(BRIEF_FILE, `${other.read(BRIEF_FILE)}\n## Rulings\n\n${line(columns)}${line(columns.map(() => '---'))}`);
+      const before = other.read(BRIEF_FILE);
+      await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
+      // A note that reads as a decision, so that no cell in its place is refused for what it says.
+      expect(await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'deny'], other.root)).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: `spec-harness: rule --bind cannot bind ruling R-001-1: the last table under "Rulings" in ${BRIEF_FILE} would not hold it with its content; give that table the header | Ruling | Paths | Decision | Note | Content | and rule again\n`,
+      });
+      expect(other.read(BRIEF_FILE)).toBe(before);
+      expect(escalations(other)).toEqual(['E-001-1.json']);
+      // What the refusal says, to the letter.
+      const header = line(['Ruling', 'Paths', 'Decision', 'Note', 'Content']);
+      other.write(BRIEF_FILE, before.replace(`${line(columns)}${line(columns.map(() => '---'))}`, `${header}| --- | --- | --- | --- | --- |\n`));
+      expect((await cli(['rule', 'E-001-1', '--allow', '--bind', '--note', 'deny'], other.root)).code).toBe(0);
+      expect((await cli(['rulings'], other.root)).stdout).toContain(`  bound to ${other.git('hash-object', '--', 'src/db/schema.ts')}\n`);
+      expect(escalations(other)).toEqual([]);
+    });
+
     it('refuses to bind a deny, a pattern and a path the work tree holds no file at, and writes nothing for it', async () => {
       const other = round({ '.github/allowed_signers': signers });
       const before = other.read(BRIEF_FILE);
@@ -633,13 +798,13 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     other.git('checkout', '-q', 'brief/001-rotate');
     await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
     await cli(['rule', 'E-001-1', '--allow', '--note', 'n'], other.root);
-    const commit = commitSigned(other, later.key, 'ruling, signed by the later signer');
+    const commit = commitSigned(other, later.key, 'ruling R-001-1: allow');
     const state = await rulings(other);
     expect(state.verified).toEqual([]);
     expect(state.unverified[0]?.reason.startsWith(`commit ${commit.slice(0, 12)} last changed its row, and `)).toBe(true);
     // The one the merge base listed too counts, on the same branch.
     other.write(BRIEF_FILE, other.read(BRIEF_FILE).replace('| n |', '| n, signed by the first |'));
-    commitSigned(other, first.key, 'ruling, signed by the first signer');
+    commitSigned(other, first.key, 'ruling R-001-1: allow');
     expect((await rulings(other)).verified.map((r) => r.signer)).toEqual(['first@example.com']);
   });
 
@@ -650,13 +815,14 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     const other = round({ '.github/allowed_signers': listed.signers });
     await cli(['escalate', '--path', 'src/db/schema.ts', '--reason', 'r'], other.root);
     await cli(['rule', 'E-001-1', '--allow', '--note', 'n'], other.root);
-    const commit = commitSigned(other, unlisted.key, 'ruling');
+    const commit = commitSigned(other, unlisted.key, 'ruling R-001-1: allow');
     const state = await rulings(other);
     expect(state.verified).toEqual([]);
     expect(state.unverified[0]?.reason.startsWith(`commit ${commit.slice(0, 12)} last changed its row, and `)).toBe(true);
     expect(state.unverified[0]?.reason).not.toContain('it is not signed');
     // The key that signed, and that no allowed signer is that key.
-    expect(state.unverified[0]?.reason).toMatch(/, and it is signed with ED25519 key SHA256:\S+, which no allowed signer is$/);
+    expect(state.unverified[0]?.reason).toMatch(/, and it is signed with ED25519 key SHA256:\S+, which no allowed signer is; /);
+    expect(state.unverified[0]?.reason.endsWith(`; ${again('R-001-1')}`)).toBe(true);
   });
 
   it('reads the signers from the base --base names in guard, context and the server, as rulings does', async () => {
@@ -734,21 +900,29 @@ describe.skipIf(!hasSshKeygen())('a ruling is a row whose commit a person signed
     expect(refused[0]?.hint).toContain('ruling R-001-1, signed by t@example.com, allows it, but spec-brief does not load spec-harness\'s plugin');
     expect((await cli(['doctor'], other.root)).stdout).toContain('\nplugin  spec-brief has no configuration at the root, so it loads no plugin');
 
+    /** spec-brief's configuration as the base has it, taken in by the round: one the round wrote would be a finding of its own. */
+    const onTheBase = (config: unknown, message: string): void => {
+      const branch = other.git('branch', '--show-current');
+      other.git('checkout', '-q', 'main');
+      other.write('.spec-brief.json', `${JSON.stringify(config)}\n`);
+      other.commit(message);
+      other.git('checkout', '-q', branch);
+      other.git('merge', '-q', '--no-edit', 'main');
+    };
+
     // By the name an earlier release wrote, spec-brief loads the earlier
     // package's plugin, here one that waives nothing; the name now added
     // beside it would be a second plugin of one name.
     other.write('node_modules/@descent-vtt/spec-harness/package.json', `${JSON.stringify({ name: '@descent-vtt/spec-harness', type: 'module', exports: { './spec-brief-plugin': './plugin.js' } })}\n`);
     other.write('node_modules/@descent-vtt/spec-harness/plugin.js', "export default function plugin() {\n  return { name: 'spec-harness', rules: [], waive: async () => [] };\n}\n");
-    other.write('.spec-brief.json', `${JSON.stringify({ plugins: ['@descent-vtt/spec-harness/spec-brief-plugin'] })}\n`);
-    other.commit('spec-brief: the plugin by the name an earlier release wrote');
+    onTheBase({ plugins: ['@descent-vtt/spec-harness/spec-brief-plugin'] }, 'spec-brief: the plugin by the name an earlier release wrote');
     const named = (await audit()).filter((f) => f.rule === 'archive/protected-file');
     expect(named).toHaveLength(1);
     expect(named[0]?.hint).toContain(
       'ruling R-001-1, signed by t@example.com, allows it, but spec-brief\'s configuration names spec-harness\'s plugin "@descent-vtt/spec-harness/spec-brief-plugin", by the name of this package\'s releases up to 0.21.0, so its archive asks that release',
     );
 
-    other.write('.spec-brief.json', `${JSON.stringify({ plugins: ['@spec-family/spec-harness/spec-brief-plugin'] })}\n`);
-    other.commit('spec-brief: load the spec-harness plugin');
+    onTheBase({ plugins: ['@spec-family/spec-harness/spec-brief-plugin'] }, 'spec-brief: load the spec-harness plugin');
     const findings = await audit();
     expect(findings.filter((f) => f.severity === 'error')).toEqual([]);
     expect(findings.map((f) => f.rule)).toContain('archive/waived');

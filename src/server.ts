@@ -18,7 +18,7 @@ import { titleOf } from './context.js';
 import { createReader } from './reader.js';
 import { dotsOutside, localSpelling, outsideEvery, realSpelling } from './fs.js';
 import { heldBy, heldForDots, type Decision } from './guard.js';
-import { buildContext, checkPaths, raiseEscalation, runAudit } from './round.js';
+import { auditRound, buildContext, checkPaths, raiseEscalation } from './round.js';
 import type { EscalationOption } from './rulings.js';
 import type { BriefRow } from './types.js';
 import { emptyValue, isBlank, type ValuedOption } from './usage.js';
@@ -478,12 +478,16 @@ function served(open: () => Promise<Workspace>, cwd: string, env: CliIO['env'], 
         if ('text' in base) return base;
         const where = await chosen(workspace, io, roots, args['directory']);
         if ('text' in where) return where;
-        const found = await round(where.workspace, env, args['brief']);
+        const { openRound } = await import('./measure.js');
+        const given = args['brief'];
+        // mutation-equivalent next-line ConditionalExpression `typeof given === 'string'` -> `true`: a brief that is no text is refused by `round` below, before anything is found by its name
+        const opened = await openRound(where.workspace, base.base, { argument: typeof given === 'string' ? given : undefined, environment: env['SPEC_BRIEF'] });
+        const found = await round(opened.workspace, env, given);
         if ('text' in found) return found;
         // Measured as the command line measures it by default, and with no
         // way to ask for less: the agent's own audit is not the agent's to
         // loosen (ADR-0005, amended 2026-12-05).
-        const result = await runAudit(where.workspace, found.brief, reader, base.base, true);
+        const result = await auditRound(opened, found.brief, found.briefs, reader, true);
         const { counts, findings, measured } = result.report;
         // What was measured beside what was found: "nothing found" from an
         // audit that ran no goal is not a round that is done.

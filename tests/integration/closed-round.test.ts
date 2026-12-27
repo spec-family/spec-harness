@@ -9,7 +9,9 @@
  *
  * spec-brief is one of the test's own making, which lists brief 020 as it
  * is told to whatever the tree holds, so what is measured is what git says
- * of the history, and no installed release's reading of a brief.
+ * of the history, and no installed release's reading of a brief. The audit
+ * of such a branch asks it for the briefs of the base too, and runs the
+ * release installed: contract.test.ts says what it finds.
  */
 
 import { mkdirSync, rmSync } from 'node:fs';
@@ -18,7 +20,8 @@ import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { brief, cleanup, cli, git, parsed, repository, temp, write, type Repository } from './helpers.js';
+import { version } from '../../src/workspace.js';
+import { brief, cleanup, cli, git, parsed, repository, siblings, temp, write, type Repository } from './helpers.js';
 
 afterAll(cleanup);
 
@@ -253,21 +256,47 @@ describe('the turn report on a closed round\'s branch', () => {
 
 describe('audit --if-round on a closed round\'s branch', () => {
   const ARCHIVED_HERE = (mergeBase: string): string =>
-    `brief 020 was archived on this branch, which waits to merge: ${ARCHIVED} is in HEAD and not at the merge base with main, ${mergeBase.slice(0, 12)}, and spec-brief archive checked the round as it archived it, so there is no round to audit, and --if-round passes the run`;
+    `brief 020 was archived on this branch, which waits to merge: ${ARCHIVED} is in HEAD and not at the merge base with main, ${mergeBase.slice(0, 12)}, so its assertions and its open tasks are not looked at again; what the round changed was measured as a live round's is`;
   const FAILED = { code: 2, stdout: '', stderr: `spec-harness: ${PROBLEM}\n` };
 
-  it('passes the branch that archived its brief, the last pull request of every round, as git tells it as doctor does', async () => {
-    const repo = closedRound();
-    const line = ARCHIVED_HERE(repo.git('merge-base', 'main', 'HEAD'));
-    expect(await cli(['audit', '--if-round'], repo.root)).toEqual({ code: 0, stdout: `${line}\n`, stderr: '' });
-    const json = await cli(['audit', '--if-round', '--format', 'json'], repo.root);
+  it('measures what the branch that archived its brief changed, the last pull request of every round, as git tells it as doctor does', async () => {
+    const repo = closedRound({ config: { tools: siblings() } });
+    const audit = ['audit', '--if-round', '--base', 'main'];
+    const [mergeBase, head] = [repo.git('merge-base', 'main', 'HEAD'), repo.git('rev-parse', 'HEAD')];
+    const line = ARCHIVED_HERE(mergeBase);
+    expect(await cli(audit, repo.root)).toEqual({ code: 0, stdout: `${line}\n\n0 error(s), 0 warning(s), 0 note(s)\n`, stderr: '' });
+    const json = await cli([...audit, '--format', 'json'], repo.root);
     expect({ code: json.code, stderr: json.stderr }).toEqual({ code: 0, stderr: `spec-harness: ${line}\n` });
-    expect(parsed(json)).toMatchObject({ ok: true, brief: null, counts: { error: 0, warning: 0, note: 0 }, findings: [], skipped: { reason: 'archived-on-this-branch', brief: '020' } });
-    expect(await cli(['audit', '--if-round', '--format', 'github'], repo.root)).toEqual({ code: 0, stdout: '', stderr: `spec-harness: ${line}\n` });
-    // As CI names the branch, on a detached head.
-    const head = repo.git('rev-parse', 'HEAD');
+    // No brief is live, for a script that reads that as no round, and what was found is beside it.
+    expect(parsed(json)).toMatchObject({
+      command: 'audit',
+      ok: true,
+      brief: null,
+      base: { ref: 'main', mergeBase, head },
+      counts: { error: 0, warning: 0, note: 0 },
+      measured: null,
+      findings: [],
+      dependencies: [],
+      installScripts: [],
+      skipped: { reason: 'archived-on-this-branch', brief: '020' },
+    });
+    // As CI names the branch, on a detached head, with a protected file changed since.
     repo.git('checkout', '-q', '--detach');
-    expect(await cli(['audit', '--if-round'], repo.root, { env: { GITHUB_HEAD_REF: 'brief/020-compute' } })).toEqual({ code: 0, stdout: `${ARCHIVED_HERE(repo.git('merge-base', 'main', head))}\n`, stderr: '' });
+    repo.write('src/db/schema.ts', 'the round;\n');
+    repo.commit('After the archive');
+    const ci = { env: { GITHUB_HEAD_REF: 'brief/020-compute' } };
+    const message = 'brief 020 does not empower this round to change src/db/schema.ts (protectedFiles: src/db/**), as the brief stands on main, and the round changed it';
+    const pretty = await cli(audit, repo.root, ci);
+    expect({ code: pretty.code, stderr: pretty.stderr }).toEqual({ code: 1, stderr: '' });
+    expect(pretty.stdout.startsWith(`${line}\n\nerror    ${ARCHIVED}  ${message}  archive/protected-file\n         revert the change to src/db/schema.ts; or `)).toBe(true);
+    expect(pretty.stdout.endsWith('\n\n1 error(s), 0 warning(s), 0 note(s)\n')).toBe(true);
+    const github = await cli([...audit, '--format', 'github'], repo.root, ci);
+    expect({ code: github.code, stderr: github.stderr }).toEqual({ code: 1, stderr: `spec-harness: ${line}\n` });
+    expect(github.stdout).toContain(`::error file=${ARCHIVED},line=1,title=spec-harness archive/protected-file::${message}. revert the change to src/db/schema.ts; or `);
+    // A page of code scanning says which release measured, and that it was a closed round's branch.
+    const sarif = await cli([...audit, '--format', 'sarif'], repo.root, ci);
+    expect({ code: sarif.code, stderr: sarif.stderr }).toEqual({ code: 1, stderr: `spec-harness: ${line}\n` });
+    expect(JSON.parse(sarif.stdout)).toMatchObject({ runs: [{ tool: { driver: { version: version() } }, invocations: [{ toolExecutionNotifications: [{ message: { text: line } }] }] }] });
     repo.git('checkout', '-q', 'brief/020-compute');
     // Without the flag it fails as it did, and so does a brief the flag or the argument names, which no branch archived.
     expect(await cli(['audit'], repo.root)).toEqual(FAILED);

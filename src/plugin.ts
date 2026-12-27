@@ -93,7 +93,7 @@ export async function waive(context: WaiveContext): Promise<Waiver[]> {
     cwd: context.root,
   };
   const base = await resolveBase(workspace, context.base ?? undefined);
-  const { verified } = await checkRulings(workspace, { file: context.brief.file }, context.brief.text, createReader(), base);
+  const { verified } = await checkRulings(workspace, context.brief, context.brief.text, createReader(), base);
   const waivers: Waiver[] = [];
   for (const path of protectedPaths) {
     const ruling = rulingFor(verified, path);

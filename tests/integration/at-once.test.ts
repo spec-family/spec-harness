@@ -339,10 +339,10 @@ describe('a work tree', () => {
     expect(atOnce(`rev-parse --path-format=absolute ${COMMON}`, BRANCH)).toBe(true);
   });
 
-  it('is asked nothing more than whether it is one, in a directory that is in none', async () => {
+  it('is asked whether it is one, and then why not, in a directory that is in none', async () => {
     const outside = temp();
-    await expect(openWorkspace({ root: undefined }, io(outside))).rejects.toThrow(`${outside} is not inside a git work tree; spec-harness measures rounds by their commits`);
-    expect(questions()).toEqual(['tree']);
+    await expect(openWorkspace({ root: undefined }, io(outside))).rejects.toThrow(`${outside} is not inside a git work tree (fatal: not a git repository`);
+    expect(questions()).toEqual(['tree', 'top']);
   });
 
   it('is opened at its top through a link to it, which spells the directory otherwise', async () => {
@@ -371,16 +371,17 @@ describe('a work tree', () => {
   it('is read from its top and not from where it was opened, where the two are not one directory', async () => {
     // git reads a repository from the directory it is started in. Here the
     // work tree is another directory than the repository's, and no
-    // repository is found from it: asked from there, git names no branch
-    // and no common directory, which is what every release has read.
+    // repository is found from it. Asked from there, git fails, which every
+    // release up to 0.30.0 read as a work tree on no branch, where no brief
+    // is named and nothing is held (ADR-0005, amended 2026-12-24).
     const repo = onBrief();
     const elsewhere = temp();
     repo.git('config', 'core.worktree', elsewhere);
-    const workspace = await openWorkspace({ root: undefined }, io(repo.root));
-    expect(workspace).toMatchObject({ root: elsewhere.split('\\').join('/'), branch: null, commonDir: `${elsewhere.split('\\').join('/')}/.git` });
+    const top = elsewhere.split('\\').join('/');
+    await expect(openWorkspace({ root: undefined }, io(repo.root))).rejects.toThrow(`git could not say which branch ${top} is on: fatal: not a git repository`);
     // The branch was asked for beside the top, from the repository, and that answer is not the top's.
     expect(questions()).toEqual(['tree', 'branch', 'common', 'branch']);
-    expect(seen.log.filter((entry) => entry.what === 'asked').map((entry) => entry.cwd)).toEqual([repo.root, repo.root, workspace.root, workspace.root]);
+    expect(seen.log.filter((entry) => entry.what === 'asked').map((entry) => entry.cwd)).toEqual([repo.root, repo.root, top, top]);
   });
 
   it.each([
@@ -415,11 +416,12 @@ describe('a work tree', () => {
   it('is asked for its top again, alone, where git answers two lines and fails', async () => {
     // In a directory that is in no work tree git answers nothing and fails.
     // Heard as two paths and a failure, the answer is not read for the
-    // paths: the question asked again alone is answered as it was.
+    // paths: the question asked again alone is answered as it was, and
+    // once more for why.
     const outside = temp();
     seen.said = { part: TREE, stdout: () => `${outside.split('\\').join('/')}\n${outside.split('\\').join('/')}/.git\n` };
     await expect(openWorkspace({ root: undefined }, io(outside))).rejects.toThrow('is not inside a git work tree');
-    expect(questions()).toEqual(['tree', 'top']);
+    expect(questions()).toEqual(['tree', 'top', 'top']);
   });
 });
 
@@ -441,7 +443,7 @@ describe('the hook', () => {
   });
 
   it('asks nothing of the base where the rulings of the brief only deny', async () => {
-    const repo = onBrief({ [BRIEF_FILE]: ruled('| R-001-1 | `src/db/**` | deny | the store stays as it is |') });
+    const repo = onBrief({ [BRIEF_FILE]: ruled('| R-001-1 | `src/db/**` | deny | the store stays as it is |\n\nWhat the plan allows is above.') });
     const result = await cli(['hook', 'claude'], repo.root, { env: { CLAUDE_PROJECT_DIR: repo.root }, stdin: question(repo.root) });
     expect(parsed<{ hookSpecificOutput: { permissionDecision: string } }>(result).hookSpecificOutput.permissionDecision).toBe('deny');
     expect(asked()).toHaveLength(3);

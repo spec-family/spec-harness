@@ -89,6 +89,23 @@ export const TURN_END = 'Stop';
  */
 export const HOOK_BUDGET_MS = 45_000;
 
+/**
+ * How long a run of an agent's hook has in all, from its process's start to
+ * its answer, whatever it reads (limit.ts, ADR-0002). Over the budget above,
+ * so that a slow process is answered by its name, and a second under 50, so
+ * that the answer is out by then on a machine that is busy.
+ */
+export const HOOK_LIMIT_MS = 49_000;
+
+/**
+ * How long a run of an agent's hook can take until its answer is out: its
+ * limit, and the second left for the answer. Claude Code cancels a run whose
+ * entry gives it less before it answers, and lets the write go ahead, so
+ * this is what doctor holds an entry's `timeout` to, and not the budget,
+ * under which only the processes a run starts have to stay.
+ */
+export const HOOK_ANSWERED_MS = HOOK_LIMIT_MS + 1_000;
+
 /** The events that name no tool, which the hook answers of the session and not of a write. */
 const NO_TOOL: readonly string[] = [SESSION_START, TURN_END];
 
