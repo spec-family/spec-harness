@@ -236,11 +236,11 @@ Run `doctor` without `--strict`, which fails where the release of Claude Code ca
 
 ## Verified
 
-CI fails a pull request that leaves a mutant of a line it changes undetected and unexplained, and runs every mutant weekly and before each release against the record of those known; the last full sweep read **98.51% over 15,941 mutants** on 9e97608 (run 50984262761), the sweep of 0.30.0, and the score holds nothing. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and spec-core's [ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md) the gate the family shares.
+CI fails a pull request that leaves a mutant of a line it changes undetected and unexplained, and runs every mutant weekly and before each release against the record of those known; the last full sweep read **98.51% over 15,941 mutants** on 9e97608 (run 50984262761), the sweep of 0.30.0, and the score holds nothing. [ADR-0010](https://github.com/spec-family/spec-harness/blob/main/docs/adr/0010-toolchain-and-verification.md) has each release's sweep, and spec-core's [rules for the mutation gate](https://github.com/spec-family/spec-core/blob/main/docs/rules/mutation-gate.md) say what the family's gate asks.
 
 ## Design
 
-The decisions and what they cost are in [`docs/adr/`](https://github.com/spec-family/spec-harness/blob/main/docs/adr/README.md); what the whole family shares is [spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/main/docs/adr/0005-the-family-contract.md). Working on spec-harness itself: [CONTRIBUTING.md](https://github.com/spec-family/spec-harness/blob/main/CONTRIBUTING.md); reporting a vulnerability: [SECURITY.md](https://github.com/spec-family/spec-harness/blob/main/SECURITY.md).
+The decisions and what they cost are in [`docs/adr/`](https://github.com/spec-family/spec-harness/blob/main/docs/adr/README.md); what the whole family shares is in spec-core's rules on [how a tool runs](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-runs.md), [what it writes](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-output.md), [documents and their status](https://github.com/spec-family/spec-core/blob/main/docs/rules/document-status.md) and [names, documents and releases](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-releases.md). Working on spec-harness itself: [CONTRIBUTING.md](https://github.com/spec-family/spec-harness/blob/main/CONTRIBUTING.md); reporting a vulnerability: [SECURITY.md](https://github.com/spec-family/spec-harness/blob/main/SECURITY.md).
 
 ## License
 

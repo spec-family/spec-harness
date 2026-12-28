@@ -937,7 +937,7 @@ So the claim holds, and Linux said less than it could as well.
 
 *Amended 2026-10-26.* **A sibling is found under `@spec-family` alone.** The
 family's packages moved to that scope that day
-([spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/main/docs/adr/0005-the-family-contract.md#names),
+([spec-core's ADR-0005](https://github.com/spec-family/spec-core/blob/ad26cd8d38673a1e048352ea93a474b0866b6d7a/docs/adr/0005-the-family-contract.md#names),
 amended 2026-10-26), and no release under it looks for an `@descent-vtt`
 package. So a sibling is found as
 `node_modules/@spec-family/<tool>/bin/<tool>.js`, or as `tools` names it,

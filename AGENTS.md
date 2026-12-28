@@ -1,7 +1,12 @@
 # AGENTS.md
 
 Working agreements for this repository. The ADRs in `docs/adr/` carry the
-reasoning; spec-core's ADR-0005 is the contract every spec-* tool keeps.
+reasoning, and spec-core's rules on
+[how a tool runs](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-runs.md),
+[what it writes](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-output.md),
+[documents and their status](https://github.com/spec-family/spec-core/blob/main/docs/rules/document-status.md) and
+[names, documents and releases](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-releases.md)
+are the contract every spec-* tool keeps.
 
 ## Invariants
 
@@ -34,7 +39,7 @@ npm run build
 
 Mutation testing is not in that list, and is not run on a workstation. It
 is the family's gate (spec-core's
-[ADR-0010](https://github.com/spec-family/spec-core/blob/main/docs/adr/0010-the-family-mutation-gate.md);
+[rules for the mutation gate](https://github.com/spec-family/spec-core/blob/main/docs/rules/mutation-gate.md);
 [ADR-0010](docs/adr/0010-toolchain-and-verification.md), amended
 2026-12-06): the `mutation` job in `ci.yml` runs, on every pull request,
 the mutants of the lines it changes, against the whole suite, and fails on
@@ -43,7 +48,8 @@ Stryker's clock.
 A stop on time alone is no verdict yet: the shard reruns it alone, with
 every limit four times wider (`MUTATION_LIMIT_FACTOR`, which
 `vitest.mutation.config.ts` multiplies its bounds by), and the rerun's
-result is the mutant's (spec-core's ADR-0010, 2026-12-12).
+result is the mutant's (spec-core's
+[stops-on-time-are-rerun](https://github.com/spec-family/spec-core/blob/main/docs/rules/mutation-gate.md#stops-on-time-are-rerun)).
 spec-core's workflow runs the job, pinned at the commit the
 scripts under `scripts/vendor/spec-core/` came from;
 `tests/mutation-gate.test.ts` holds the two together, and a re-vendor moves
@@ -105,7 +111,7 @@ Vitest is on 5 here since round 27, when Stryker 10.1's runner read its
 test names and both sweeps of the change read as main's;
 [ADR-0010](docs/adr/0010-toolchain-and-verification.md) has the
 measurement, and spec-core's
-[ADR-0008](https://github.com/spec-family/spec-core/blob/main/docs/adr/0008-toolchain.md)
+[ADR-0008 as it was then](https://github.com/spec-family/spec-core/blob/ad26cd8d38673a1e048352ea93a474b0866b6d7a/docs/adr/0008-toolchain.md#amended-2026-10-07-vitest-is-held-on-4-until-strykers-runner-reads-5)
 the steps. Vitest 5's cache keeps a failure from a run a test name pattern
 narrows until a run of the whole file passes, so the mutation suite's order
 keeps its own record of the file that failed when the worker last ran it,
@@ -122,16 +128,17 @@ bare `npx <name>`: before `npm ci` that fetches whatever the registry has
 under the name. `.npmrc` has npm stop there instead, and `tests/npm.test.ts`
 holds both. One of the family's own tools takes its package's full name
 (spec-core's
-[ADR-0005](https://github.com/spec-family/spec-core/blob/main/docs/adr/0005-the-family-contract.md#names),
-Names).
+[full-package-names](https://github.com/spec-family/spec-core/blob/main/docs/rules/tool-releases.md#full-package-names)).
 
 Every job names the image it runs on, never a `-latest` label, which GitHub
 moves: the suite's matrix runs Ubuntu 24.04 and 26.04, and coverage, the
 mutation runs and the release stay on `ubuntu-24.04`, where their numbers were
 measured. `tests/runner-images.test.ts` fails a label that names no image
-and a gate that leaves its own, and spec-core's
-[ADR-0008](https://github.com/spec-family/spec-core/blob/main/docs/adr/0008-toolchain.md)
-has the labels and the steps that move an image.
+and a gate that leaves its own. spec-core's
+[runner-images-named](https://github.com/spec-family/spec-core/blob/main/docs/rules/tests-and-toolchain.md#runner-images-named)
+has the labels, and
+[image-moves-on-purpose](https://github.com/spec-family/spec-core/blob/main/docs/rules/tests-and-toolchain.md#image-moves-on-purpose)
+the steps that move one in the matrix.
 
 ## Layout
 
